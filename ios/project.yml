@@ -13,13 +13,15 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cz.prucha.radaralert
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.1"
+        MARKETING_VERSION: "1.2"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
     info:
       path: RadarAlert/Info.plist
       properties:
         CFBundleDisplayName: Radar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBluetoothAlwaysUsageDescription: Aplikace se připojuje k radaru na kolo a upozorňuje na přijíždějící auta.
         UIBackgroundModes:
           - bluetooth-central
