@@ -2,6 +2,8 @@ import Foundation
 import CoreBluetooth
 import UserNotifications
 import UIKit
+import AVFoundation
+import AudioToolbox
 
 final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate, UNUserNotificationCenterDelegate {
     static let svc = CBUUID(string: "8CE5CC01-0A4D-11E9-AB14-D663BD873D93")
@@ -19,6 +21,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var c03: CBCharacteristic?
     private var lastHit = Date.distantPast
     private var lastNotif = Date.distantPast
+    private var lastBeep = Date.distantPast
+    private var player: AVAudioPlayer?
     private var lastHex = ""
     private var idleCount = 0
     private var userDisconnected = false
@@ -32,6 +36,51 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
         nc.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        player = try? AVAudioPlayer(data: makeBeepWAV())
+        player?.volume = 1.0
+        player?.prepareToPlay()
+        activateAudio()
+    }
+
+    private func activateAudio() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? s.setActive(true)
+    }
+
+    private func makeBeepWAV() -> Data {
+        let rate = 44100
+        let n = Int(Double(rate) * 0.45)
+        var pcm = [Int16](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Double(i) / Double(rate)
+            let f: Double = t < 0.22 ? 1000.0 : 1500.0
+            let env: Double = (i < 200 || i > n - 200) ? 0.5 : 1.0
+            let v = 0.95 * env * sin(2.0 * Double.pi * f * t)
+            pcm[i] = Int16(v * 32767.0)
+        }
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append("RIFF".data(using: .ascii)!)
+        u32(UInt32(36 + n * 2))
+        d.append("WAVE".data(using: .ascii)!)
+        d.append("fmt ".data(using: .ascii)!)
+        u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
+        d.append("data".data(using: .ascii)!)
+        u32(UInt32(n * 2))
+        pcm.withUnsafeBufferPointer { d.append(Data(buffer: $0)) }
+        return d
+    }
+
+    private func alarm() {
+        activateAudio()
+        player?.currentTime = 0
+        player?.play()
+        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        if UIApplication.shared.applicationState == .active {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
     }
 
     // MARK: log
@@ -228,7 +277,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 lastHex = h
             }
             if !alert { alert = true }
-            if now.timeIntervalSince(lastNotif) > 4 {
+            if now.timeIntervalSince(lastBeep) > 0.9 {
+                lastBeep = now
+                alarm()
+            }
+            if now.timeIntervalSince(lastNotif) > 4 && UIApplication.shared.applicationState != .active {
                 lastNotif = now
                 fire()
             }
@@ -250,7 +303,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     private func fire() {
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
         let content = UNMutableNotificationContent()
         content.title = "Auto za tebou!"
         content.body = "Radar zachytil přijíždějící vozidlo."
@@ -261,6 +313,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        completionHandler([])
     }
 }

@@ -23,6 +23,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: Aplikace se připojuje k radaru na kolo a upozorňuje na přijíždějící auta.
         UIBackgroundModes:
           - bluetooth-central
+          - audio
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
