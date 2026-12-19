@@ -3,6 +3,13 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
 
+    private var versionText: String {
+        let d = Bundle.main.infoDictionary
+        let v = d?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = d?["CFBundleVersion"] as? String ?? "?"
+        return "Verze \(v) (build \(b))"
+    }
+
     var body: some View {
         ZStack {
             (radar.alert ? Color.red : Color(red: 0.06, green: 0.09, blue: 0.11))
@@ -11,6 +18,9 @@ struct ContentView: View {
                 Text(radar.status)
                     .font(.subheadline)
                     .foregroundColor(.white.opacity(0.8))
+                Text(versionText)
+                    .font(.caption)
+                    .foregroundColor(.white.opacity(0.6))
                 Spacer()
                 Text(radar.alert ? "AUTO!" : "Čisto")
                     .font(.system(size: 56, weight: .bold))
