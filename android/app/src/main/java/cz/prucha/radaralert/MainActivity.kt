@@ -158,6 +158,10 @@ class MainActivity : Activity(), UiListener {
         root.addView(row)
 
         root.addView(btn("Odemknout telefon") { unlock() })
+        root.addView(btn("Ukončit aplikaci") {
+            send("quit")
+            finishAndRemoveTask()
+        })
         root.addView(btn("Kopírovat záznam") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("log", RadarService.logLines.joinToString("\n")))

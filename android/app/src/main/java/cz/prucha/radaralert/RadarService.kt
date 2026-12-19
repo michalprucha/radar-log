@@ -108,6 +108,7 @@ class RadarService : Service() {
                 if (mac != null) connect(mac)
             }
             "disconnect" -> disconnectUser()
+            "quit" -> quitAll()
             "test" -> playTone(intent.getIntExtra("tone", 0), false)
             else -> {
                 val mac = prefs.getString("mac", null)
@@ -343,6 +344,21 @@ class RadarService : Service() {
             if (g == null) setStatus("Odpojeno")
         }
         setAlert(false)
+    }
+
+    private fun quitAll() {
+        userDisconnected = true
+        cancelDisc()
+        val g = gatt
+        val a = c02
+        if (g != null && a != null) writeNoResp(g, a, byteArrayOf(0x57, 0x09, 0x00))
+        main.postDelayed({
+            gatt?.disconnect()
+            gatt?.close()
+            gatt = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }, 300)
     }
 
     private fun reconnectLater(dev: BluetoothDevice, delay: Long) {
