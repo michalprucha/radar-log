@@ -41,6 +41,7 @@ interface UiListener {
     fun onFound(list: List<Pair<String, String>>)
     fun onPackets(count: Int, last: String)
     fun onLog(lines: List<String>)
+    fun onBattery(p: Int)
 }
 
 @SuppressLint("MissingPermission")
@@ -53,6 +54,9 @@ class RadarService : Service() {
         var found: List<Pair<String, String>> = emptyList()
         var packets = 0
         var lastPacket = ""
+        var battery = -1
+        val BAT_SVC: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        val BAT_CH: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         val logLines = ArrayList<String>()
 
         val SVC: UUID = UUID.fromString("8ce5cc01-0a4d-11e9-ab14-d663bd873d93")
@@ -395,6 +399,9 @@ class RadarService : Service() {
                     g.discoverServices()
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     log("odpojeno (kód $st)")
+                    main.removeCallbacks(batTick)
+                    battery = -1
+                    ui?.onBattery(-1)
                     val wasLinked = linked
                     linked = false
                     started = false
@@ -440,6 +447,18 @@ class RadarService : Service() {
                 setStatus("Spouštím radar…")
                 enableNotify(g, a)
             }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
+            if (c.uuid == BAT_CH && st == 0) {
+                val v = c.value
+                main.post { gotBattery(v) }
+            }
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, st: Int) {
+            if (c.uuid == BAT_CH && st == 0) main.post { gotBattery(value) }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
@@ -519,6 +538,34 @@ class RadarService : Service() {
     // ---------- start sequence captured from Magene Utility ----------
     private fun b(vararg x: Int) = ByteArray(x.size) { x[it].toByte() }
 
+    private val batTick = object : Runnable {
+        override fun run() {
+            readBattery()
+            if (linked) main.postDelayed(this, 300000)
+        }
+    }
+
+    private fun readBattery() {
+        val g = gatt ?: return
+        val c = g.getService(BAT_SVC)?.getCharacteristic(BAT_CH)
+        if (c == null) {
+            log("baterie: služba 180F není")
+            return
+        }
+        try {
+            g.readCharacteristic(c)
+        } catch (e: Exception) {
+            log("baterie: " + e.message)
+        }
+    }
+
+    private fun gotBattery(v: ByteArray?) {
+        if (v == null || v.isEmpty()) return
+        battery = v[0].toInt() and 0xff
+        log("baterie radaru $battery %")
+        ui?.onBattery(battery)
+    }
+
     private fun startRadar() {
         val a = c02 ?: return
         val c = c03 ?: return
@@ -544,6 +591,8 @@ class RadarService : Service() {
         if (i >= steps.size) {
             foundMap.clear()
             publishFound()
+            main.removeCallbacks(batTick)
+            main.postDelayed(batTick, 1000)
             setStatus("Radar běží")
             log("start odeslán")
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)

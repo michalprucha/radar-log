@@ -101,6 +101,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var subTv: TextView
     private lateinit var packetsTv: TextView
     private lateinit var lastTv: TextView
+    private lateinit var batteryTv: TextView
     private lateinit var versionTv: TextView
     private lateinit var logTv: TextView
     private lateinit var foundBox: LinearLayout
@@ -318,16 +319,18 @@ class MainActivity : Activity(), UiListener {
         c1.addView(packetsTv)
         val c2 = card()
         c2.orientation = LinearLayout.VERTICAL
-        val l2 = tv("Poslední paket", 12f, MUTED)
+        val l2 = tv("Baterie radaru", 12f, MUTED)
         mutedTvs.add(l2)
         c2.addView(l2)
-        lastTv = tv("–", 12f, TXT)
+        batteryTv = tv("–", 22f, TXT, true)
+        c2.addView(batteryTv)
+        lastTv = tv("–", 11f, MUTED)
         lastTv.typeface = Typeface.MONOSPACE
-        lastTv.maxLines = 2
-        c2.addView(lastTv)
-        stats.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(6) })
-        stats.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f).also { it.leftMargin = dp(6) })
+        mutedTvs.add(lastTv)
+        stats.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(6) })
+        stats.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(6) })
         root.addView(stats, lp(12))
+        root.addView(lastTv, lp(6))
 
         // tlačítka
         val r1 = LinearLayout(this)
@@ -443,7 +446,7 @@ class MainActivity : Activity(), UiListener {
         root.setBackgroundColor(if (alertOn) RED else BG)
         titleTv.setTextColor(fg)
         packetsTv.setTextColor(fg)
-        lastTv.setTextColor(fg)
+        batteryTv.setTextColor(fg)
         for (t in mutedTvs) t.setTextColor(mut)
         for (c in cards) c.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 16) else bg(SURF, 16)
         for (b in outlineBtns) {
@@ -526,6 +529,7 @@ class MainActivity : Activity(), UiListener {
         refresh()
         onFound(RadarService.found)
         onPackets(RadarService.packets, RadarService.lastPacket)
+        onBattery(RadarService.battery)
         onLog(RadarService.logLines.takeLast(30))
         checkUpdate()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -570,6 +574,10 @@ class MainActivity : Activity(), UiListener {
     override fun onPackets(count: Int, last: String) {
         packetsTv.text = count.toString()
         lastTv.text = if (last.isEmpty()) "–" else last
+    }
+
+    override fun onBattery(p: Int) {
+        batteryTv.text = if (p < 0) "–" else "$p %"
     }
 
     override fun onLog(lines: List<String>) {
