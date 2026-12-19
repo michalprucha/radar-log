@@ -373,21 +373,19 @@ class MainActivity : Activity(), UiListener {
         root.addView(btn("Odemknout telefon") { unlock() },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
 
-        // patička
-        val foot = LinearLayout(this)
-        foot.orientation = LinearLayout.HORIZONTAL
-        foot.gravity = Gravity.CENTER_VERTICAL
-        versionTv = tv(versionText(), 12f, MUTED)
-        mutedTvs.add(versionTv)
-        foot.addView(versionTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val quit = tv("Ukončit aplikaci", 14f, Color.rgb(255, 143, 126), true)
-        quit.setPadding(dp(8), dp(12), 0, dp(12))
-        quit.setOnClickListener {
+        // ukončení a verze
+        val quit = btn("Ukončit aplikaci") {
             send("quit")
             finishAndRemoveTask()
         }
-        foot.addView(quit)
-        root.addView(foot, lp(8))
+        outlineBtns.remove(quit)
+        quit.setTextColor(Color.rgb(255, 143, 126))
+        quit.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
+        root.addView(quit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
+        versionTv = tv(versionText(), 12f, MUTED)
+        mutedTvs.add(versionTv)
+        versionTv.gravity = Gravity.CENTER
+        root.addView(versionTv, lp(12))
 
         root.setOnClickListener {
             val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
