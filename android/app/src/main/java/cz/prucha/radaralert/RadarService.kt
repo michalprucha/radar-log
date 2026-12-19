@@ -151,11 +151,13 @@ class RadarService : Service() {
         ui?.onAlert(a)
     }
 
-    private fun openIntent(): PendingIntent {
+    private fun openIntent(fromAlert: Boolean = false): PendingIntent {
         val i = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        i.putExtra("from_alert", fromAlert)
         return PendingIntent.getActivity(
-            this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            this, if (fromAlert) 1 else 0, i,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
     }
 
@@ -201,7 +203,7 @@ class RadarService : Service() {
                 .setContentText(body)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent())
-            if (fullScreen) b.setFullScreenIntent(openIntent(), true)
+            if (fullScreen) b.setFullScreenIntent(openIntent(true), true)
             nm.notify(id, b.build())
         } catch (e: Exception) {
             log("oznámení: " + e.message)

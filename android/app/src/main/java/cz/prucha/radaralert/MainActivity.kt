@@ -122,6 +122,7 @@ class MainActivity : Activity(), UiListener {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyLockMode(intent)
 
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -156,6 +157,7 @@ class MainActivity : Activity(), UiListener {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(row)
 
+        root.addView(btn("Odemknout telefon") { unlock() })
         root.addView(btn("Kopírovat záznam") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("log", RadarService.logLines.joinToString("\n")))
@@ -181,6 +183,27 @@ class MainActivity : Activity(), UiListener {
             send("auto")
         } else {
             requestPermissions(missingPermissions().toTypedArray(), 1)
+        }
+    }
+
+    private fun applyLockMode(i: Intent?) {
+        val fromAlert = i?.getBooleanExtra("from_alert", false) ?: false
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(fromAlert)
+            setTurnScreenOn(fromAlert)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyLockMode(intent)
+    }
+
+    private fun unlock() {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            km.requestDismissKeyguard(this, null)
         }
     }
 
