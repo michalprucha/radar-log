@@ -290,6 +290,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if isStatus {
             idleCount += 1
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
+            if idleCount % 120 == 0, let p = peripheral, let a = c02 {
+                p.writeValue(Data([0x57, 0x09, 0x01]), for: a, type: .withoutResponse)
+                log(">> start znovu")
+            }
             if alert && Date().timeIntervalSince(lastHit) > holdSeconds {
                 alert = false
                 lastHex = ""
@@ -306,7 +310,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let content = UNMutableNotificationContent()
         content.title = "Auto za tebou!"
         content.body = "Radar zachytil přijíždějící vozidlo."
-        content.sound = .default
+        content.sound = nil
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
