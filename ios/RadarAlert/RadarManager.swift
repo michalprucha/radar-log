@@ -207,6 +207,9 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         log("připojeno k \(p.name ?? "?")")
+        let nc = UNUserNotificationCenter.current()
+        nc.removePendingNotificationRequests(withIdentifiers: ["disc-1", "disc-2"])
+        nc.removeDeliveredNotifications(withIdentifiers: ["disc-0", "disc-1", "disc-2"])
         status = "Připojeno, zjišťuji služby…"
         p.delegate = self
         p.discoverServices([RadarManager.svc])
@@ -225,7 +228,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if userDisconnected {
             status = "Odpojeno"
         } else {
-            status = "Odpojeno, čekám na návrat radaru"
+            status = "Radar odpojen, nehlídá!"
+            warnDisconnected()
             central.connect(p, options: nil)
         }
     }
@@ -324,10 +328,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if isStatus {
             idleCount += 1
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
-            if idleCount % 120 == 0, let p = peripheral, let a = c02 {
-                p.writeValue(Data([0x57, 0x09, 0x01]), for: a, type: .withoutResponse)
-                log(">> start znovu")
-            }
             if alert && Date().timeIntervalSince(lastHit) > holdSeconds {
                 alert = false
                 lastHex = ""
@@ -338,6 +338,25 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if !(b.count >= 2 && b[0] == 0x57 && b[1] == 0x09) {
             log(h)
         }
+    }
+
+    private func warnDisconnected() {
+        alarm()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.alarm() }
+        postNotice(id: "disc-0", delay: nil)
+        postNotice(id: "disc-1", delay: 60)
+        postNotice(id: "disc-2", delay: 180)
+    }
+
+    private func postNotice(id: String, delay: TimeInterval?) {
+        let content = UNMutableNotificationContent()
+        content.title = "Radar odpojen"
+        content.body = "Radar tě teď nehlídá."
+        content.sound = .default
+        var trigger: UNNotificationTrigger? = nil
+        if let d = delay { trigger = UNTimeIntervalNotificationTrigger(timeInterval: d, repeats: false) }
+        let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
 
     private func fire() {
