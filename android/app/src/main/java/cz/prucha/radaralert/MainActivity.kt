@@ -105,6 +105,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var logTv: TextView
     private lateinit var foundBox: LinearLayout
     private lateinit var updateBtn: Button
+    private lateinit var fsBtn: Button
     private var updateChecked = false
     private var updateInfo: Updater.Info? = null
     private val cards = ArrayList<View>()
@@ -282,6 +283,23 @@ class MainActivity : Activity(), UiListener {
         updateBtn.visibility = View.GONE
         updateBtn.setOnClickListener { doUpdate() }
         root.addView(updateBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
+
+        // oprávnění pro poplach přes celou obrazovku
+        fsBtn = Button(this)
+        fsBtn.isAllCaps = false
+        fsBtn.textSize = 14f
+        fsBtn.setTypeface(null, Typeface.BOLD)
+        fsBtn.text = "Povolit poplach přes celou obrazovku"
+        fsBtn.setTextColor(Color.rgb(255, 143, 126))
+        fsBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
+        fsBtn.visibility = View.GONE
+        fsBtn.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    android.net.Uri.parse("package:$packageName")))
+            }
+        }
+        root.addView(fsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
 
         // nalezená zařízení
         foundBox = LinearLayout(this)
@@ -505,6 +523,8 @@ class MainActivity : Activity(), UiListener {
         onPackets(RadarService.packets, RadarService.lastPacket)
         onLog(RadarService.logLines.takeLast(30))
         checkUpdate()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        fsBtn.visibility = if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) View.VISIBLE else View.GONE
     }
 
     override fun onStop() {

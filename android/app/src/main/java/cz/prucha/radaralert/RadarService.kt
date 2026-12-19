@@ -589,6 +589,7 @@ class RadarService : Service() {
             if (alert && System.currentTimeMillis() - lastHit > HOLD_MS) {
                 setAlert(false)
                 lastHex = ""
+                nm.cancel(2)
                 log("konec detekce")
             }
             return
