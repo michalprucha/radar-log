@@ -37,13 +37,29 @@ struct ContentView: View {
                 Button("Kopírovat záznam") { radar.copyLog() }
                     .buttonStyle(.bordered)
                     .tint(.white)
+                HStack(spacing: 10) {
+                    Picker("Tón", selection: $radar.tone) {
+                        ForEach(0..<RadarManager.toneNames.count, id: \.self) { i in
+                            Text(RadarManager.toneNames[i]).tag(i)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.white)
+                    Button("Vyzkoušet") { radar.testSound() }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
+                Toggle("Zvuk oznámení (kvůli hodinkám)", isOn: $radar.notifSound)
+                    .font(.footnote)
+                    .foregroundColor(.white)
+                    .tint(.green)
                 ScrollView {
                     Text(radar.logLines.suffix(30).joined(separator: "\n"))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(.white.opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: 130)
+                .frame(height: 90)
             }
             .padding()
         }

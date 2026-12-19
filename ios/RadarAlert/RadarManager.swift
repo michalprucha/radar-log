@@ -14,6 +14,16 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var alert = false
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
+    static let toneNames = ["Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák"]
+    @Published var tone: Int = UserDefaults.standard.integer(forKey: "tone") {
+        didSet {
+            UserDefaults.standard.set(tone, forKey: "tone")
+            rebuildPlayer()
+        }
+    }
+    @Published var notifSound: Bool = UserDefaults.standard.bool(forKey: "notifSound") {
+        didSet { UserDefaults.standard.set(notifSound, forKey: "notifSound") }
+    }
     @Published var packets = 0
     @Published var lastPacket = ""
 
@@ -38,9 +48,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
         nc.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        player = try? AVAudioPlayer(data: makeBeepWAV())
-        player?.volume = 1.0
-        player?.prepareToPlay()
+        rebuildPlayer()
         activateAudio()
     }
 
@@ -50,16 +58,38 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         try? s.setActive(true)
     }
 
-    private func makeBeepWAV() -> Data {
+    private func rebuildPlayer() {
+        player = try? AVAudioPlayer(data: makeTone(tone))
+        player?.volume = 1.0
+        player?.prepareToPlay()
+    }
+
+    func testSound() {
+        alarm()
+    }
+
+    private func makeTone(_ k: Int) -> Data {
         let rate = 44100
-        let n = Int(Double(rate) * 0.45)
+        let dur: Double = k == 1 ? 0.7 : (k == 2 ? 0.5 : 0.45)
+        let n = Int(Double(rate) * dur)
         var pcm = [Int16](repeating: 0, count: n)
         for i in 0..<n {
             let t = Double(i) / Double(rate)
-            let f: Double = t < 0.22 ? 1000.0 : 1500.0
+            var v: Double
+            switch k {
+            case 1:
+                v = sin(2.0 * Double.pi * (600.0 * t + 450.0 * t * t / dur))
+            case 2:
+                let seg = t.truncatingRemainder(dividingBy: 0.16)
+                v = seg < 0.12 ? sin(2.0 * Double.pi * 2500.0 * t) : 0.0
+            case 3:
+                v = 0.7 * (sin(2.0 * Double.pi * 400.0 * t) > 0 ? 1.0 : -1.0)
+            default:
+                let f: Double = t < 0.22 ? 1000.0 : 1500.0
+                v = sin(2.0 * Double.pi * f * t)
+            }
             let env: Double = (i < 200 || i > n - 200) ? 0.5 : 1.0
-            let v = 0.95 * env * sin(2.0 * Double.pi * f * t)
-            pcm[i] = Int16(v * 32767.0)
+            pcm[i] = Int16(max(-1.0, min(1.0, 0.95 * env * v)) * 32767.0)
         }
         var d = Data()
         func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
@@ -281,7 +311,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 lastHex = h
             }
             if !alert { alert = true }
-            if now.timeIntervalSince(lastBeep) > 0.9 {
+            if now.timeIntervalSince(lastBeep) > (player?.duration ?? 0.45) + 0.4 {
                 lastBeep = now
                 alarm()
             }
@@ -314,7 +344,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let content = UNMutableNotificationContent()
         content.title = "Auto za tebou!"
         content.body = "Radar zachytil přijíždějící vozidlo."
-        content.sound = nil
+        content.sound = notifSound ? .default : nil
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
