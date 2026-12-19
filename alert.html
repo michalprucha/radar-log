@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar - upozornění</title>
+<style>
+:root{--bg:#10161c;--ink:#f2f5f7;--dim:#9aa7b2;--ok:#2fbf71;--bad:#e5484d;--line:#2a3640}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;transition:background .15s}
+body.alert{background:var(--bad)}
+main{flex:1;display:flex;flex-direction:column;gap:14px;padding:18px;max-width:560px;width:100%;margin:0 auto}
+h1{font-size:20px;margin:0}
+.big{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:44px;font-weight:700;min-height:180px}
+.row{display:flex;gap:10px}
+button{flex:1;min-height:52px;border-radius:10px;border:1px solid var(--line);background:#1b252d;color:var(--ink);font:600 16px system-ui;touch-action:manipulation}
+button.primary{background:var(--ok);color:#05210f;border-color:var(--ok)}
+button[disabled]{opacity:.4}
+.dim{color:var(--dim);font-size:14px}
+#raw{font:13px ui-monospace,Menlo,monospace;color:var(--dim);min-height:2.6em;word-break:break-all}
+#log{font:12px ui-monospace,Menlo,monospace;color:var(--dim);max-height:140px;overflow:auto;white-space:pre-wrap}
+body.alert .dim,body.alert #raw{color:#fff}
+label{display:flex;justify-content:space-between;gap:10px;align-items:center}
+select{min-height:44px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Radar - upozornění</h1>
+  <div class="dim" id="status">nepřipojeno</div>
+  <div class="big" id="big">—</div>
+  <div id="raw"></div>
+  <div class="row">
+    <button class="primary" id="go" type="button">Připojit a spustit</button>
+    <button id="stop" type="button" disabled>Odpojit</button>
+  </div>
+  <label class="dim">Zvuk
+    <select id="snd"><option value="1">zapnutý</option><option value="0">vypnutý</option></select>
+  </label>
+  <div class="row"><button id="copy" type="button">Kopírovat záznam</button></div>
+  <div class="dim">Displej nech zapnutý a Bluefy v popředí. V zamčeném telefonu nebo na pozadí to nemusí fungovat.</div>
+  <div id="log"></div>
+</main>
+<script>
+(function(){
+  var SVC='8ce5cc01-0a4d-11e9-ab14-d663bd873d93';
+  var $=function(i){return document.getElementById(i);};
+  var cc02=null,cc03=null,device=null,actx=null,wake=null,lastHit=0,beepT=0,logLines=[];
+  var HOLD=3000;
+  function clock(){var d=new Date();return d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0');}
+  function log(t){var l=clock()+'  '+t;logLines.push(l);if(logLines.length>1500)logLines.shift();var el=$('log');el.textContent=logLines.slice(-12).join('\n');el.scrollTop=el.scrollHeight;}
+  function hex(s){return new Uint8Array(s.split(' ').map(function(x){return parseInt(x,16);}));}
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+  async function send(ch,s){try{await ch.writeValueWithoutResponse(hex(s));}catch(e){await ch.writeValue(hex(s));}await sleep(150);}
+  function beep(){
+    if($('snd').value!=='1'||!actx)return;
+    var o=actx.createOscillator(),g=actx.createGain();
+    o.frequency.value=1000;g.gain.value=0.5;o.connect(g);g.connect(actx.destination);
+    o.start();o.stop(actx.currentTime+0.25);
+  }
+  function setAlert(on){
+    document.body.classList.toggle('alert',on);
+    $('big').textContent=on?'AUTO!':'Čisto';
+    if(on){if(navigator.vibrate)navigator.vibrate([200,100,200]);}
+  }
+  function onPacket(e){
+    var v=e.target.value,b=[];
+    for(var i=0;i<v.byteLength;i++)b.push(v.getUint8(i));
+    var h=b.map(function(x){return ('0'+x.toString(16)).slice(-2);}).join(' ');
+    if(b.length===11&&b[0]===0x57&&b[1]===0x09&&b[3]===0x30){
+      if(b[4]>0){
+        var now=Date.now();
+        if(!lastHit)log('DETEKCE  '+h);
+        lastHit=now;
+        $('raw').textContent=h;
+        setAlert(true);
+        if(now-beepT>900){beepT=now;beep();}
+      }
+    } else if(!(b[0]===0x57&&b[1]===0x09)){
+      log(h);
+    }
+  }
+  setInterval(function(){
+    if(lastHit&&Date.now()-lastHit>HOLD){lastHit=0;setAlert(false);log('konec detekce');}
+  },300);
+  async function go(){
+    if(!navigator.bluetooth){$('status').textContent='Otevři v aplikaci Bluefy';return;}
+    try{
+      actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+      if(actx.resume)actx.resume();
+      $('status').textContent='hledám…';
+      device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SVC]});
+      device.addEventListener('gattserverdisconnected',function(){
+        $('status').textContent='odpojeno';$('go').disabled=false;$('stop').disabled=true;setAlert(false);$('big').textContent='odpojeno';
+        if(wake){try{wake.release();}catch(e){}wake=null;}
+      });
+      var s=await device.gatt.connect();
+      var svc=await s.getPrimaryService(SVC);
+      cc02=await svc.getCharacteristic('8ce5cc02-0a4d-11e9-ab14-d663bd873d93');
+      cc03=await svc.getCharacteristic('8ce5cc03-0a4d-11e9-ab14-d663bd873d93');
+      await cc02.startNotifications();await cc03.startNotifications();
+      cc02.addEventListener('characteristicvaluechanged',onPacket);
+      cc03.addEventListener('characteristicvaluechanged',onPacket);
+      $('status').textContent='spouštím radar…';
+      var seq=[[cc03,'51 2b 03 00 ff ff ff'],[cc03,'51 21 04 00 ff ff ff 00'],[cc03,'51 22 03 00 00 01 ff'],[cc03,'51 22 03 00 01 33 ff'],
+        [cc02,'57 0b 00'],[cc02,'57 02'],[cc02,'57 0c 00'],[cc02,'57 0d 00'],[cc02,'57 44 00'],[cc02,'57 00'],[cc02,'57 0a 00'],[cc02,'57 09 01']];
+      for(var i=0;i<seq.length;i++)await send(seq[i][0],seq[i][1]);
+      try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen');}catch(e){}
+      $('status').textContent='radar běží';$('go').disabled=true;$('stop').disabled=false;setAlert(false);
+    }catch(err){$('status').textContent='chyba: '+err.message;log('chyba '+err.name+' '+err.message);}
+  }
+  async function stop(){
+    try{if(cc02)await send(cc02,'57 09 00');}catch(e){}
+    if(device&&device.gatt&&device.gatt.connected)device.gatt.disconnect();
+  }
+  async function copy(){
+    var t=logLines.join('\n');
+    try{await navigator.clipboard.writeText(t);$('status').textContent='zkopírováno';}
+    catch(e){var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');$('status').textContent='zkopírováno';}catch(x){}ta.remove();}
+  }
+  $('go').addEventListener('click',go);
+  $('stop').addEventListener('click',stop);
+  $('copy').addEventListener('click',copy);
+})();
+</script>
+</body>
+</html>
