@@ -74,6 +74,7 @@ class RadarService : Service() {
     private var c03: BluetoothGattCharacteristic? = null
     private var pendingNotify: BluetoothGattCharacteristic? = null
     private var started = false
+    private var streamSeen = 0
     private var linked = false
     private var userDisconnected = false
 
@@ -109,6 +110,7 @@ class RadarService : Service() {
             }
             "disconnect" -> disconnectUser()
             "quit" -> quitAll()
+            "restart" -> restartStream()
             "test" -> playTone(intent.getIntExtra("tone", 0), false)
             else -> {
                 val mac = prefs.getString("mac", null)
@@ -321,6 +323,7 @@ class RadarService : Service() {
         }
         gatt?.close()
         started = false
+        streamSeen = 0
         linked = false
         setStatus("Připojuji…")
         try {
@@ -387,6 +390,7 @@ class RadarService : Service() {
                     val wasLinked = linked
                     linked = false
                     started = false
+                    streamSeen = 0
                     c02 = null
                     c03 = null
                     setAlert(false)
@@ -428,6 +432,10 @@ class RadarService : Service() {
                 setStatus("Spouštím radar…")
                 enableNotify(g, a)
             }
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
+            if (st != 0) main.post { log("zápis status " + st) }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) {
@@ -472,18 +480,32 @@ class RadarService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun writeNoResp(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray) {
+    private fun writeNoResp(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray, withResp: Boolean = false) {
         try {
+            val t = if (withResp) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            val ok: Boolean
             if (Build.VERSION.SDK_INT >= 33) {
-                g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                ok = g.writeCharacteristic(c, bytes, t) == 0
             } else {
-                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                c.writeType = t
                 c.value = bytes
-                g.writeCharacteristic(c)
+                ok = g.writeCharacteristic(c)
             }
+            if (!ok) log("zápis selhal: " + hex(bytes))
         } catch (e: Exception) {
             log("zápis: " + e.message)
         }
+    }
+
+    private fun restartStream() {
+        val g = gatt ?: return
+        val a = c02 ?: return
+        log("restart proudu")
+        writeNoResp(g, a, byteArrayOf(0x57, 0x09, 0x00))
+        main.postDelayed({
+            writeNoResp(g, a, byteArrayOf(0x57, 0x09, 0x01), true)
+            log(">> 57 09 01 (s potvrzením)")
+        }, 400)
     }
 
     // ---------- start sequence captured from Magene Utility ----------
@@ -514,6 +536,7 @@ class RadarService : Service() {
         if (i >= steps.size) {
             setStatus("Radar běží")
             log("start odeslán")
+            main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)
             return
         }
         writeNoResp(g, steps[i].first, steps[i].second)
@@ -528,6 +551,7 @@ class RadarService : Service() {
         lastPacket = h
         ui?.onPackets(packets, h)
 
+        if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&
             bytes[1].toInt() == 0x09 && bytes[3].toInt() == 0x30
         if (isStatus && bytes[4].toInt() != 0) {

@@ -157,6 +157,7 @@ class MainActivity : Activity(), UiListener {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(row)
 
+        root.addView(btn("Spustit radar znovu") { send("restart") })
         root.addView(btn("Odemknout telefon") { unlock() })
         root.addView(btn("Ukončit aplikaci") {
             send("quit")
