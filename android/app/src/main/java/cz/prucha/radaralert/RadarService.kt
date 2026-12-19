@@ -62,7 +62,7 @@ class RadarService : Service() {
 
         const val CH_STATUS = "radar_status"
         const val CH_ALERT = "radar_alert"
-        const val HOLD_MS = 3000L
+        const val HOLD_MS = 10000L
     }
 
     private val main = Handler(Looper.getMainLooper())

@@ -481,8 +481,11 @@ class MainActivity : Activity(), UiListener {
         subTv.setTextColor(mut)
     }
 
+    private var shownFromAlert = false
+
     private fun applyLockMode(i: Intent?) {
         val fromAlert = i?.getBooleanExtra("from_alert", false) ?: false
+        if (fromAlert) shownFromAlert = true
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(fromAlert)
             setTurnScreenOn(fromAlert)
@@ -541,6 +544,16 @@ class MainActivity : Activity(), UiListener {
     override fun onAlert(a: Boolean) {
         alertOn = a
         refresh()
+        if (!a && shownFromAlert) {
+            shownFromAlert = false
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(false)
+                setTurnScreenOn(false)
+            }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (km.isKeyguardLocked) finish()
+        }
     }
 
     override fun onFound(list: List<Pair<String, String>>) {
