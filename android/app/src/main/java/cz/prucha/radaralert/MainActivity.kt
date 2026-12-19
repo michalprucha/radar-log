@@ -176,6 +176,14 @@ class MainActivity : Activity(), UiListener {
 
         logTv = tv("", 11f, Color.argb(200, 255, 255, 255))
         logTv.typeface = Typeface.MONOSPACE
+        logTv.visibility = View.GONE
+        var logBtn: Button? = null
+        logBtn = btn("Zobrazit záznam") {
+            val show = logTv.visibility != View.VISIBLE
+            logTv.visibility = if (show) View.VISIBLE else View.GONE
+            logBtn?.text = if (show) "Skrýt záznam" else "Zobrazit záznam"
+        }
+        root.addView(logBtn)
         root.addView(logTv)
 
         val sv = ScrollView(this)
