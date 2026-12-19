@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Záznam radaru Magene</title>
+<meta name="claude:search" content="Nástroj pro Bluetooth záznam dat z cyklistického radaru Magene L508. Připojí se přes Web Bluetooth, zapisuje všechny přijaté pakety s přesným časem a umožní tlačítky označit události, například běh k radaru nebo projíždějící auto. Celý log jde zkopírovat jako text. Podobá se jednoduchému Bluetooth snifferu, třeba nRF Connect.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: one narrow column, big touch targets, log fills the rest */
+  --bg:#eef1f4; --surface:#ffffff; --ink:#14202b; --muted:#5b6b79; --line:#d5dce3;
+  --accent:#0b7a5c; --accent-ink:#ffffff; --warn:#b4470f; --mark:#1d4ed8;
+  --log-bg:#0f1a22; --log-ink:#d8e4ec; --log-dim:#7d93a3; --log-mark:#7db0ff; --log-sys:#f2b866;
+  --font:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1217; --surface:#151f27; --ink:#e6edf3; --muted:#8fa1b0; --line:#25323d;
+    --accent:#3ddc97; --accent-ink:#06261a; --warn:#f0a15f; --mark:#7db0ff;
+    --log-bg:#091016; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1217; --surface:#151f27; --ink:#e6edf3; --muted:#8fa1b0; --line:#25323d;
+  --accent:#3ddc97; --accent-ink:#06261a; --warn:#f0a15f; --mark:#7db0ff;
+  --log-bg:#091016; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--font);}
+main{max-width:640px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:20px;line-height:1.2;margin:0;font-weight:600;text-wrap:balance}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pill{font:500 12px/1 var(--mono);padding:7px 10px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--muted);white-space:nowrap}
+.pill[data-s="ok"]{color:var(--accent);border-color:var(--accent)}
+.pill[data-s="bad"]{color:var(--warn);border-color:var(--warn)}
+.pill[data-s="wait"]{color:var(--mark);border-color:var(--mark)}
+.steps{margin:0;padding-left:18px;color:var(--muted);font-size:14px}
+.steps li+li{margin-top:2px}
+button{font:500 15px/1.2 var(--font);min-height:48px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;touch-action:manipulation}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+button[disabled]{opacity:.45;cursor:default}
+.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;font-size:16px}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.marks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.marks button{border-color:var(--mark);color:var(--mark);min-height:56px;font-weight:600}
+.marks button.neutral{border-color:var(--line);color:var(--ink);font-weight:500}
+.label{font:500 12px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:2px 0 8px}
+.stats{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:500 13px/1 var(--mono);padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.chip b{font-weight:500;color:var(--accent)}
+#log{background:var(--log-bg);color:var(--log-ink);border-radius:10px;padding:10px 12px;font:400 12.5px/1.55 var(--mono);height:46vh;min-height:220px;overflow:auto;overflow-wrap:anywhere}
+#log div{padding:1px 0}
+#log .sys{color:var(--log-sys)}
+#log .mark{color:var(--log-mark);font-weight:500;padding:5px 0}
+#log .dim{color:var(--log-dim)}
+#fallback{width:100%;min-height:160px;font:400 12px/1.5 var(--mono);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px}
+.toast{min-height:20px;font-size:13px;color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1>Záznam radaru Magene</h1>
+    <span class="pill" id="status" data-s="off">nepřipojeno</span>
+  </div>
+
+  <ol class="steps">
+    <li>Zavři Magene Utility a Cadence, radar smí být připojený jen k jedné aplikaci.</li>
+    <li>Klepni na Připojit a vyber radar (název jako 39048-5).</li>
+    <li>Při pokusu klepej na tlačítka událostí, ať je v logu vidět, co se dělo.</li>
+    <li>Nakonec klepni na Kopírovat log a vlož ho do chatu.</li>
+  </ol>
+
+  <div class="row">
+    <button class="primary" id="connect" type="button">Připojit radar</button>
+    <button id="disconnect" type="button" disabled>Odpojit</button>
+  </div>
+
+  <section>
+    <div class="label">Události</div>
+    <div class="marks">
+      <button type="button" data-mark="Klid, nic se neděje" class="neutral">Klid, nic se neděje</button>
+      <button type="button" data-mark="Start běhu">Start běhu</button>
+      <button type="button" data-mark="Start chůze">Start chůze</button>
+      <button type="button" data-mark="U radaru">U radaru</button>
+      <button type="button" data-mark="Stop" class="neutral">Stop</button>
+      <button type="button" data-mark="Auto projíždí">Auto projíždí</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="label">Pakety</div>
+    <div class="stats" id="stats"><span class="chip">zatím žádné</span></div>
+  </section>
+
+  <section>
+    <div class="label">Log</div>
+    <div id="log" role="log" aria-live="off"></div>
+  </section>
+
+  <div class="row">
+    <button id="copy" type="button">Kopírovat log</button>
+    <button id="clear" type="button">Vymazat</button>
+  </div>
+  <div class="toast" id="toast" aria-live="polite"></div>
+  <textarea id="fallback" readonly hidden aria-label="Log k ručnímu zkopírování"></textarea>
+</main>
+
+<script>
+(function(){
+  var SVC = '8ce5cc01-0a4d-11e9-ab14-d663bd873d93';
+  var MAX_LINES = 4000;
+  var $ = function(id){ return document.getElementById(id); };
+  var device = null, lines = [], counts = {}, total = 0, wake = null, toastTimer = 0;
+
+  function pad(n, l){ return String(n).padStart(l || 2, '0'); }
+  function clock(){
+    var d = new Date();
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + '.' + pad(d.getMilliseconds(), 3);
+  }
+  function bytes(dv){
+    var a = [];
+    for (var i = 0; i < dv.byteLength; i++) a.push(pad(dv.getUint8(i).toString(16).toUpperCase()));
+    return a;
+  }
+  function setStatus(text, s){ var el = $('status'); el.textContent = text; el.dataset.s = s; }
+  function toast(msg){
+    $('toast').textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ $('toast').textContent = ''; }, 4000);
+  }
+  function addLine(kind, text){
+    lines.push(text);
+    var box = $('log');
+    var near = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    var div = document.createElement('div');
+    div.className = kind;
+    div.textContent = text;
+    box.appendChild(div);
+    if (lines.length > MAX_LINES){ lines.shift(); if (box.firstChild) box.removeChild(box.firstChild); }
+    if (near) box.scrollTop = box.scrollHeight;
+  }
+  function renderStats(){
+    var box = $('stats');
+    box.textContent = '';
+    var keys = Object.keys(counts).sort();
+    var all = document.createElement('span');
+    all.className = 'chip';
+    all.innerHTML = 'celkem <b>' + total + '</b>';
+    box.appendChild(all);
+    keys.forEach(function(k){
+      var c = document.createElement('span');
+      c.className = 'chip';
+      c.innerHTML = k + ' <b>' + counts[k] + '</b>';
+      box.appendChild(c);
+    });
+  }
+  function onPacket(label, dv){
+    var b = bytes(dv);
+    var head = b.slice(0, 2).join('');
+    total++;
+    counts[head] = (counts[head] || 0) + 1;
+    addLine('', clock() + '  ' + label + '  [' + b.length + ']  ' + b.join(' '));
+    renderStats();
+  }
+  function props(c){
+    var p = c.properties, out = [];
+    ['read','write','writeWithoutResponse','notify','indicate'].forEach(function(k){ if (p[k]) out.push(k); });
+    return out.join(',');
+  }
+  function setConnected(on){
+    $('connect').disabled = on;
+    $('disconnect').disabled = !on;
+  }
+
+  async function connect(){
+    if (!navigator.bluetooth){
+      setStatus('bez Bluetooth', 'bad');
+      addLine('sys', 'Tento prohlížeč nepodporuje Web Bluetooth. Otevři tuto stránku v aplikaci Bluefy.');
+      return;
+    }
+    try {
+      setStatus('hledám…', 'wait');
+      device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SVC, 'battery_service'] });
+      device.addEventListener('gattserverdisconnected', function(){
+        setStatus('odpojeno', 'bad');
+        addLine('sys', clock() + '  odpojeno');
+        setConnected(false);
+        if (wake){ try { wake.release(); } catch(e){} wake = null; }
+      });
+      setStatus('připojuji…', 'wait');
+      var server = await device.gatt.connect();
+      addLine('sys', clock() + '  připojeno k ' + (device.name || 'zařízení'));
+      var svc = await server.getPrimaryService(SVC);
+      var chars = await svc.getCharacteristics();
+      for (var i = 0; i < chars.length; i++){
+        var c = chars[i];
+        var label = c.uuid.slice(4, 8).toUpperCase();
+        addLine('sys', label + ' vlastnosti: ' + props(c));
+        if (c.properties.notify || c.properties.indicate){
+          try {
+            await c.startNotifications();
+            (function(l){ c.addEventListener('characteristicvaluechanged', function(e){ onPacket(l, e.target.value); }); })(label);
+          } catch (err){ addLine('sys', label + ' notifikace selhaly: ' + err.message); }
+        }
+        if (c.properties.read){
+          try {
+            var v = await c.readValue();
+            var b = bytes(v);
+            addLine('', clock() + '  ' + label + '  READ [' + b.length + ']  ' + b.join(' '));
+          } catch (err){ addLine('sys', label + ' čtení selhalo: ' + err.message); }
+        }
+      }
+      try {
+        var bs = await server.getPrimaryService('battery_service');
+        var bc = await bs.getCharacteristic('battery_level');
+        var bv = await bc.readValue();
+        addLine('sys', 'baterie radaru: ' + bv.getUint8(0) + ' %');
+      } catch (err){ /* baterie není povinná */ }
+      try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (err){ /* displej může zhasnout */ }
+      setStatus('připojeno', 'ok');
+      setConnected(true);
+    } catch (err){
+      setStatus('chyba', 'bad');
+      addLine('sys', 'Chyba: ' + err.name + ' - ' + err.message);
+      setConnected(false);
+    }
+  }
+
+  function disconnect(){
+    if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+  }
+  function mark(name){
+    addLine('mark', clock() + '  ## ' + name);
+  }
+  function buildText(){
+    var head = 'Záznam radaru ' + (device && device.name ? device.name : '?') + ', ' + new Date().toLocaleDateString('cs-CZ');
+    return head + '\n' + lines.join('\n');
+  }
+  async function copyLog(){
+    var text = buildText();
+    try {
+      await navigator.clipboard.writeText(text);
+      $('fallback').hidden = true;
+      toast('Log je zkopírovaný (' + lines.length + ' řádků).');
+    } catch (err){
+      var ta = $('fallback');
+      ta.hidden = false;
+      ta.value = text;
+      ta.focus();
+      ta.select();
+      toast('Kopírování nešlo. Text je označený níže, zkopíruj ho ručně.');
+    }
+  }
+  function clearLog(){
+    lines = []; counts = {}; total = 0;
+    $('log').textContent = '';
+    $('fallback').hidden = true;
+    renderStats();
+    $('stats').textContent = '';
+    var chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = 'zatím žádné';
+    $('stats').appendChild(chip);
+  }
+
+  $('connect').addEventListener('click', connect);
+  $('disconnect').addEventListener('click', disconnect);
+  $('copy').addEventListener('click', copyLog);
+  $('clear').addEventListener('click', clearLog);
+  document.querySelectorAll('[data-mark]').forEach(function(btn){
+    btn.addEventListener('click', function(){ mark(btn.dataset.mark); });
+  });
+
+  addLine('dim', 'Připraveno. Klepni na Připojit radar.');
+  if (!navigator.bluetooth){
+    setStatus('bez Bluetooth', 'bad');
+    addLine('sys', 'Tento prohlížeč nepodporuje Web Bluetooth. Otevři stránku v aplikaci Bluefy.');
+  }
+})();
+</script>
+</body>
+</html>
