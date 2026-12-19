@@ -45,7 +45,7 @@ select{min-height:44px;font-size:16px}
 (function(){
   var SVC='8ce5cc01-0a4d-11e9-ab14-d663bd873d93';
   var $=function(i){return document.getElementById(i);};
-  var cc02=null,cc03=null,device=null,actx=null,wake=null,lastHit=0,beepT=0,logLines=[];
+  var cc02=null,cc03=null,device=null,actx=null,wake=null,lastHit=0,lastH='',beepT=0,logLines=[];
   var HOLD=3000;
   function clock(){var d=new Date();return d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0');}
   function log(t){var l=clock()+'  '+t;logLines.push(l);if(logLines.length>1500)logLines.shift();var el=$('log');el.textContent=logLines.slice(-12).join('\n');el.scrollTop=el.scrollHeight;}
@@ -70,7 +70,7 @@ select{min-height:44px;font-size:16px}
     if(b.length===11&&b[0]===0x57&&b[1]===0x09&&b[3]===0x30){
       if(b[4]>0){
         var now=Date.now();
-        if(!lastHit)log('DETEKCE  '+h);
+        if(h!==lastH){log((lastHit?'zmena    ':'DETEKCE  ')+h);lastH=h;}
         lastHit=now;
         $('raw').textContent=h;
         setAlert(true);
@@ -81,7 +81,7 @@ select{min-height:44px;font-size:16px}
     }
   }
   setInterval(function(){
-    if(lastHit&&Date.now()-lastHit>HOLD){lastHit=0;setAlert(false);log('konec detekce');}
+    if(lastHit&&Date.now()-lastHit>HOLD){lastHit=0;lastH='';setAlert(false);log('konec detekce');}
   },300);
   async function go(){
     if(!navigator.bluetooth){$('status').textContent='Otevři v aplikaci Bluefy';return;}
