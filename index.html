@@ -84,6 +84,10 @@ button[disabled]{opacity:.45;cursor:default}
     <button class="primary" id="connect" type="button">Připojit radar</button>
     <button id="disconnect" type="button" disabled>Odpojit</button>
   </div>
+  <div class="row">
+    <button class="primary" id="startradar" type="button" disabled>Spustit radar</button>
+    <button id="stopradar" type="button" disabled>Zastavit radar</button>
+  </div>
 
   <section>
     <div class="label">Události</div>
@@ -120,6 +124,7 @@ button[disabled]{opacity:.45;cursor:default}
   var SVC = '8ce5cc01-0a4d-11e9-ab14-d663bd873d93';
   var MAX_LINES = 4000;
   var $ = function(id){ return document.getElementById(id); };
+  var cc02 = null, cc03 = null, idle = 0;
   var device = null, lines = [], counts = {}, total = 0, wake = null, toastTimer = 0;
 
   function pad(n, l){ return String(n).padStart(l || 2, '0'); }
@@ -169,6 +174,12 @@ button[disabled]{opacity:.45;cursor:default}
     var head = b.slice(0, 2).join('');
     total++;
     counts[head] = (counts[head] || 0) + 1;
+    if (b.join(' ') === '57 09 00 30 00 00 00 00 00 00 00'){
+      idle++;
+      if (idle % 40 === 1) addLine('dim', clock() + '  (klid, pakety 57 09 00 30… celkem ' + idle + ')');
+      renderStats();
+      return;
+    }
     addLine('', clock() + '  ' + label + '  [' + b.length + ']  ' + b.join(' '));
     renderStats();
   }
@@ -180,6 +191,42 @@ button[disabled]{opacity:.45;cursor:default}
   function setConnected(on){
     $('connect').disabled = on;
     $('disconnect').disabled = !on;
+    $('startradar').disabled = !on;
+    $('stopradar').disabled = !on;
+    if (!on){ cc02 = null; cc03 = null; }
+  }
+  function hex(str){ return new Uint8Array(str.trim().split(/\s+/).map(function(x){ return parseInt(x, 16); })); }
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  async function send(ch, label, str){
+    addLine('mark', clock() + '  >> ' + label + '  ' + str);
+    try { await ch.writeValueWithoutResponse(hex(str)); }
+    catch (e){
+      try { await ch.writeValue(hex(str)); }
+      catch (e2){ addLine('sys', 'Zápis selhal: ' + e2.message); throw e2; }
+    }
+    await sleep(150);
+  }
+  async function startRadar(){
+    if (!cc02 || !cc03){ addLine('sys', 'Radar není připojen.'); return; }
+    try {
+      await send(cc03, 'CC03', '51 2b 03 00 ff ff ff');
+      await send(cc03, 'CC03', '51 21 04 00 ff ff ff 00');
+      await send(cc03, 'CC03', '51 22 03 00 00 01 ff');
+      await send(cc03, 'CC03', '51 22 03 00 01 33 ff');
+      await send(cc02, 'CC02', '57 0b 00');
+      await send(cc02, 'CC02', '57 02');
+      await send(cc02, 'CC02', '57 0c 00');
+      await send(cc02, 'CC02', '57 0d 00');
+      await send(cc02, 'CC02', '57 44 00');
+      await send(cc02, 'CC02', '57 00');
+      await send(cc02, 'CC02', '57 0a 00');
+      await send(cc02, 'CC02', '57 09 01');
+      addLine('sys', 'Start odeslán. Teď běž k radaru nebo ho zakryj rukou.');
+    } catch (e){ /* chyba už je v logu */ }
+  }
+  async function stopRadar(){
+    if (!cc02) return;
+    try { await send(cc02, 'CC02', '57 09 00'); } catch (e){}
   }
 
   async function connect(){
@@ -205,6 +252,8 @@ button[disabled]{opacity:.45;cursor:default}
       for (var i = 0; i < chars.length; i++){
         var c = chars[i];
         var label = c.uuid.slice(4, 8).toUpperCase();
+        if (label === 'CC02') cc02 = c;
+        if (label === 'CC03') cc03 = c;
         addLine('sys', label + ' vlastnosti: ' + props(c));
         if (c.properties.notify || c.properties.indicate){
           try {
@@ -275,6 +324,8 @@ button[disabled]{opacity:.45;cursor:default}
 
   $('connect').addEventListener('click', connect);
   $('disconnect').addEventListener('click', disconnect);
+  $('startradar').addEventListener('click', startRadar);
+  $('stopradar').addEventListener('click', stopRadar);
   $('copy').addEventListener('click', copyLog);
   $('clear').addEventListener('click', clearLog);
   document.querySelectorAll('[data-mark]').forEach(function(btn){
