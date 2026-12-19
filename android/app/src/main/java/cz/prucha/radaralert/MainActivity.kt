@@ -104,6 +104,9 @@ class MainActivity : Activity(), UiListener {
     private lateinit var versionTv: TextView
     private lateinit var logTv: TextView
     private lateinit var foundBox: LinearLayout
+    private lateinit var updateBtn: Button
+    private var updateChecked = false
+    private var updateInfo: Updater.Info? = null
     private val cards = ArrayList<View>()
     private val outlineBtns = ArrayList<Button>()
     private val mutedTvs = ArrayList<TextView>()
@@ -269,6 +272,17 @@ class MainActivity : Activity(), UiListener {
         root.addView(hero, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
+        // aktualizace
+        updateBtn = Button(this)
+        updateBtn.isAllCaps = false
+        updateBtn.textSize = 15f
+        updateBtn.setTypeface(null, Typeface.BOLD)
+        updateBtn.setTextColor(BG)
+        updateBtn.background = bg(GREEN, 14)
+        updateBtn.visibility = View.GONE
+        updateBtn.setOnClickListener { doUpdate() }
+        root.addView(updateBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
+
         // nalezená zařízení
         foundBox = LinearLayout(this)
         foundBox.orientation = LinearLayout.VERTICAL
@@ -370,6 +384,33 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
+    private fun currentBuild(): Long =
+        try { buildCode(packageManager.getPackageInfo(packageName, 0)) } catch (e: Exception) { 0L }
+
+    private fun checkUpdate() {
+        if (updateChecked) return
+        updateChecked = true
+        Updater.check { info ->
+            if (info != null && info.build > currentBuild()) {
+                updateInfo = info
+                updateBtn.text = "Aktualizovat na build ${info.build}"
+                updateBtn.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun doUpdate() {
+        val info = updateInfo ?: return
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            statusTv.text = "Povol instalaci z této aplikace a klepni znovu"
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:$packageName")))
+            return
+        }
+        statusTv.text = "Stahuji aktualizaci…"
+        Updater.install(this, info.url) { statusTv.text = it }
+    }
+
     private fun isConnected(s: String): Boolean =
         s == "Radar běží" || s == "Spouštím radar…" || s.startsWith("Připojeno")
 
@@ -462,6 +503,7 @@ class MainActivity : Activity(), UiListener {
         onFound(RadarService.found)
         onPackets(RadarService.packets, RadarService.lastPacket)
         onLog(RadarService.logLines.takeLast(30))
+        checkUpdate()
     }
 
     override fun onStop() {

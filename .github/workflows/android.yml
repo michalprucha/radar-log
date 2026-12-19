@@ -33,4 +33,4 @@ jobs:
         run: |
           gh release delete android-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create android-latest RadarAlert.apk --repo "$GITHUB_REPOSITORY" \
-            --title "Radar (Android)" --notes "Soubor RadarAlert.apk nainstaluj do telefonu s Androidem."
+            --title "Radar (Android) build ${{ github.run_number }}" --notes "Soubor RadarAlert.apk nainstaluj do telefonu s Androidem."
