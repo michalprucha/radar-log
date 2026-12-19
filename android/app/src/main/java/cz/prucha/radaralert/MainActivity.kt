@@ -8,31 +8,108 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.app.AlertDialog
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
+
+class RadarView(c: Context) : View(c) {
+    var mode = 0 // 0 nepřipojeno, 1 čisto, 2 poplach
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(cv: Canvas) {
+        val d = resources.displayMetrics.density
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(width, height) / 2f - 4 * d
+        val col = when (mode) { 1 -> Color.rgb(61, 220, 151); 2 -> Color.WHITE; else -> Color.rgb(90, 162, 255) }
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2 * d
+        p.color = col
+        p.alpha = 40; cv.drawCircle(cx, cy, r, p)
+        p.alpha = 80; cv.drawCircle(cx, cy, r * 0.74f, p)
+        p.alpha = 130; cv.drawCircle(cx, cy, r * 0.5f, p)
+        p.alpha = 255
+        p.style = Paint.Style.FILL
+        val u = r * 0.32f
+        if (mode == 0) {
+            cv.drawCircle(cx, cy, u * 0.4f, p)
+            return
+        }
+        cv.drawCircle(cx, cy, u, p)
+        val dark = if (mode == 1) Color.rgb(14, 20, 32) else Color.rgb(200, 32, 14)
+        if (mode == 1) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = u * 0.16f
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+            p.color = dark
+            val path = Path()
+            path.moveTo(cx - 0.4f * u, cy + 0.02f * u)
+            path.lineTo(cx - 0.1f * u, cy + 0.32f * u)
+            path.lineTo(cx + 0.45f * u, cy - 0.3f * u)
+            cv.drawPath(path, p)
+        } else {
+            p.color = dark
+            val cabin = Path()
+            cabin.moveTo(cx - 0.62f * u, cy + 0.05f * u)
+            cabin.lineTo(cx - 0.4f * u, cy - 0.45f * u)
+            cabin.lineTo(cx + 0.4f * u, cy - 0.45f * u)
+            cabin.lineTo(cx + 0.62f * u, cy + 0.05f * u)
+            cabin.close()
+            cv.drawPath(cabin, p)
+            cv.drawRoundRect(RectF(cx - 0.8f * u, cy + 0.02f * u, cx + 0.8f * u, cy + 0.58f * u), u * 0.12f, u * 0.12f, p)
+            p.color = Color.WHITE
+            cv.drawCircle(cx - 0.45f * u, cy + 0.28f * u, u * 0.09f, p)
+            cv.drawCircle(cx + 0.45f * u, cy + 0.28f * u, u * 0.09f, p)
+        }
+        p.strokeCap = Paint.Cap.BUTT
+    }
+}
 
 class MainActivity : Activity(), UiListener {
 
+    private val BG = Color.rgb(14, 20, 32)
+    private val SURF = Color.rgb(23, 32, 51)
+    private val TXT = Color.rgb(238, 242, 248)
+    private val MUTED = Color.rgb(154, 167, 189)
+    private val GREEN = Color.rgb(61, 220, 151)
+    private val RED = Color.rgb(200, 32, 14)
+    private val BORDER = Color.rgb(51, 66, 95)
+
     private lateinit var prefs: SharedPreferences
     private lateinit var root: LinearLayout
+    private lateinit var titleTv: TextView
     private lateinit var statusTv: TextView
+    private lateinit var chipTv: TextView
+    private lateinit var heroView: RadarView
     private lateinit var bigTv: TextView
+    private lateinit var subTv: TextView
     private lateinit var packetsTv: TextView
     private lateinit var lastTv: TextView
+    private lateinit var versionTv: TextView
     private lateinit var logTv: TextView
     private lateinit var foundBox: LinearLayout
+    private val cards = ArrayList<View>()
+    private val outlineBtns = ArrayList<Button>()
+    private val mutedTvs = ArrayList<TextView>()
+    private val soundLabels = HashMap<String, TextView>()
+    private var alertOn = false
+    private var statusStr = "Nepřipojeno"
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -45,11 +122,29 @@ class MainActivity : Activity(), UiListener {
         return t
     }
 
+    private fun bg(color: Int, radius: Int, stroke: Int = 0): GradientDrawable {
+        val g = GradientDrawable()
+        g.setColor(color)
+        g.cornerRadius = dp(radius).toFloat()
+        if (stroke != 0) g.setStroke(dp(1), stroke)
+        return g
+    }
+
     private fun btn(text: String, onClick: () -> Unit): Button {
         val b = Button(this)
         b.text = text
+        b.isAllCaps = false
+        b.textSize = 15f
+        b.setTypeface(null, Typeface.BOLD)
         b.setOnClickListener { onClick() }
+        outlineBtns.add(b)
         return b
+    }
+
+    private fun lp(top: Int = 0): LinearLayout.LayoutParams {
+        val l = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        l.topMargin = dp(top)
+        return l
     }
 
     private fun send(action: String, extra: (Intent) -> Unit = {}) {
@@ -94,27 +189,41 @@ class MainActivity : Activity(), UiListener {
     private fun buildCode(pi: android.content.pm.PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
 
+    private fun card(): LinearLayout {
+        val c = LinearLayout(this)
+        c.setPadding(dp(16), dp(12), dp(16), dp(12))
+        cards.add(c)
+        return c
+    }
+
     private fun toneRow(label: String, key: String, def: Int): LinearLayout {
-        val row = LinearLayout(this)
+        val row = card()
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        val l = tv(label, 14f, Color.WHITE)
-        row.addView(l, LinearLayout.LayoutParams(dp(90), LinearLayout.LayoutParams.WRAP_CONTENT))
-        val sp = Spinner(this)
-        sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, Tones.names)
-        sp.setSelection(prefs.getInt(key, def))
-        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                prefs.edit().putInt(key, pos).apply()
-            }
-
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        row.addView(sp, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val l = tv(label, 11f, MUTED, true)
+        mutedTvs.add(l)
+        col.addView(l)
+        val name = tv(Tones.names[prefs.getInt(key, def)], 16f, TXT, true)
+        soundLabels[key] = name
+        col.addView(name)
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(btn("Vyzkoušet") {
-            val k = sp.selectedItemPosition
-            send("test") { it.putExtra("tone", k) }
-        })
+            send("test") { it.putExtra("tone", prefs.getInt(key, def)) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+        row.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(label)
+                .setSingleChoiceItems(Tones.names.toTypedArray(), prefs.getInt(key, def)) { d, w ->
+                    prefs.edit().putInt(key, w).apply()
+                    name.text = Tones.names[w]
+                    d.dismiss()
+                    send("test") { it.putExtra("tone", w) }
+                }
+                .setNegativeButton("Zavřít", null)
+                .show()
+        }
         return row
     }
 
@@ -126,55 +235,98 @@ class MainActivity : Activity(), UiListener {
 
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(16), dp(24), dp(16), dp(16))
+        root.setPadding(dp(20), dp(28), dp(20), dp(20))
 
-        statusTv = tv("Nepřipojeno", 15f, Color.WHITE)
-        root.addView(statusTv)
-        root.addView(tv(versionText(), 12f, Color.argb(160, 255, 255, 255)))
+        // hlavička
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        val hc = LinearLayout(this)
+        hc.orientation = LinearLayout.VERTICAL
+        titleTv = tv("Radar", 26f, TXT, true)
+        hc.addView(titleTv)
+        statusTv = tv("Nepřipojeno", 13f, MUTED)
+        mutedTvs.add(statusTv)
+        hc.addView(statusTv)
+        head.addView(hc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        chipTv = tv("Nepřipojeno", 13f, MUTED, true)
+        chipTv.setPadding(dp(14), dp(8), dp(14), dp(8))
+        head.addView(chipTv)
+        root.addView(head, lp())
 
-        bigTv = tv("Čisto", 54f, Color.WHITE, true)
+        // střed
+        val hero = LinearLayout(this)
+        hero.orientation = LinearLayout.VERTICAL
+        hero.gravity = Gravity.CENTER
+        heroView = RadarView(this)
+        hero.addView(heroView, LinearLayout.LayoutParams(dp(230), dp(230)))
+        bigTv = tv("Nehlídá", 56f, MUTED, true)
         bigTv.gravity = Gravity.CENTER
-        root.addView(bigTv, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(170)))
+        hero.addView(bigTv)
+        subTv = tv("Radar není připojen", 16f, MUTED)
+        subTv.gravity = Gravity.CENTER
+        hero.addView(subTv)
+        root.addView(hero, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
-        packetsTv = tv("Pakety z radaru: 0", 13f, Color.WHITE)
-        packetsTv.typeface = Typeface.MONOSPACE
-        root.addView(packetsTv)
-        lastTv = tv("", 11f, Color.argb(160, 255, 255, 255))
-        lastTv.typeface = Typeface.MONOSPACE
-        root.addView(lastTv)
-
+        // nalezená zařízení
         foundBox = LinearLayout(this)
         foundBox.orientation = LinearLayout.VERTICAL
-        root.addView(foundBox)
+        root.addView(foundBox, lp(8))
 
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.addView(btn("Hledat radar") {
-            if (ensurePermissions()) send("scan")
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(btn("Odpojit") { send("disconnect") },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(row)
+        // statistiky
+        val stats = LinearLayout(this)
+        stats.orientation = LinearLayout.HORIZONTAL
+        val c1 = card()
+        c1.orientation = LinearLayout.VERTICAL
+        val l1 = tv("Pakety z radaru", 12f, MUTED)
+        mutedTvs.add(l1)
+        c1.addView(l1)
+        packetsTv = tv("0", 22f, TXT, true)
+        c1.addView(packetsTv)
+        val c2 = card()
+        c2.orientation = LinearLayout.VERTICAL
+        val l2 = tv("Poslední paket", 12f, MUTED)
+        mutedTvs.add(l2)
+        c2.addView(l2)
+        lastTv = tv("–", 12f, TXT)
+        lastTv.typeface = Typeface.MONOSPACE
+        lastTv.maxLines = 2
+        c2.addView(lastTv)
+        stats.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(6) })
+        stats.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f).also { it.leftMargin = dp(6) })
+        root.addView(stats, lp(12))
 
-        root.addView(btn("Spustit radar znovu") { send("restart") })
-        root.addView(btn("Odemknout telefon") { unlock() })
-        root.addView(btn("Ukončit aplikaci") {
-            send("quit")
-            finishAndRemoveTask()
-        })
-        root.addView(btn("Kopírovat záznam") {
+        // tlačítka
+        val r1 = LinearLayout(this)
+        r1.orientation = LinearLayout.HORIZONTAL
+        r1.addView(btn("Hledat radar") { if (ensurePermissions()) send("scan") },
+            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
+        r1.addView(btn("Odpojit") { send("disconnect") },
+            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
+        root.addView(r1, lp(12))
+        val r2 = LinearLayout(this)
+        r2.orientation = LinearLayout.HORIZONTAL
+        r2.addView(btn("Spustit znovu") { send("restart") },
+            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
+        r2.addView(btn("Kopírovat záznam") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("log", RadarService.logLines.joinToString("\n")))
             statusTv.text = "Záznam zkopírován"
-        })
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
+        root.addView(r2, lp(8))
 
-        root.addView(tv("Zvuky", 14f, Color.WHITE, true))
-        root.addView(toneRow("Auto", "tone", 0))
-        root.addView(toneRow("Připojení", "toneConnect", 5))
-        root.addView(toneRow("Odpojení", "toneDisconnect", 6))
+        // zvuky
+        val sh = tv("ZVUKY", 12f, MUTED, true)
+        mutedTvs.add(sh)
+        root.addView(sh, lp(20))
+        root.addView(toneRow("AUTO ZA TEBOU", "tone", 0), lp(8))
+        root.addView(toneRow("PŘIPOJENÍ RADARU", "toneConnect", 5), lp(8))
+        root.addView(toneRow("ODPOJENÍ RADARU", "toneDisconnect", 6), lp(8))
 
-        logTv = tv("", 11f, Color.argb(200, 255, 255, 255))
+        // záznam
+        logTv = tv("", 11f, MUTED)
+        mutedTvs.add(logTv)
         logTv.typeface = Typeface.MONOSPACE
         logTv.visibility = View.GONE
         var logBtn: Button? = null
@@ -183,20 +335,90 @@ class MainActivity : Activity(), UiListener {
             logTv.visibility = if (show) View.VISIBLE else View.GONE
             logBtn?.text = if (show) "Skrýt záznam" else "Zobrazit záznam"
         }
-        root.addView(logBtn)
-        root.addView(logTv)
+        root.addView(logBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(16) })
+        root.addView(logTv, lp(8))
+
+        root.addView(btn("Odemknout telefon") { unlock() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
+
+        // patička
+        val foot = LinearLayout(this)
+        foot.orientation = LinearLayout.HORIZONTAL
+        foot.gravity = Gravity.CENTER_VERTICAL
+        versionTv = tv(versionText(), 12f, MUTED)
+        mutedTvs.add(versionTv)
+        foot.addView(versionTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val quit = tv("Ukončit aplikaci", 14f, Color.rgb(255, 143, 126), true)
+        quit.setPadding(dp(8), dp(12), 0, dp(12))
+        quit.setOnClickListener {
+            send("quit")
+            finishAndRemoveTask()
+        }
+        foot.addView(quit)
+        root.addView(foot, lp(8))
 
         val sv = ScrollView(this)
         sv.isFillViewport = true
         sv.addView(root)
         setContentView(sv)
-        applyAlert(false)
+        refresh()
 
         if (missingPermissions().isEmpty()) {
             send("auto")
         } else {
             requestPermissions(missingPermissions().toTypedArray(), 1)
         }
+    }
+
+    private fun isConnected(s: String): Boolean =
+        s == "Radar běží" || s == "Spouštím radar…" || s.startsWith("Připojeno")
+
+    private fun refresh() {
+        val conn = isConnected(statusStr)
+        val warn = statusStr.startsWith("Radar odpojen")
+        val fg = if (alertOn) Color.WHITE else TXT
+        val mut = if (alertOn) Color.WHITE else MUTED
+        root.setBackgroundColor(if (alertOn) RED else BG)
+        titleTv.setTextColor(fg)
+        packetsTv.setTextColor(fg)
+        lastTv.setTextColor(fg)
+        for (t in mutedTvs) t.setTextColor(mut)
+        for (c in cards) c.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 16) else bg(SURF, 16)
+        for (b in outlineBtns) {
+            b.background = bg(Color.TRANSPARENT, 14, if (alertOn) Color.WHITE else BORDER)
+            b.setTextColor(fg)
+        }
+        for (e in soundLabels.values) e.setTextColor(fg)
+        when {
+            alertOn -> {
+                chipTv.text = "Připojeno"
+                chipTv.setTextColor(Color.WHITE)
+                chipTv.background = bg(Color.argb(46, 255, 255, 255), 24)
+                heroView.mode = 2
+                bigTv.text = "AUTO!"
+                bigTv.setTextColor(Color.WHITE)
+                subTv.text = "Vzadu se blíží vozidlo"
+            }
+            conn -> {
+                chipTv.text = "Připojeno"
+                chipTv.setTextColor(GREEN)
+                chipTv.background = bg(Color.rgb(19, 38, 31), 24, Color.rgb(30, 90, 67))
+                heroView.mode = 1
+                bigTv.text = "Čisto"
+                bigTv.setTextColor(GREEN)
+                subTv.text = "Za tebou nic nejede"
+            }
+            else -> {
+                chipTv.text = if (warn) "Nehlídá!" else "Nepřipojeno"
+                chipTv.setTextColor(if (warn) Color.rgb(255, 143, 126) else MUTED)
+                chipTv.background = bg(SURF, 24, BORDER)
+                heroView.mode = 0
+                bigTv.text = "Nehlídá"
+                bigTv.setTextColor(if (warn) Color.rgb(255, 143, 126) else MUTED)
+                subTv.text = if (warn) "Radar se odpojil" else "Radar není připojen"
+            }
+        }
+        subTv.setTextColor(mut)
     }
 
     private fun applyLockMode(i: Intent?) {
@@ -233,8 +455,10 @@ class MainActivity : Activity(), UiListener {
     override fun onStart() {
         super.onStart()
         RadarService.ui = this
-        onStatus(RadarService.status)
-        onAlert(RadarService.alert)
+        statusStr = RadarService.status
+        alertOn = RadarService.alert
+        statusTv.text = statusStr
+        refresh()
         onFound(RadarService.found)
         onPackets(RadarService.packets, RadarService.lastPacket)
         onLog(RadarService.logLines.takeLast(30))
@@ -245,29 +469,29 @@ class MainActivity : Activity(), UiListener {
         super.onStop()
     }
 
-    private fun applyAlert(a: Boolean) {
-        root.setBackgroundColor(if (a) Color.rgb(220, 30, 30) else Color.rgb(15, 23, 28))
-        bigTv.text = if (a) "AUTO!" else "Čisto"
-    }
-
     override fun onStatus(s: String) {
+        statusStr = s
         statusTv.text = s
+        refresh()
     }
 
     override fun onAlert(a: Boolean) {
-        applyAlert(a)
+        alertOn = a
+        refresh()
     }
 
     override fun onFound(list: List<Pair<String, String>>) {
         foundBox.removeAllViews()
         for (p in list) {
-            foundBox.addView(btn(p.second) { send("connect") { it.putExtra("mac", p.first) } })
+            val b = btn(p.second) { send("connect") { it.putExtra("mac", p.first) } }
+            foundBox.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(6) })
         }
+        refresh()
     }
 
     override fun onPackets(count: Int, last: String) {
-        packetsTv.text = "Pakety z radaru: $count"
-        lastTv.text = last
+        packetsTv.text = count.toString()
+        lastTv.text = if (last.isEmpty()) "–" else last
     }
 
     override fun onLog(lines: List<String>) {
