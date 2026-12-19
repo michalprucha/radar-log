@@ -1,0 +1,569 @@
+package cz.prucha.radaralert
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+interface UiListener {
+    fun onStatus(s: String)
+    fun onAlert(a: Boolean)
+    fun onFound(list: List<Pair<String, String>>)
+    fun onPackets(count: Int, last: String)
+    fun onLog(lines: List<String>)
+}
+
+@SuppressLint("MissingPermission")
+class RadarService : Service() {
+
+    companion object {
+        var ui: UiListener? = null
+        var status = "Nepřipojeno"
+        var alert = false
+        var found: List<Pair<String, String>> = emptyList()
+        var packets = 0
+        var lastPacket = ""
+        val logLines = ArrayList<String>()
+
+        val SVC: UUID = UUID.fromString("8ce5cc01-0a4d-11e9-ab14-d663bd873d93")
+        val U02: UUID = UUID.fromString("8ce5cc02-0a4d-11e9-ab14-d663bd873d93")
+        val U03: UUID = UUID.fromString("8ce5cc03-0a4d-11e9-ab14-d663bd873d93")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        const val CH_STATUS = "radar_status"
+        const val CH_ALERT = "radar_alert"
+        const val HOLD_MS = 3000L
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var prefs: SharedPreferences
+    private lateinit var nm: NotificationManager
+
+    private var gatt: BluetoothGatt? = null
+    private var c02: BluetoothGattCharacteristic? = null
+    private var c03: BluetoothGattCharacteristic? = null
+    private var pendingNotify: BluetoothGattCharacteristic? = null
+    private var started = false
+    private var linked = false
+    private var userDisconnected = false
+
+    private var scanner: BluetoothLeScanner? = null
+    private val foundMap = LinkedHashMap<String, String>()
+
+    private var lastHit = 0L
+    private var lastBeep = 0L
+    private var lastNotif = 0L
+    private var lastHex = ""
+    private var idleCount = 0
+
+    private var track: AudioTrack? = null
+    private val pcmCache = HashMap<Int, ShortArray>()
+    private val discRunnables = ArrayList<Runnable>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
+        nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        createChannels()
+        startFg()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            "scan" -> startScan()
+            "connect" -> {
+                val mac = intent.getStringExtra("mac")
+                if (mac != null) connect(mac)
+            }
+            "disconnect" -> disconnectUser()
+            "test" -> playTone(intent.getIntExtra("tone", 0), false)
+            else -> {
+                val mac = prefs.getString("mac", null)
+                if (mac != null && gatt == null) connect(mac)
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopScan()
+        gatt?.close()
+        gatt = null
+        track?.release()
+        super.onDestroy()
+    }
+
+    // ---------- helpers ----------
+    private fun stamp(): String =
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+
+    private fun log(s: String) {
+        logLines.add(stamp() + "  " + s)
+        if (logLines.size > 1500) {
+            for (i in 0 until 300) logLines.removeAt(0)
+        }
+        ui?.onLog(logLines.takeLast(30))
+    }
+
+    private fun hex(b: ByteArray): String =
+        b.joinToString(" ") { String.format("%02x", it.toInt() and 0xff) }
+
+    private fun setStatus(s: String) {
+        status = s
+        updateFg()
+        ui?.onStatus(s)
+    }
+
+    private fun setAlert(a: Boolean) {
+        alert = a
+        ui?.onAlert(a)
+    }
+
+    private fun openIntent(): PendingIntent {
+        val i = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
+            this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun createChannels() {
+        val st = NotificationChannel(CH_STATUS, "Stav radaru", NotificationManager.IMPORTANCE_LOW)
+        nm.createNotificationChannel(st)
+        val al = NotificationChannel(CH_ALERT, "Upozornění", NotificationManager.IMPORTANCE_HIGH)
+        al.setSound(null, null)
+        al.enableVibration(false)
+        nm.createNotificationChannel(al)
+    }
+
+    private fun fgNotification(): Notification =
+        Notification.Builder(this, CH_STATUS)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("Radar")
+            .setContentText(status)
+            .setContentIntent(openIntent())
+            .setOngoing(true)
+            .build()
+
+    private fun startFg() {
+        val n = fgNotification()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    private fun updateFg() {
+        try {
+            nm.notify(1, fgNotification())
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun notice(id: Int, title: String, body: String, fullScreen: Boolean) {
+        try {
+            val b = Notification.Builder(this, CH_ALERT)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setContentIntent(openIntent())
+            if (fullScreen) b.setFullScreenIntent(openIntent(), true)
+            nm.notify(id, b.build())
+        } catch (e: Exception) {
+            log("oznámení: " + e.message)
+        }
+    }
+
+    // ---------- sound ----------
+    private fun playTone(k: Int, vib: Boolean) {
+        try {
+            val pcm = pcmCache.getOrPut(k) { Tones.pcm(k) }
+            track?.release()
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val fmt = AudioFormat.Builder()
+                .setSampleRate(Tones.RATE)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val t = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(fmt)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            t.write(pcm, 0, pcm.size)
+            t.play()
+            track = t
+        } catch (e: Exception) {
+            log("zvuk: " + e.message)
+        }
+        if (vib) vibrate()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrate() {
+        try {
+            val v: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            } else {
+                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            v.vibrate(VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun toneDetect() = prefs.getInt("tone", 0)
+    private fun toneConnect() = prefs.getInt("toneConnect", 5)
+    private fun toneDisconnect() = prefs.getInt("toneDisconnect", 6)
+
+    // ---------- scan ----------
+    private val scanCb = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val name = result.device.name ?: return
+            val mac = result.device.address
+            main.post {
+                if (!foundMap.containsKey(mac)) {
+                    foundMap[mac] = name
+                    publishFound()
+                }
+            }
+        }
+    }
+
+    private fun publishFound() {
+        val list = foundMap.entries.map { Pair(it.key, it.value) }
+            .sortedBy { if (it.second.contains("39048")) 0 else 1 }
+        found = list
+        ui?.onFound(list)
+    }
+
+    private fun adapter() =
+        (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+
+    private fun startScan() {
+        val ad = adapter()
+        if (ad == null || !ad.isEnabled) {
+            setStatus("Zapni Bluetooth")
+            return
+        }
+        foundMap.clear()
+        publishFound()
+        scanner = ad.bluetoothLeScanner
+        try {
+            scanner?.startScan(scanCb)
+        } catch (e: Exception) {
+            log("scan: " + e.message)
+        }
+        setStatus("Hledám…")
+        main.postDelayed({
+            stopScan()
+            if (gatt == null) setStatus(if (foundMap.isEmpty()) "Radar nenalezen" else "Vyber radar")
+        }, 15000)
+    }
+
+    private fun stopScan() {
+        try {
+            scanner?.stopScan(scanCb)
+        } catch (e: Exception) {
+        }
+    }
+
+    // ---------- connection ----------
+    private fun connect(mac: String) {
+        stopScan()
+        userDisconnected = false
+        prefs.edit().putString("mac", mac).apply()
+        val ad = adapter()
+        if (ad == null || !ad.isEnabled) {
+            setStatus("Zapni Bluetooth")
+            return
+        }
+        gatt?.close()
+        started = false
+        linked = false
+        setStatus("Připojuji…")
+        try {
+            val dev = ad.getRemoteDevice(mac)
+            gatt = dev.connectGatt(this, false, cb, BluetoothDevice.TRANSPORT_LE)
+        } catch (e: Exception) {
+            setStatus("Chyba připojení")
+            log("connect: " + e.message)
+        }
+    }
+
+    private fun disconnectUser() {
+        userDisconnected = true
+        val g = gatt
+        val a = c02
+        if (g != null && a != null) {
+            writeNoResp(g, a, byteArrayOf(0x57, 0x09, 0x00))
+            main.postDelayed({ gatt?.disconnect() }, 300)
+        } else {
+            g?.disconnect()
+            if (g == null) setStatus("Odpojeno")
+        }
+        setAlert(false)
+    }
+
+    private fun reconnectLater(dev: BluetoothDevice, delay: Long) {
+        main.postDelayed({
+            if (!userDisconnected) {
+                try {
+                    gatt = dev.connectGatt(this, true, cb, BluetoothDevice.TRANSPORT_LE)
+                } catch (e: Exception) {
+                    log("reconnect: " + e.message)
+                }
+            }
+        }, delay)
+    }
+
+    private val cb = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
+            main.post {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    log("připojeno")
+                    cancelDisc()
+                    playTone(toneConnect(), true)
+                    setStatus("Připojeno, zjišťuji služby…")
+                    g.discoverServices()
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    log("odpojeno (kód $st)")
+                    val wasLinked = linked
+                    linked = false
+                    started = false
+                    c02 = null
+                    c03 = null
+                    setAlert(false)
+                    val dev = g.device
+                    g.close()
+                    if (userDisconnected) {
+                        gatt = null
+                        setStatus("Odpojeno")
+                        playTone(toneDisconnect(), true)
+                    } else {
+                        if (wasLinked) {
+                            setStatus("Radar odpojen, nehlídá!")
+                            warnDisconnected()
+                        }
+                        reconnectLater(dev, if (wasLinked) 1000 else 3000)
+                    }
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
+            main.post {
+                val s = g.getService(SVC)
+                if (s == null) {
+                    setStatus("Služba radaru nenalezena")
+                    log("služba 8CE5CC01 nenalezena")
+                    return@post
+                }
+                c02 = s.getCharacteristic(U02)
+                c03 = s.getCharacteristic(U03)
+                val a = c02
+                val b = c03
+                if (a == null || b == null) {
+                    setStatus("Služba radaru je neúplná")
+                    return@post
+                }
+                linked = true
+                pendingNotify = b
+                setStatus("Spouštím radar…")
+                enableNotify(g, a)
+            }
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) {
+            main.post {
+                val p = pendingNotify
+                if (p != null) {
+                    pendingNotify = null
+                    enableNotify(g, p)
+                } else if (!started) {
+                    started = true
+                    startRadar()
+                }
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            @Suppress("DEPRECATION")
+            val v = c.value ?: return
+            val copy = v.copyOf()
+            main.post { handle(copy) }
+        }
+
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray
+        ) {
+            val copy = value.copyOf()
+            main.post { handle(copy) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableNotify(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+        g.setCharacteristicNotification(c, true)
+        val d = c.getDescriptor(CCCD) ?: return
+        if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+        } else {
+            d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            g.writeDescriptor(d)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeNoResp(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+            } else {
+                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                c.value = bytes
+                g.writeCharacteristic(c)
+            }
+        } catch (e: Exception) {
+            log("zápis: " + e.message)
+        }
+    }
+
+    // ---------- start sequence captured from Magene Utility ----------
+    private fun b(vararg x: Int) = ByteArray(x.size) { x[it].toByte() }
+
+    private fun startRadar() {
+        val a = c02 ?: return
+        val c = c03 ?: return
+        val steps = listOf(
+            Pair(c, b(0x51, 0x2b, 0x03, 0x00, 0xff, 0xff, 0xff)),
+            Pair(c, b(0x51, 0x21, 0x04, 0x00, 0xff, 0xff, 0xff, 0x00)),
+            Pair(c, b(0x51, 0x22, 0x03, 0x00, 0x00, 0x01, 0xff)),
+            Pair(c, b(0x51, 0x22, 0x03, 0x00, 0x01, 0x33, 0xff)),
+            Pair(a, b(0x57, 0x0b, 0x00)),
+            Pair(a, b(0x57, 0x02)),
+            Pair(a, b(0x57, 0x0c, 0x00)),
+            Pair(a, b(0x57, 0x0d, 0x00)),
+            Pair(a, b(0x57, 0x44, 0x00)),
+            Pair(a, b(0x57, 0x00)),
+            Pair(a, b(0x57, 0x0a, 0x00)),
+            Pair(a, b(0x57, 0x09, 0x01))
+        )
+        runSteps(steps, 0)
+    }
+
+    private fun runSteps(steps: List<Pair<BluetoothGattCharacteristic, ByteArray>>, i: Int) {
+        val g = gatt ?: return
+        if (i >= steps.size) {
+            setStatus("Radar běží")
+            log("start odeslán")
+            return
+        }
+        writeNoResp(g, steps[i].first, steps[i].second)
+        log(">> " + hex(steps[i].second))
+        main.postDelayed({ runSteps(steps, i + 1) }, 150)
+    }
+
+    // ---------- data ----------
+    private fun handle(bytes: ByteArray) {
+        val h = hex(bytes)
+        packets += 1
+        lastPacket = h
+        ui?.onPackets(packets, h)
+
+        val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&
+            bytes[1].toInt() == 0x09 && bytes[3].toInt() == 0x30
+        if (isStatus && bytes[4].toInt() != 0) {
+            val now = System.currentTimeMillis()
+            lastHit = now
+            if (h != lastHex) {
+                log((if (alert) "zmena    " else "DETEKCE  ") + h)
+                lastHex = h
+            }
+            if (!alert) setAlert(true)
+            val dur = (Tones.duration(toneDetect()) * 1000).toLong() + 400
+            if (now - lastBeep > dur) {
+                lastBeep = now
+                playTone(toneDetect(), true)
+            }
+            if (ui == null && now - lastNotif > 4000) {
+                lastNotif = now
+                notice(2, "Auto za tebou!", "Radar zachytil přijíždějící vozidlo.", true)
+            }
+            return
+        }
+        if (isStatus) {
+            idleCount += 1
+            if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
+            if (alert && System.currentTimeMillis() - lastHit > HOLD_MS) {
+                setAlert(false)
+                lastHex = ""
+                log("konec detekce")
+            }
+            return
+        }
+        if (!(bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09)) {
+            log(h)
+        }
+    }
+
+    // ---------- disconnect warnings ----------
+    private fun warnDisconnected() {
+        playTone(toneDisconnect(), true)
+        main.postDelayed({ playTone(toneDisconnect(), true) }, 800)
+        notice(10, "Radar odpojen", "Radar tě teď nehlídá.", false)
+        val r1 = Runnable { notice(11, "Radar odpojen", "Radar tě pořád nehlídá.", false) }
+        val r2 = Runnable { notice(12, "Radar odpojen", "Radar tě pořád nehlídá.", false) }
+        discRunnables.add(r1)
+        discRunnables.add(r2)
+        main.postDelayed(r1, 60000)
+        main.postDelayed(r2, 180000)
+    }
+
+    private fun cancelDisc() {
+        for (r in discRunnables) main.removeCallbacks(r)
+        discRunnables.clear()
+        nm.cancel(10)
+        nm.cancel(11)
+        nm.cancel(12)
+    }
+}
