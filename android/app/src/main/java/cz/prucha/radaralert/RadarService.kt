@@ -284,6 +284,10 @@ class RadarService : Service() {
         (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
     private fun startScan() {
+        if (linked) {
+            log("hledání ignorováno, radar je připojen")
+            return
+        }
         val ad = adapter()
         if (ad == null || !ad.isEnabled) {
             setStatus("Zapni Bluetooth")
@@ -325,6 +329,8 @@ class RadarService : Service() {
         started = false
         streamSeen = 0
         linked = false
+        foundMap.clear()
+        publishFound()
         setStatus("Připojuji…")
         try {
             val dev = ad.getRemoteDevice(mac)
@@ -536,6 +542,8 @@ class RadarService : Service() {
     private fun runSteps(steps: List<Pair<BluetoothGattCharacteristic, ByteArray>>, i: Int) {
         val g = gatt ?: return
         if (i >= steps.size) {
+            foundMap.clear()
+            publishFound()
             setStatus("Radar běží")
             log("start odeslán")
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)

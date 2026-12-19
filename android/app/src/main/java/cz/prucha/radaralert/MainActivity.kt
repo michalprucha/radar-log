@@ -417,6 +417,7 @@ class MainActivity : Activity(), UiListener {
     private fun refresh() {
         val conn = isConnected(statusStr)
         val warn = statusStr.startsWith("Radar odpojen")
+        foundBox.visibility = if (conn) View.GONE else View.VISIBLE
         val fg = if (alertOn) Color.WHITE else TXT
         val mut = if (alertOn) Color.WHITE else MUTED
         root.setBackgroundColor(if (alertOn) RED else BG)
