@@ -15,6 +15,12 @@ struct ContentView: View {
                 Text(radar.alert ? "AUTO!" : "Čisto")
                     .font(.system(size: 56, weight: .bold))
                     .foregroundColor(.white)
+                Text("Pakety z radaru: \(radar.packets)")
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.8))
+                Text(radar.lastPacket)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.6))
                 Spacer()
                 ForEach(radar.found, id: \.identifier) { p in
                     Button(p.name ?? "zařízení") { radar.connect(p) }

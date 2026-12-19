@@ -14,6 +14,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var alert = false
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
+    @Published var packets = 0
+    @Published var lastPacket = ""
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
@@ -268,6 +270,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     private func handle(_ b: [UInt8]) {
         let h = hex(b)
+        packets += 1
+        lastPacket = h
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
         if isStatus && b[4] > 0 {
             let now = Date()
