@@ -380,6 +380,8 @@ class RadarService : Service() {
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, newState: Int) {
             main.post {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    logLines.clear()
+                    packets = 0
                     log("připojeno")
                     cancelDisc()
                     playTone(toneConnect(), true)
