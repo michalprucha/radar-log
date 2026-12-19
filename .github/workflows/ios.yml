@@ -1,0 +1,32 @@
+name: Build iOS
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Generate project
+        run: cd ios && xcodegen generate
+      - name: Build
+        run: |
+          cd ios
+          xcodebuild -project RadarAlert.xcodeproj -scheme RadarAlert -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package ipa
+        run: |
+          cd ios
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RadarAlert.app Payload/
+          zip -qr RadarAlert.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadarAlert-ipa
+          path: ios/RadarAlert.ipa

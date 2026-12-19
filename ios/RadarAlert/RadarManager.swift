@@ -1,0 +1,266 @@
+import Foundation
+import CoreBluetooth
+import UserNotifications
+import UIKit
+
+final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate, UNUserNotificationCenterDelegate {
+    static let svc = CBUUID(string: "8CE5CC01-0A4D-11E9-AB14-D663BD873D93")
+    static let u02 = CBUUID(string: "8CE5CC02-0A4D-11E9-AB14-D663BD873D93")
+    static let u03 = CBUUID(string: "8CE5CC03-0A4D-11E9-AB14-D663BD873D93")
+
+    @Published var status = "Nepřipojeno"
+    @Published var alert = false
+    @Published var found: [CBPeripheral] = []
+    @Published var logLines: [String] = []
+
+    private var central: CBCentralManager!
+    private var peripheral: CBPeripheral?
+    private var c02: CBCharacteristic?
+    private var c03: CBCharacteristic?
+    private var lastHit = Date.distantPast
+    private var lastNotif = Date.distantPast
+    private var lastHex = ""
+    private var idleCount = 0
+    private var userDisconnected = false
+    private let savedKey = "radarUUID"
+    private let holdSeconds: TimeInterval = 3
+
+    override init() {
+        super.init()
+        central = CBCentralManager(delegate: self, queue: nil,
+                                   options: [CBCentralManagerOptionRestoreIdentifierKey: "radar-central"])
+        let nc = UNUserNotificationCenter.current()
+        nc.delegate = self
+        nc.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    // MARK: log
+    private func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f.string(from: Date())
+    }
+    func log(_ s: String) {
+        logLines.append(stamp() + "  " + s)
+        if logLines.count > 1500 { logLines.removeFirst(300) }
+    }
+    func copyLog() {
+        UIPasteboard.general.string = logLines.joined(separator: "\n")
+        status = "Záznam zkopírován"
+    }
+
+    // MARK: connection
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        log("Bluetooth stav \(central.state.rawValue)")
+        guard central.state == .poweredOn else {
+            status = "Zapni Bluetooth"
+            return
+        }
+        reconnectSaved()
+    }
+
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        if let list = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral], let p = list.first {
+            peripheral = p
+            p.delegate = self
+        }
+    }
+
+    private func reconnectSaved() {
+        if let p = peripheral {
+            userDisconnected = false
+            if p.state == .disconnected { central.connect(p, options: nil) }
+            status = "Připojuji…"
+            return
+        }
+        guard let s = UserDefaults.standard.string(forKey: savedKey), let id = UUID(uuidString: s),
+              let p = central.retrievePeripherals(withIdentifiers: [id]).first else {
+            status = "Klepni na Hledat radar"
+            return
+        }
+        connect(p)
+    }
+
+    func startScan() {
+        guard central.state == .poweredOn else { status = "Zapni Bluetooth"; return }
+        found = []
+        status = "Hledám…"
+        central.scanForPeripherals(withServices: nil, options: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self = self else { return }
+            self.central.stopScan()
+            if self.peripheral == nil { self.status = self.found.isEmpty ? "Radar nenalezen" : "Vyber radar" }
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard let name = p.name, !name.isEmpty else { return }
+        if !found.contains(where: { $0.identifier == p.identifier }) {
+            found.append(p)
+            found.sort { ($0.name ?? "").contains("39048") && !($1.name ?? "").contains("39048") }
+        }
+    }
+
+    func connect(_ p: CBPeripheral) {
+        central.stopScan()
+        userDisconnected = false
+        peripheral = p
+        p.delegate = self
+        UserDefaults.standard.set(p.identifier.uuidString, forKey: savedKey)
+        status = "Připojuji…"
+        central.connect(p, options: nil)
+    }
+
+    func disconnect() {
+        userDisconnected = true
+        if let p = peripheral, let c = c02 {
+            p.writeValue(Data([0x57, 0x09, 0x00]), for: c, type: .withoutResponse)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                if let p = self?.peripheral { self?.central.cancelPeripheralConnection(p) }
+            }
+        }
+        alert = false
+        status = "Odpojeno"
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        log("připojeno k \(p.name ?? "?")")
+        status = "Připojeno, zjišťuji služby…"
+        p.delegate = self
+        p.discoverServices([RadarManager.svc])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        log("připojení selhalo: \(error?.localizedDescription ?? "?")")
+        if !userDisconnected { central.connect(p, options: nil) }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        log("odpojeno")
+        alert = false
+        c02 = nil
+        c03 = nil
+        if userDisconnected {
+            status = "Odpojeno"
+        } else {
+            status = "Odpojeno, čekám na návrat radaru"
+            central.connect(p, options: nil)
+        }
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let s = p.services?.first(where: { $0.uuid == RadarManager.svc }) else {
+            status = "Služba radaru nenalezena"
+            log("služba 8CE5CC01 nenalezena")
+            return
+        }
+        p.discoverCharacteristics(nil, for: s)
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        for c in service.characteristics ?? [] {
+            if c.uuid == RadarManager.u02 { c02 = c }
+            if c.uuid == RadarManager.u03 { c03 = c }
+        }
+        guard let a = c02, let b = c03 else { return }
+        p.setNotifyValue(true, for: a)
+        p.setNotifyValue(true, for: b)
+        status = "Spouštím radar…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.startRadar()
+        }
+    }
+
+    // MARK: start sequence (zachyceno z Magene Utility)
+    func startRadar() {
+        guard let a = c02, let b = c03 else { return }
+        let steps: [(CBCharacteristic, [UInt8])] = [
+            (b, [0x51, 0x2b, 0x03, 0x00, 0xff, 0xff, 0xff]),
+            (b, [0x51, 0x21, 0x04, 0x00, 0xff, 0xff, 0xff, 0x00]),
+            (b, [0x51, 0x22, 0x03, 0x00, 0x00, 0x01, 0xff]),
+            (b, [0x51, 0x22, 0x03, 0x00, 0x01, 0x33, 0xff]),
+            (a, [0x57, 0x0b, 0x00]),
+            (a, [0x57, 0x02]),
+            (a, [0x57, 0x0c, 0x00]),
+            (a, [0x57, 0x0d, 0x00]),
+            (a, [0x57, 0x44, 0x00]),
+            (a, [0x57, 0x00]),
+            (a, [0x57, 0x0a, 0x00]),
+            (a, [0x57, 0x09, 0x01])
+        ]
+        runSteps(steps, 0)
+    }
+
+    private func runSteps(_ steps: [(CBCharacteristic, [UInt8])], _ i: Int) {
+        guard let p = peripheral else { return }
+        if i >= steps.count {
+            status = "Radar běží"
+            log("start odeslán")
+            return
+        }
+        let bytes = steps[i].1
+        p.writeValue(Data(bytes), for: steps[i].0, type: .withoutResponse)
+        log(">> " + hex(bytes))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.runSteps(steps, i + 1)
+        }
+    }
+
+    // MARK: data
+    private func hex(_ b: [UInt8]) -> String {
+        b.map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard let d = c.value else { return }
+        handle([UInt8](d))
+    }
+
+    private func handle(_ b: [UInt8]) {
+        let h = hex(b)
+        let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
+        if isStatus && b[4] > 0 {
+            let now = Date()
+            lastHit = now
+            if h != lastHex {
+                log((alert ? "zmena    " : "DETEKCE  ") + h)
+                lastHex = h
+            }
+            if !alert { alert = true }
+            if now.timeIntervalSince(lastNotif) > 4 {
+                lastNotif = now
+                fire()
+            }
+            return
+        }
+        if isStatus {
+            idleCount += 1
+            if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
+            if alert && Date().timeIntervalSince(lastHit) > holdSeconds {
+                alert = false
+                lastHex = ""
+                log("konec detekce")
+            }
+            return
+        }
+        if !(b.count >= 2 && b[0] == 0x57 && b[1] == 0x09) {
+            log(h)
+        }
+    }
+
+    private func fire() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        let content = UNMutableNotificationContent()
+        content.title = "Auto za tebou!"
+        content.body = "Radar zachytil přijíždějící vozidlo."
+        content.sound = .default
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}
