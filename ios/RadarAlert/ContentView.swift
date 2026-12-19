@@ -2,6 +2,27 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
+    @State private var showSounds = false
+
+    private func toneRow(_ title: String, _ sel: Binding<Int>) -> some View {
+        HStack {
+            Text(title)
+                .font(.footnote)
+                .foregroundColor(.white)
+                .frame(width: 76, alignment: .leading)
+            Picker(title, selection: sel) {
+                ForEach(0..<RadarManager.toneNames.count, id: \.self) { i in
+                    Text(RadarManager.toneNames[i]).tag(i)
+                }
+            }
+            .pickerStyle(.menu)
+            .tint(.white)
+            Spacer()
+            Button("Vyzkoušet") { radar.testSound(sel.wrappedValue) }
+                .buttonStyle(.bordered)
+                .tint(.white)
+        }
+    }
 
     private var versionText: String {
         let d = Bundle.main.infoDictionary
@@ -47,22 +68,15 @@ struct ContentView: View {
                 Button("Kopírovat záznam") { radar.copyLog() }
                     .buttonStyle(.bordered)
                     .tint(.white)
-                HStack(spacing: 10) {
-                    Picker("Tón", selection: $radar.tone) {
-                        ForEach(0..<RadarManager.toneNames.count, id: \.self) { i in
-                            Text(RadarManager.toneNames[i]).tag(i)
-                        }
+                DisclosureGroup("Zvuky", isExpanded: $showSounds) {
+                    VStack(spacing: 4) {
+                        toneRow("Auto", $radar.tone)
+                        toneRow("Připojení", $radar.toneConnect)
+                        toneRow("Odpojení", $radar.toneDisconnect)
                     }
-                    .pickerStyle(.menu)
-                    .tint(.white)
-                    Button("Vyzkoušet") { radar.testSound() }
-                        .buttonStyle(.bordered)
-                        .tint(.white)
                 }
-                Toggle("Zvuk oznámení (kvůli hodinkám)", isOn: $radar.notifSound)
-                    .font(.footnote)
-                    .foregroundColor(.white)
-                    .tint(.green)
+                .foregroundColor(.white)
+                .tint(.white)
                 ScrollView {
                     Text(radar.logLines.suffix(30).joined(separator: "\n"))
                         .font(.system(size: 11, design: .monospaced))

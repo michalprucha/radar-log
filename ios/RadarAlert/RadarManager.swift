@@ -14,15 +14,20 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var alert = false
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
-    static let toneNames = ["Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák"]
-    @Published var tone: Int = UserDefaults.standard.integer(forKey: "tone") {
-        didSet {
-            UserDefaults.standard.set(tone, forKey: "tone")
-            rebuildPlayer()
-        }
+    static let toneNames = ["Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák",
+                            "Krátké pípnutí", "Stoupající tón", "Klesající tón"]
+    @Published var tone: Int = RadarManager.saved("tone", 0) {
+        didSet { UserDefaults.standard.set(tone, forKey: "tone") }
     }
-    @Published var notifSound: Bool = UserDefaults.standard.bool(forKey: "notifSound") {
-        didSet { UserDefaults.standard.set(notifSound, forKey: "notifSound") }
+    @Published var toneConnect: Int = RadarManager.saved("toneConnect", 5) {
+        didSet { UserDefaults.standard.set(toneConnect, forKey: "toneConnect") }
+    }
+    @Published var toneDisconnect: Int = RadarManager.saved("toneDisconnect", 6) {
+        didSet { UserDefaults.standard.set(toneDisconnect, forKey: "toneDisconnect") }
+    }
+    static func saved(_ key: String, _ def: Int) -> Int {
+        let v = UserDefaults.standard.object(forKey: key) as? Int ?? def
+        return (v >= 0 && v < toneNames.count) ? v : def
     }
     @Published var packets = 0
     @Published var lastPacket = ""
@@ -34,7 +39,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var lastHit = Date.distantPast
     private var lastNotif = Date.distantPast
     private var lastBeep = Date.distantPast
-    private var player: AVAudioPlayer?
+    private var players: [Int: AVAudioPlayer] = [:]
     private var lastHex = ""
     private var idleCount = 0
     private var userDisconnected = false
@@ -48,7 +53,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let nc = UNUserNotificationCenter.current()
         nc.delegate = self
         nc.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        rebuildPlayer()
         activateAudio()
     }
 
@@ -58,19 +62,30 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         try? s.setActive(true)
     }
 
-    private func rebuildPlayer() {
-        player = try? AVAudioPlayer(data: makeTone(tone))
-        player?.volume = 1.0
-        player?.prepareToPlay()
+    private func player(for k: Int) -> AVAudioPlayer? {
+        if let p = players[k] { return p }
+        guard let p = try? AVAudioPlayer(data: makeTone(k)) else { return nil }
+        p.volume = 1.0
+        p.prepareToPlay()
+        players[k] = p
+        return p
     }
 
-    func testSound() {
-        alarm()
+    private func play(_ k: Int, vibrate: Bool) {
+        activateAudio()
+        let p = player(for: k)
+        p?.currentTime = 0
+        p?.play()
+        if vibrate { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
+    }
+
+    func testSound(_ k: Int) {
+        play(k, vibrate: false)
     }
 
     private func makeTone(_ k: Int) -> Data {
         let rate = 44100
-        let dur: Double = k == 1 ? 0.7 : (k == 2 ? 0.5 : 0.45)
+        let dur: Double = k == 1 ? 0.7 : (k == 2 ? 0.5 : (k == 4 ? 0.15 : (k == 5 || k == 6 ? 0.4 : 0.45)))
         let n = Int(Double(rate) * dur)
         var pcm = [Int16](repeating: 0, count: n)
         for i in 0..<n {
@@ -84,6 +99,12 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 v = seg < 0.12 ? sin(2.0 * Double.pi * 2500.0 * t) : 0.0
             case 3:
                 v = 0.7 * (sin(2.0 * Double.pi * 400.0 * t) > 0 ? 1.0 : -1.0)
+            case 4:
+                v = sin(2.0 * Double.pi * 1200.0 * t)
+            case 5:
+                v = sin(2.0 * Double.pi * (700.0 * t + 350.0 * t * t / dur))
+            case 6:
+                v = sin(2.0 * Double.pi * (1400.0 * t - 350.0 * t * t / dur))
             default:
                 let f: Double = t < 0.22 ? 1000.0 : 1500.0
                 v = sin(2.0 * Double.pi * f * t)
@@ -106,10 +127,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     private func alarm() {
-        activateAudio()
-        player?.currentTime = 0
-        player?.play()
-        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        play(tone, vibrate: true)
         if UIApplication.shared.applicationState == .active {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
@@ -207,6 +225,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
         log("připojeno k \(p.name ?? "?")")
+        play(toneConnect, vibrate: true)
         let nc = UNUserNotificationCenter.current()
         nc.removePendingNotificationRequests(withIdentifiers: ["disc-1", "disc-2"])
         nc.removeDeliveredNotifications(withIdentifiers: ["disc-0", "disc-1", "disc-2"])
@@ -227,6 +246,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         c03 = nil
         if userDisconnected {
             status = "Odpojeno"
+            play(toneDisconnect, vibrate: true)
         } else {
             status = "Radar odpojen, nehlídá!"
             warnDisconnected()
@@ -315,7 +335,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 lastHex = h
             }
             if !alert { alert = true }
-            if now.timeIntervalSince(lastBeep) > (player?.duration ?? 0.45) + 0.4 {
+            if now.timeIntervalSince(lastBeep) > (players[tone]?.duration ?? 0.45) + 0.4 {
                 lastBeep = now
                 alarm()
             }
@@ -341,8 +361,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     private func warnDisconnected() {
-        alarm()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.alarm() }
+        play(toneDisconnect, vibrate: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.play(self?.toneDisconnect ?? 6, vibrate: true)
+        }
         postNotice(id: "disc-0", delay: nil)
         postNotice(id: "disc-1", delay: 60)
         postNotice(id: "disc-2", delay: 180)
@@ -352,7 +374,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let content = UNMutableNotificationContent()
         content.title = "Radar odpojen"
         content.body = "Radar tě teď nehlídá."
-        content.sound = .default
+        content.sound = nil
         var trigger: UNNotificationTrigger? = nil
         if let d = delay { trigger = UNTimeIntervalNotificationTrigger(timeInterval: d, repeats: false) }
         let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
@@ -363,7 +385,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let content = UNMutableNotificationContent()
         content.title = "Auto za tebou!"
         content.body = "Radar zachytil přijíždějící vozidlo."
-        content.sound = notifSound ? .default : nil
+        content.sound = nil
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
     }
