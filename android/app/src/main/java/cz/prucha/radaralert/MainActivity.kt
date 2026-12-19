@@ -389,6 +389,10 @@ class MainActivity : Activity(), UiListener {
         foot.addView(quit)
         root.addView(foot, lp(8))
 
+        root.setOnClickListener {
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (km.isKeyguardLocked) unlock()
+        }
         val sv = ScrollView(this)
         sv.isFillViewport = true
         sv.addView(root)
