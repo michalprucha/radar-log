@@ -742,8 +742,11 @@ class RadarService : Service() {
             val unitsNow = if (carCount == 1) bytes[6].toInt() and 0xff else -1
             val isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             val dur = (Tones.duration(toneDetect()) * 1000).toLong() + 400
+            val rep = prefs.getInt("repeatMode", 1)
             val gap = if (first) dur else 4000L
-            if (isNew && now - lastBeep > gap) {
+            val allow = first || rep == 2 || (rep == 1 && isNew)
+            val doBeep = if (rep == 2 && !first) true else isNew
+            if (allow && doBeep && now - lastBeep > gap) {
                 lastBeep = now
                 playTone(toneDetect(), true)
             }
@@ -756,7 +759,7 @@ class RadarService : Service() {
         if (isStatus) {
             idleCount += 1
             if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
-            if (alert && System.currentTimeMillis() - lastHit > HOLD_MS) {
+            if (alert && System.currentTimeMillis() - lastHit > prefs.getInt("holdSec", 10) * 1000L) {
                 setAlert(false)
                 lastHex = ""
                 nm.cancel(2)

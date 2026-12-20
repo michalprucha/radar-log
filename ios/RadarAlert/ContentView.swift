@@ -41,7 +41,7 @@ struct RadarHero: View {
                     .foregroundColor(mode == 1 ? bgColor : alertColor)
             }
         }
-        .frame(width: 230, height: 230)
+        .frame(width: 280, height: 280)
     }
 }
 
@@ -76,7 +76,7 @@ struct ExpiryView: View {
 
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
-    @State private var showLog = false
+    @State private var showSettings = false
 
     private var connected: Bool {
         radar.status == "Radar běží" || radar.status == "Spouštím radar…" || radar.status.hasPrefix("Připojeno")
@@ -196,29 +196,48 @@ struct ContentView: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(card))
     }
 
+    private func pill(_ label: String, _ value: String, _ color: Color, _ w: CGFloat) -> some View {
+        VStack(spacing: 2) {
+            Text(label).font(.system(size: 11)).foregroundColor(mut)
+            Text(value)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 16).fill(card))
+        .layoutPriority(w)
+    }
+
     var body: some View {
         ZStack {
             (radar.alert ? alertColor : bgColor).ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 0) {
                     HStack(alignment: .center) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Radar")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundColor(fg)
-                            Text(radar.status)
-                                .font(.system(size: 13))
-                                .foregroundColor(mut)
-                        }
-                        Spacer()
                         Text(chipText)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(chipColor)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
                             .background(Capsule().fill(radar.alert ? Color.white.opacity(0.18) : surfColor))
                             .overlay(Capsule().stroke(radar.alert ? Color.clear : borderColor, lineWidth: 1))
+                        Spacer()
+                        Button { showSettings = true } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 20))
+                                .foregroundColor(fg)
+                                .frame(width: 46, height: 46)
+                                .background(Circle().fill(card))
+                                .overlay(Circle().stroke(radar.alert ? Color.clear : borderColor, lineWidth: 1))
+                        }
                     }
+                    Text(radar.status)
+                        .font(.system(size: 12))
+                        .foregroundColor(mut)
+                        .padding(.top, 6)
 
                     VStack(spacing: 8) {
                         RadarHero(mode: heroMode)
@@ -232,7 +251,7 @@ struct ContentView: View {
                             carCards
                         }
                     }
-                    .padding(.top, 24)
+                    .padding(.top, 16)
                     .padding(.bottom, 16)
 
                     if !connected {
@@ -243,84 +262,22 @@ struct ContentView: View {
                         }
                     }
 
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Baterie radaru")
-                                .font(.system(size: 12))
-                                .foregroundColor(mut)
-                            Text(radar.battery < 0 ? "–" : "\(radar.battery) %")
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(fg)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(card))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Spojení")
-                                .font(.system(size: 12))
-                                .foregroundColor(mut)
-                            Text(!connected ? "–" : (radar.noData ? "Bez dat" : "OK"))
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(!connected || radar.alert ? fg : (radar.noData ? orangeColor : greenColor))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                    HStack(spacing: 6) {
+                        pill("Baterie", radar.battery < 0 ? "–" : "\(radar.battery) %", fg, 1)
+                        pill("Spojení", !connected ? "–" : (radar.noData ? "Bez dat" : "OK"),
+                             !connected || radar.alert ? fg : (radar.noData ? orangeColor : greenColor), 1)
+                        pill("Světlo", RadarManager.lightName(radar.lightMode), fg, 2)
                     }
                     .padding(.top, 6)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Režim světla na radaru")
-                            .font(.system(size: 12))
-                            .foregroundColor(mut)
-                        Text(RadarManager.lightName(radar.lightMode))
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(fg)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
-                    .padding(.top, 12)
 
                     HStack(spacing: 12) {
-                        Button("Hledat radar") { radar.startScan() }
-                            .buttonStyle(OutlineStyle(color: fg, border: line))
                         Button("Odpojit") { radar.disconnect() }
                             .buttonStyle(OutlineStyle(color: fg, border: line))
                     }
                     .padding(.top, 12)
-                    Button("Kopírovat záznam") { radar.copyLog() }
-                        .buttonStyle(OutlineStyle(color: fg, border: line))
-                        .padding(.top, 8)
 
-                    Text("ZVUKY")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(mut)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 20)
-                        .padding(.bottom, 8)
-                    VStack(spacing: 8) {
-                        toneRow("AUTO ZA TEBOU", $radar.tone)
-                        toneRow("PŘIPOJENÍ RADARU", $radar.toneConnect)
-                        toneRow("ODPOJENÍ RADARU", $radar.toneDisconnect)
-                    }
-
-                    Button(showLog ? "Skrýt záznam" : "Zobrazit záznam") { showLog.toggle() }
-                        .buttonStyle(OutlineStyle(color: fg, border: line))
-                        .padding(.top, 16)
-                    if showLog {
-                        Text(radar.logLines.suffix(30).joined(separator: "\n"))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(mut)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 8)
-                    }
-
-                    Text(versionText)
-                        .font(.system(size: 12))
-                        .foregroundColor(mut)
-                        .padding(.top, 16)
                     ExpiryView(color: mut, warn: warnColor)
-                        .padding(.top, 2)
+                        .padding(.top, 14)
                         .padding(.bottom, 8)
                 }
                 .padding(.horizontal, 20)
@@ -328,5 +285,90 @@ struct ContentView: View {
             }
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(versionText: versionText)
+                .environmentObject(radar)
+        }
+        .onChange(of: radar.alert) { a in if a { showSettings = false } }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var radar: RadarManager
+    @Environment(\.dismiss) private var dismiss
+    let versionText: String
+    private let repeatNames = ["Jen první auto", "Jen nové auto", "Průběžně"]
+    private let holdVals = [5, 10, 20, 30]
+
+    private func tonePicker(_ title: String, _ sel: Binding<Int>) -> some View {
+        HStack {
+            Picker(title, selection: sel) {
+                ForEach(0..<RadarManager.toneNames.count, id: \.self) { i in
+                    Text(RadarManager.toneNames[i]).tag(i)
+                }
+            }
+            .pickerStyle(.menu)
+            Button("Vyzkoušet") { radar.testSound(sel.wrappedValue) }
+                .buttonStyle(.borderless)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Zvuky") {
+                    tonePicker("Auto za tebou", $radar.tone)
+                    tonePicker("Připojení radaru", $radar.toneConnect)
+                    tonePicker("Odpojení radaru", $radar.toneDisconnect)
+                }
+                Section("Chování poplachu") {
+                    Picker("Opakování zvuku", selection: $radar.repeatMode) {
+                        ForEach(0..<3, id: \.self) { Text(repeatNames[$0]).tag($0) }
+                    }
+                    Picker("Délka poplachu", selection: $radar.holdSec) {
+                        ForEach(holdVals, id: \.self) { Text("\($0) s").tag($0) }
+                    }
+                }
+                Section("Radar") {
+                    Button("Hledat radar") { radar.startScan(); dismiss() }
+                }
+                Section("Nástroje") {
+                    NavigationLink("Záznam z radaru") { LogView() }
+                    Button("Kopírovat záznam") { radar.copyLog() }
+                }
+                Section("Aplikace") {
+                    HStack { Text("Verze"); Spacer(); Text(versionText.replacingOccurrences(of: "Verze ", with: "")).foregroundColor(.secondary) }
+                    ExpiryView(color: .secondary, warn: warnColor)
+                }
+            }
+            .navigationTitle("Nastavení")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Hotovo") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct LogView: View {
+    @EnvironmentObject var radar: RadarManager
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Čistí se při každém novém připojení.")
+                    .font(.system(size: 12)).foregroundColor(.secondary)
+                Text(radar.logLines.suffix(60).joined(separator: "\n"))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                Button("Kopírovat záznam") { radar.copyLog() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(greenColor)
+                Text("Pošli ho po jízdě, ať ho můžu rozebrat")
+                    .font(.system(size: 12)).foregroundColor(.secondary)
+            }
+            .padding(20)
+        }
+        .navigationTitle("Záznam z radaru")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

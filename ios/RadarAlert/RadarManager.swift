@@ -34,6 +34,12 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let v = UserDefaults.standard.object(forKey: key) as? Int ?? def
         return (v >= 0 && v < toneNames.count) ? v : def
     }
+    @Published var repeatMode: Int = RadarManager.saved("repeatMode", 1) {
+        didSet { UserDefaults.standard.set(repeatMode, forKey: "repeatMode") }
+    }
+    @Published var holdSec: Int = RadarManager.saved("holdSec", 10) {
+        didSet { UserDefaults.standard.set(holdSec, forKey: "holdSec") }
+    }
     @Published var packets = 0
     @Published var battery = -1
     @Published var lightMode = -1
@@ -148,7 +154,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var idleCount = 0
     private var userDisconnected = false
     private let savedKey = "radarUUID"
-    private let holdSeconds: TimeInterval = 10
+    private var holdSeconds: TimeInterval { TimeInterval(holdSec) }
 
     override init() {
         super.init()
@@ -540,7 +546,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             let unitsNow = carCount == 1 ? Int(b[6]) : -1
             let isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             let gap: TimeInterval = first ? (players[tone]?.duration ?? 0.45) + 0.4 : 4
-            if isNew && now.timeIntervalSince(lastBeep) > gap {
+            let allow = first || repeatMode == 2 || (repeatMode == 1 && isNew)
+            if allow && now.timeIntervalSince(lastBeep) > gap {
                 lastBeep = now
                 alarm()
             }

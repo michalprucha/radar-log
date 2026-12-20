@@ -240,6 +240,74 @@ class MainActivity : Activity(), UiListener {
         return row
     }
 
+    private lateinit var gearTv: TextView
+    private lateinit var unlockBtn: Button
+    private lateinit var mainSv: ScrollView
+    private lateinit var settingsSv: ScrollView
+    private lateinit var logSv: ScrollView
+    private lateinit var frame: android.widget.FrameLayout
+    private lateinit var logCountTv: TextView
+    private lateinit var updRowTv: TextView
+    private var screen = 0
+
+    private fun showScreen(n: Int) {
+        screen = n
+        mainSv.visibility = if (n == 0) View.VISIBLE else View.GONE
+        settingsSv.visibility = if (n == 1) View.VISIBLE else View.GONE
+        logSv.visibility = if (n == 2) View.VISIBLE else View.GONE
+        if (n == 2) onLog(RadarService.logLines.takeLast(30))
+        if (n == 1) logCountTv.text = "${RadarService.logLines.size} řádků"
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (screen == 2) showScreen(1)
+        else if (screen == 1) showScreen(0)
+        else super.onBackPressed()
+    }
+
+    private fun copyLog() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("log", RadarService.logLines.joinToString("\n")))
+        statusTv.text = "Záznam zkopírován"
+        android.widget.Toast.makeText(this, "Záznam zkopírován", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openFsSettings() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                android.net.Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun section(t: String): TextView = tv(t, 12f, MUTED, true)
+
+    private fun subHeader(title: String, back: () -> Unit): LinearLayout {
+        val h = LinearLayout(this)
+        h.orientation = LinearLayout.HORIZONTAL
+        h.gravity = Gravity.CENTER_VERTICAL
+        val b = tv("←", 24f, TXT)
+        b.gravity = Gravity.CENTER
+        b.background = bg(SURF, 23, BORDER)
+        b.setOnClickListener { back() }
+        h.addView(b, LinearLayout.LayoutParams(dp(46), dp(46)))
+        h.addView(tv(title, 22f, TXT, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(14) })
+        return h
+    }
+
+    private fun setRow(label: String, value: String): Pair<LinearLayout, TextView> {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(16), dp(14), dp(16), dp(14))
+        row.background = bg(SURF, 16)
+        row.addView(tv(label, 16f, TXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val v = tv(value, 14f, MUTED)
+        row.addView(v)
+        row.addView(tv("  ›", 18f, MUTED))
+        return Pair(row, v)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
@@ -248,31 +316,33 @@ class MainActivity : Activity(), UiListener {
 
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(28), dp(20), dp(20))
+        root.setPadding(dp(20), dp(24), dp(20), dp(20))
+        titleTv = tv("Radar", 26f, TXT, true)
 
-        // hlavička
+        // horní řádek: stav + ozubené kolo
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        val hc = LinearLayout(this)
-        hc.orientation = LinearLayout.VERTICAL
-        titleTv = tv("Radar", 26f, TXT, true)
-        hc.addView(titleTv)
-        statusTv = tv("Nepřipojeno", 13f, MUTED)
-        mutedTvs.add(statusTv)
-        hc.addView(statusTv)
-        head.addView(hc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        chipTv = tv("Nepřipojeno", 13f, MUTED, true)
-        chipTv.setPadding(dp(14), dp(8), dp(14), dp(8))
+        chipTv = tv("Nepřipojeno", 14f, MUTED, true)
+        chipTv.setPadding(dp(16), dp(9), dp(16), dp(9))
         head.addView(chipTv)
+        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        gearTv = tv("⚙", 22f, TXT)
+        gearTv.gravity = Gravity.CENTER
+        gearTv.setOnClickListener { showScreen(1) }
+        head.addView(gearTv, LinearLayout.LayoutParams(dp(46), dp(46)))
         root.addView(head, lp())
+        statusTv = tv("Nepřipojeno", 12f, MUTED)
+        statusTv.gravity = Gravity.CENTER
+        mutedTvs.add(statusTv)
+        root.addView(statusTv, lp(6))
 
         // střed
         val hero = LinearLayout(this)
         hero.orientation = LinearLayout.VERTICAL
         hero.gravity = Gravity.CENTER
         heroView = RadarView(this)
-        hero.addView(heroView, LinearLayout.LayoutParams(dp(230), dp(230)))
+        hero.addView(heroView, LinearLayout.LayoutParams(dp(280), dp(280)))
         bigTv = tv("Nehlídá", 56f, MUTED, true)
         bigTv.gravity = Gravity.CENTER
         hero.addView(bigTv)
@@ -327,12 +397,7 @@ class MainActivity : Activity(), UiListener {
         fsBtn.setTextColor(Color.rgb(255, 143, 126))
         fsBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
         fsBtn.visibility = View.GONE
-        fsBtn.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                    android.net.Uri.parse("package:$packageName")))
-            }
-        }
+        fsBtn.setOnClickListener { openFsSettings() }
         root.addView(fsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
 
         // nalezená zařízení
@@ -340,41 +405,36 @@ class MainActivity : Activity(), UiListener {
         foundBox.orientation = LinearLayout.VERTICAL
         root.addView(foundBox, lp(8))
 
-        // statistiky
+        // pilulky: baterie, spojení, světlo
         val stats = LinearLayout(this)
         stats.orientation = LinearLayout.HORIZONTAL
-        val c1 = card()
-        c1.orientation = LinearLayout.VERTICAL
-        val l1 = tv("Spojení", 12f, MUTED)
-        mutedTvs.add(l1)
-        c1.addView(l1)
-        packetsTv = tv("–", 22f, TXT, true)
-        c1.addView(packetsTv)
-        val c2 = card()
-        c2.orientation = LinearLayout.VERTICAL
-        val l2 = tv("Baterie radaru", 12f, MUTED)
-        mutedTvs.add(l2)
-        c2.addView(l2)
-        batteryTv = tv("–", 22f, TXT, true)
-        c2.addView(batteryTv)
+        fun pill(label: String, w: Float): TextView {
+            val c = card()
+            c.orientation = LinearLayout.VERTICAL
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            val l = tv(label, 11f, MUTED)
+            mutedTvs.add(l)
+            c.addView(l)
+            val v = tv("–", 15f, TXT, true)
+            v.setSingleLine(true)
+            v.gravity = Gravity.CENTER
+            c.addView(v)
+            stats.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, w).also {
+                it.leftMargin = dp(3); it.rightMargin = dp(3)
+            })
+            return v
+        }
+        batteryTv = pill("Baterie", 0.8f)
+        packetsTv = pill("Spojení", 1f)
+        lightTv = pill("Světlo", 1.5f)
         lastTv = tv("–", 11f, MUTED)
-        lastTv.typeface = Typeface.MONOSPACE
-        mutedTvs.add(lastTv)
-        stats.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(6) })
-        stats.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(6) })
         root.addView(stats, lp(12))
 
-        // režim světla
-        val lc = card()
-        lc.orientation = LinearLayout.VERTICAL
-        val ll = tv("Režim světla na radaru", 12f, MUTED)
-        mutedTvs.add(ll)
-        lc.addView(ll)
-        lightTv = tv("–", 20f, TXT, true)
-        lc.addView(lightTv)
-        root.addView(lc, lp(12))
-
-        // ukončení
+        // tlačítka
+        val r1 = LinearLayout(this)
+        r1.orientation = LinearLayout.HORIZONTAL
+        r1.addView(btn("Odpojit") { send("disconnect") },
+            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
         val quit = btn("Ukončit aplikaci") {
             send("quit")
             finishAndRemoveTask()
@@ -382,66 +442,111 @@ class MainActivity : Activity(), UiListener {
         outlineBtns.remove(quit)
         quit.setTextColor(Color.rgb(255, 143, 126))
         quit.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
-        root.addView(quit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
-
-        // tlačítka
-        val r1 = LinearLayout(this)
-        r1.orientation = LinearLayout.HORIZONTAL
-        r1.addView(btn("Hledat radar") { if (ensurePermissions()) send("scan") },
-            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
-        r1.addView(btn("Odpojit") { send("disconnect") },
-            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
+        r1.addView(quit, LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
         root.addView(r1, lp(12))
-        val r2 = LinearLayout(this)
-        r2.orientation = LinearLayout.HORIZONTAL
-        r2.addView(btn("Spustit znovu") { send("restart") },
-            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
-        r2.addView(btn("Kopírovat záznam") {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("log", RadarService.logLines.joinToString("\n")))
-            statusTv.text = "Záznam zkopírován"
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
-        root.addView(r2, lp(8))
 
-        // zvuky
-        val sh = tv("ZVUKY", 12f, MUTED, true)
-        mutedTvs.add(sh)
-        root.addView(sh, lp(20))
-        root.addView(toneRow("AUTO ZA TEBOU", "tone", 0), lp(8))
-        root.addView(toneRow("PŘIPOJENÍ RADARU", "toneConnect", 5), lp(8))
-        root.addView(toneRow("ODPOJENÍ RADARU", "toneDisconnect", 6), lp(8))
-
-        // záznam
-        logTv = tv("", 11f, MUTED)
-        mutedTvs.add(logTv)
-        logTv.typeface = Typeface.MONOSPACE
-        logTv.visibility = View.GONE
-        var logBtn: Button? = null
-        logBtn = btn("Zobrazit záznam") {
-            val show = logTv.visibility != View.VISIBLE
-            logTv.visibility = if (show) View.VISIBLE else View.GONE
-            logBtn?.text = if (show) "Skrýt záznam" else "Zobrazit záznam"
-        }
-        root.addView(logBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(16) })
-        root.addView(logTv, lp(8))
-
-        root.addView(btn("Odemknout telefon") { unlock() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
-
-        // verze
-        versionTv = tv(versionText(), 12f, MUTED)
-        mutedTvs.add(versionTv)
-        versionTv.gravity = Gravity.CENTER
-        root.addView(versionTv, lp(12))
+        unlockBtn = btn("Odemknout telefon") { unlock() }
+        unlockBtn.visibility = View.GONE
+        root.addView(unlockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
 
         root.setOnClickListener {
             val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
             if (km.isKeyguardLocked) unlock()
         }
-        val sv = ScrollView(this)
-        sv.isFillViewport = true
-        sv.addView(root)
-        setContentView(sv)
+        mainSv = ScrollView(this)
+        mainSv.isFillViewport = true
+        mainSv.addView(root)
+
+        // ---------- Nastavení ----------
+        val sl = LinearLayout(this)
+        sl.orientation = LinearLayout.VERTICAL
+        sl.setPadding(dp(20), dp(24), dp(20), dp(24))
+        sl.addView(subHeader("Nastavení") { showScreen(0) }, lp())
+        sl.addView(section("ZVUKY"), lp(20))
+        sl.addView(toneRow("Auto za tebou", "tone", 0), lp(8))
+        sl.addView(toneRow("Připojení radaru", "toneConnect", 5), lp(8))
+        sl.addView(toneRow("Odpojení radaru", "toneDisconnect", 6), lp(8))
+        sl.addView(section("CHOVÁNÍ POPLACHU"), lp(20))
+        val repeatNames = arrayOf("Jen první auto", "Jen nové auto", "Průběžně")
+        val repeatRow = setRow("Opakování zvuku", repeatNames[prefs.getInt("repeatMode", 1)])
+        repeatRow.first.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Opakování zvuku")
+                .setSingleChoiceItems(repeatNames, prefs.getInt("repeatMode", 1)) { d, w ->
+                    prefs.edit().putInt("repeatMode", w).apply()
+                    repeatRow.second.text = repeatNames[w]
+                    d.dismiss()
+                }.setNegativeButton("Zavřít", null).show()
+        }
+        sl.addView(repeatRow.first, lp(8))
+        val holdVals = intArrayOf(5, 10, 20, 30)
+        val holdNames = Array(4) { "${holdVals[it]} s" }
+        fun holdIdx(): Int = holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it }
+        val holdRow = setRow("Délka poplachu", holdNames[holdIdx()])
+        holdRow.first.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Délka poplachu")
+                .setSingleChoiceItems(holdNames, holdIdx()) { d, w ->
+                    prefs.edit().putInt("holdSec", holdVals[w]).apply()
+                    holdRow.second.text = holdNames[w]
+                    d.dismiss()
+                }.setNegativeButton("Zavřít", null).show()
+        }
+        sl.addView(holdRow.first, lp(8))
+        sl.addView(section("RADAR"), lp(20))
+        sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
+        sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
+        sl.addView(section("NÁSTROJE"), lp(20))
+        logCountTv = TextView(this)
+        val logRow = setRow("Záznam z radaru", "")
+        logCountTv = logRow.second
+        logRow.first.setOnClickListener { showScreen(2) }
+        sl.addView(logRow.first, lp(8))
+        sl.addView(setRow("Kopírovat záznam", "").also { it.first.setOnClickListener { copyLog() } }.first, lp(8))
+        sl.addView(section("APLIKACE"), lp(20))
+        updRowTv = setRow("Aktualizace", "Kontroluji…").also {
+            it.first.setOnClickListener { if (updateInfo != null) doUpdate() }
+        }.second
+        sl.addView((updRowTv.parent as View), lp(8))
+        sl.addView(setRow("Poplach přes celou obrazovku", "").also { it.first.setOnClickListener { openFsSettings() } }.first, lp(8))
+        versionTv = tv(versionText(), 12f, MUTED)
+        versionTv.gravity = Gravity.CENTER
+        sl.addView(versionTv, lp(20))
+        settingsSv = ScrollView(this)
+        settingsSv.setBackgroundColor(BG)
+        settingsSv.addView(sl)
+
+        // ---------- Záznam ----------
+        val ll = LinearLayout(this)
+        ll.orientation = LinearLayout.VERTICAL
+        ll.setPadding(dp(20), dp(24), dp(20), dp(24))
+        ll.addView(subHeader("Záznam z radaru") { showScreen(1) }, lp())
+        ll.addView(tv("Čistí se při každém novém připojení.", 12f, MUTED), lp(8))
+        logTv = tv("", 11f, MUTED)
+        logTv.typeface = Typeface.MONOSPACE
+        logTv.setTextIsSelectable(true)
+        logTv.setPadding(dp(12), dp(12), dp(12), dp(12))
+        logTv.background = bg(SURF, 12, BORDER)
+        ll.addView(logTv, lp(12))
+        val cp = Button(this)
+        cp.text = "Kopírovat záznam"
+        cp.isAllCaps = false
+        cp.textSize = 15f
+        cp.setTypeface(null, Typeface.BOLD)
+        cp.setTextColor(BG)
+        cp.background = bg(GREEN, 14)
+        cp.setOnClickListener { copyLog() }
+        ll.addView(cp, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(16) })
+        ll.addView(tv("Pošli ho po jízdě, ať ho můžu rozebrat", 12f, MUTED).also { it.gravity = Gravity.CENTER }, lp(8))
+        logSv = ScrollView(this)
+        logSv.setBackgroundColor(BG)
+        logSv.addView(ll)
+
+        frame = android.widget.FrameLayout(this)
+        frame.addView(mainSv)
+        frame.addView(settingsSv)
+        frame.addView(logSv)
+        settingsSv.visibility = View.GONE
+        logSv.visibility = View.GONE
+        setContentView(frame)
         refresh()
 
         if (missingPermissions().isEmpty()) {
@@ -462,6 +567,9 @@ class MainActivity : Activity(), UiListener {
                 updateInfo = info
                 updateBtn.text = "Aktualizovat na build ${info.build}"
                 updateBtn.visibility = View.VISIBLE
+                updRowTv.text = "Build ${info.build} k dispozici"
+            } else {
+                updRowTv.text = "Máš nejnovější"
             }
         }
     }
@@ -489,6 +597,9 @@ class MainActivity : Activity(), UiListener {
         val mut = if (alertOn) Color.WHITE else MUTED
         root.setBackgroundColor(if (alertOn) RED else BG)
         titleTv.setTextColor(fg)
+        gearTv.setTextColor(fg)
+        gearTv.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 23) else bg(SURF, 23, BORDER)
+        if (alertOn && screen != 0) showScreen(0)
         lightTv.setTextColor(fg)
         batteryTv.setTextColor(fg)
         for (t in mutedTvs) t.setTextColor(mut)
@@ -602,6 +713,8 @@ class MainActivity : Activity(), UiListener {
         checkUpdate()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         fsBtn.visibility = if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) View.VISIBLE else View.GONE
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        unlockBtn.visibility = if (km.isKeyguardLocked) View.VISIBLE else View.GONE
     }
 
     override fun onStop() {
