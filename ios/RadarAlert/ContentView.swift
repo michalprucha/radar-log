@@ -45,6 +45,35 @@ struct RadarHero: View {
     }
 }
 
+func appExpiry() -> Date? {
+    guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
+          let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let text = String(data: data, encoding: .isoLatin1),
+          let a = text.range(of: "<?xml"),
+          let b = text.range(of: "</plist>") else { return nil }
+    let xml = String(text[a.lowerBound..<b.upperBound])
+    guard let xd = xml.data(using: .isoLatin1),
+          let obj = try? PropertyListSerialization.propertyList(from: xd, options: [], format: nil),
+          let dict = obj as? [String: Any] else { return nil }
+    return dict["ExpirationDate"] as? Date
+}
+
+struct ExpiryView: View {
+    let color: Color
+    let warn: Color
+    var body: some View {
+        if let exp = appExpiry() {
+            TimelineView(.periodic(from: Date(), by: 60)) { ctx in
+                let left = exp.timeIntervalSince(ctx.date)
+                let low = left < 24 * 3600
+                Text(left <= 0 ? "Platnost aplikace vypršela" : "Aplikace platí ještě \(Int(left) / 86400) d \(Int(left) % 86400 / 3600) h \(Int(left) % 3600 / 60) min")
+                    .font(.system(size: 12, weight: low ? .bold : .regular))
+                    .foregroundColor(low ? warn : color)
+            }
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
     @State private var showLog = false
@@ -232,6 +261,8 @@ struct ContentView: View {
                         .font(.system(size: 12))
                         .foregroundColor(mut)
                         .padding(.top, 16)
+                    ExpiryView(color: mut, warn: warnColor)
+                        .padding(.top, 2)
                         .padding(.bottom, 8)
                 }
                 .padding(.horizontal, 20)
