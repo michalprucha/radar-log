@@ -100,6 +100,11 @@ class MainActivity : Activity(), UiListener {
     private lateinit var heroView: RadarView
     private lateinit var bigTv: TextView
     private lateinit var subTv: TextView
+    private lateinit var carRow: LinearLayout
+    private lateinit var carNote: TextView
+    private val carLabels = ArrayList<TextView>()
+    private val carVals = ArrayList<TextView>()
+    private val carBoxes = ArrayList<LinearLayout>()
     private lateinit var packetsTv: TextView
     private lateinit var lightTv: TextView
     private var noData = false
@@ -274,6 +279,31 @@ class MainActivity : Activity(), UiListener {
         subTv = tv("Radar není připojen", 16f, MUTED)
         subTv.gravity = Gravity.CENTER
         hero.addView(subTv)
+        carRow = LinearLayout(this)
+        carRow.orientation = LinearLayout.HORIZONTAL
+        carRow.visibility = View.GONE
+        for (i in 0..2) {
+            val c = card()
+            c.orientation = LinearLayout.VERTICAL
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            val l = tv("", 12f, Color.WHITE)
+            val v = tv("–", 22f, Color.WHITE, true)
+            v.setSingleLine(true)
+            c.addView(l)
+            c.addView(v)
+            carLabels.add(l)
+            carVals.add(v)
+            carBoxes.add(c)
+            carRow.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                it.leftMargin = dp(5)
+                it.rightMargin = dp(5)
+            })
+        }
+        hero.addView(carRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
+        carNote = tv("Vzdálenost se u více aut nezobrazuje", 12f, Color.WHITE)
+        carNote.gravity = Gravity.CENTER
+        carNote.visibility = View.GONE
+        hero.addView(carNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(8) })
         root.addView(hero, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
@@ -476,7 +506,7 @@ class MainActivity : Activity(), UiListener {
                 heroView.mode = 2
                 bigTv.text = "AUTO!"
                 bigTv.setTextColor(Color.WHITE)
-                subTv.text = "Vzadu se blíží vozidlo"
+                subTv.text = if (RadarService.carCount > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
             }
             conn && noData -> {
                 chipTv.text = "Bez dat"
@@ -508,6 +538,7 @@ class MainActivity : Activity(), UiListener {
             }
         }
         subTv.setTextColor(mut)
+        updateCars()
         if (!(conn && noData)) bigTv.textSize = 56f
         if (alertOn) {
             packetsTv.setTextColor(fg)
@@ -597,6 +628,36 @@ class MainActivity : Activity(), UiListener {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (km.isKeyguardLocked) finish()
         }
+    }
+
+    private fun updateCars() {
+        val n = RadarService.carCount
+        val show = alertOn && n > 0
+        carRow.visibility = if (show) View.VISIBLE else View.GONE
+        carNote.visibility = if (show && n > 1) View.VISIBLE else View.GONE
+        if (!show) return
+        val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
+        if (n == 1) {
+            carLabels[0].text = "Vzdálenost"
+            carVals[0].text = if (RadarService.carDist < 0) "–" else RadarService.carDist.toString() + " m"
+            carLabels[1].text = "Rychlost"
+            carVals[1].text = sp
+            carLabels[2].text = "Dorazí za"
+            carVals[2].text = if (RadarService.carEta < 0) "–" else RadarService.carEta.toString() + " s"
+            carBoxes[2].visibility = View.VISIBLE
+        } else {
+            carLabels[0].text = "Aut v dohledu"
+            carVals[0].text = n.toString()
+            carLabels[1].text = "Nejbližší jede"
+            carVals[1].text = sp
+            carBoxes[2].visibility = View.GONE
+        }
+    }
+
+    override fun onCars() {
+        updateCars()
+        val t = if (RadarService.carCount > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
+        if (alertOn) subTv.text = t
     }
 
     override fun onFound(list: List<Pair<String, String>>) {

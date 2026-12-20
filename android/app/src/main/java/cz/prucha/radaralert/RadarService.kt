@@ -44,6 +44,7 @@ interface UiListener {
     fun onBattery(p: Int)
     fun onLight(m: Int)
     fun onLink(noData: Boolean)
+    fun onCars()
 }
 
 @SuppressLint("MissingPermission")
@@ -58,6 +59,10 @@ class RadarService : Service() {
         var lastPacket = ""
         var battery = -1
         var lightMode = -1
+        var carCount = 0
+        var carDist = -1
+        var carSpeed = -1
+        var carEta = -1
         var noData = false
         fun lightName(m: Int): String = when (m) {
             0 -> "Stálé světlo"
@@ -132,7 +137,40 @@ class RadarService : Service() {
         }
     }
 
+    private fun clearCars() {
+        if (carCount != 0 || carSpeed != -1) {
+            carCount = 0
+            carDist = -1
+            carSpeed = -1
+            carEta = -1
+            ui?.onCars()
+        }
+    }
+
+    private fun updateCars(b: ByteArray) {
+        val n = Integer.bitCount(b[4].toInt() and 0xff)
+        if (n == 0) {
+            clearCars()
+            return
+        }
+        val sp = b[9].toInt() and 0xff
+        var s = sp and 0x0f
+        if (s == 0) s = (sp shr 4) and 0x0f
+        if (s > 0) carSpeed = Math.round(s * 11.5).toInt()
+        if (n == 1) {
+            val u = b[6].toInt() and 0xff
+            carDist = Math.round(u * 3.2).toInt()
+            carEta = if (s > 0) Math.round(u.toDouble() / s).toInt() else carEta
+        } else {
+            carDist = -1
+            carEta = -1
+        }
+        carCount = n
+        ui?.onCars()
+    }
+
     private fun stopWatch() {
+        clearCars()
         main.removeCallbacks(watch)
         noDataWarned = false
         nm.cancel(13)
@@ -686,6 +724,7 @@ class RadarService : Service() {
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&
             bytes[1].toInt() == 0x09 && bytes[3].toInt() == 0x30
+        if (isStatus) updateCars(bytes)
         if (isStatus && bytes[4].toInt() != 0) {
             val now = System.currentTimeMillis()
             lastHit = now

@@ -120,7 +120,7 @@ struct ContentView: View {
         return warn ? warnColor : mutedColor
     }
     private var subText: String {
-        if radar.alert { return "Vzadu se blíží vozidlo" }
+        if radar.alert { return radar.carCount > 1 ? "Vzadu se blíží vozidla" : "Vzadu se blíží vozidlo" }
         if lost { return "Radar nehlídá, zkouším obnovit" }
         if connected { return "Za tebou nic nejede" }
         return warn ? "Radar se odpojil" : "Radar není připojen"
@@ -129,6 +129,45 @@ struct ContentView: View {
         if radar.alert { return 2 }
         if lost { return 0 }
         return connected ? 1 : 0
+    }
+
+    private func carCard(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(.white)
+            Text(value)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.18)))
+    }
+
+    @ViewBuilder private var carCards: some View {
+        let sp = radar.carSpeed < 0 ? "–" : "\(radar.carSpeed) km/h"
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                if radar.carCount == 1 {
+                    carCard("Vzdálenost", radar.carDist < 0 ? "–" : "\(radar.carDist) m")
+                    carCard("Rychlost", sp)
+                    carCard("Dorazí za", radar.carEta < 0 ? "–" : "\(radar.carEta) s")
+                } else {
+                    carCard("Aut v dohledu", "\(radar.carCount)")
+                    carCard("Nejbližší jede", sp)
+                }
+            }
+            if radar.carCount > 1 {
+                Text("Vzdálenost se u více aut nezobrazuje")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white)
+            }
+        }
+        .padding(.top, 6)
     }
 
     private func toneRow(_ title: String, _ sel: Binding<Int>) -> some View {
@@ -189,6 +228,9 @@ struct ContentView: View {
                         Text(subText)
                             .font(.system(size: 16))
                             .foregroundColor(mut)
+                        if radar.alert && radar.carCount > 0 {
+                            carCards
+                        }
                     }
                     .padding(.top, 24)
                     .padding(.bottom, 16)

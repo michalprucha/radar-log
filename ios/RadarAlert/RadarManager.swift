@@ -38,6 +38,34 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var battery = -1
     @Published var lightMode = -1
     @Published var noData = false
+    @Published var carCount = 0
+    @Published var carDist = -1
+    @Published var carSpeed = -1
+    @Published var carEta = -1
+
+    private func clearCars() {
+        if carCount != 0 || carSpeed != -1 {
+            carCount = 0; carDist = -1; carSpeed = -1; carEta = -1
+        }
+    }
+
+    private func updateCars(_ b: [UInt8]) {
+        let n = b[4].nonzeroBitCount
+        if n == 0 { clearCars(); return }
+        let sp = Int(b[9])
+        var s = sp & 0x0f
+        if s == 0 { s = (sp >> 4) & 0x0f }
+        if s > 0 { carSpeed = Int((Double(s) * 11.5).rounded()) }
+        if n == 1 {
+            let u = Int(b[6])
+            carDist = Int((Double(u) * 3.2).rounded())
+            if s > 0 { carEta = Int((Double(u) / Double(s)).rounded()) }
+        } else {
+            carDist = -1
+            carEta = -1
+        }
+        carCount = n
+    }
     private var lastData = Date()
     private var lastRestart = Date.distantPast
     private var noDataWarned = false
@@ -65,6 +93,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     private func stopWatch() {
+        clearCars()
         watchTimer?.invalidate()
         watchTimer = nil
         noDataWarned = false
@@ -494,6 +523,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             }
         }
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
+        if isStatus { updateCars(b) }
         if isStatus && b[4] > 0 {
             let now = Date()
             lastHit = now
