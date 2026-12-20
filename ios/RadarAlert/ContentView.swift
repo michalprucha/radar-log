@@ -203,12 +203,12 @@ struct ContentView: View {
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
+        .padding(.horizontal, 4)
         .background(RoundedRectangle(cornerRadius: 16).fill(card))
-        .layoutPriority(w)
     }
 
     var body: some View {
@@ -266,7 +266,7 @@ struct ContentView: View {
                         pill("Baterie", radar.battery < 0 ? "–" : "\(radar.battery) %", fg, 1)
                         pill("Spojení", !connected ? "–" : (radar.noData ? "Bez dat" : "OK"),
                              !connected || radar.alert ? fg : (radar.noData ? orangeColor : greenColor), 1)
-                        pill("Světlo", RadarManager.lightName(radar.lightMode), fg, 2)
+                        pill("Režim radaru", RadarManager.lightName(radar.lightMode), fg, 2)
                     }
                     .padding(.top, 6)
 

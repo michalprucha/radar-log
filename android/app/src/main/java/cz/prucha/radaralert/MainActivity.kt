@@ -426,7 +426,7 @@ class MainActivity : Activity(), UiListener {
         }
         batteryTv = pill("Baterie", 0.8f)
         packetsTv = pill("Spojení", 1f)
-        lightTv = pill("Světlo", 1.5f)
+        lightTv = pill("Režim radaru", 1.5f)
         lastTv = tv("–", 11f, MUTED)
         root.addView(stats, lp(12))
 
