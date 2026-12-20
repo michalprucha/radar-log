@@ -89,6 +89,7 @@ class MainActivity : Activity(), UiListener {
     private val MUTED = Color.rgb(154, 167, 189)
     private val GREEN = Color.rgb(61, 220, 151)
     private val RED = Color.rgb(200, 32, 14)
+    private val ORANGE = Color.rgb(255, 159, 67)
     private val BORDER = Color.rgb(51, 66, 95)
 
     private lateinit var prefs: SharedPreferences
@@ -100,6 +101,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var bigTv: TextView
     private lateinit var subTv: TextView
     private lateinit var packetsTv: TextView
+    private lateinit var lightTv: TextView
+    private var noData = false
     private lateinit var lastTv: TextView
     private lateinit var batteryTv: TextView
     private lateinit var versionTv: TextView
@@ -312,10 +315,10 @@ class MainActivity : Activity(), UiListener {
         stats.orientation = LinearLayout.HORIZONTAL
         val c1 = card()
         c1.orientation = LinearLayout.VERTICAL
-        val l1 = tv("Pakety z radaru", 12f, MUTED)
+        val l1 = tv("Spojení", 12f, MUTED)
         mutedTvs.add(l1)
         c1.addView(l1)
-        packetsTv = tv("0", 22f, TXT, true)
+        packetsTv = tv("–", 22f, TXT, true)
         c1.addView(packetsTv)
         val c2 = card()
         c2.orientation = LinearLayout.VERTICAL
@@ -330,7 +333,26 @@ class MainActivity : Activity(), UiListener {
         stats.addView(c2, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(6) })
         stats.addView(c1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(6) })
         root.addView(stats, lp(12))
-        root.addView(lastTv, lp(6))
+
+        // režim světla
+        val lc = card()
+        lc.orientation = LinearLayout.VERTICAL
+        val ll = tv("Režim světla na radaru", 12f, MUTED)
+        mutedTvs.add(ll)
+        lc.addView(ll)
+        lightTv = tv("–", 20f, TXT, true)
+        lc.addView(lightTv)
+        root.addView(lc, lp(12))
+
+        // ukončení
+        val quit = btn("Ukončit aplikaci") {
+            send("quit")
+            finishAndRemoveTask()
+        }
+        outlineBtns.remove(quit)
+        quit.setTextColor(Color.rgb(255, 143, 126))
+        quit.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
+        root.addView(quit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
 
         // tlačítka
         val r1 = LinearLayout(this)
@@ -376,15 +398,7 @@ class MainActivity : Activity(), UiListener {
         root.addView(btn("Odemknout telefon") { unlock() },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
 
-        // ukončení a verze
-        val quit = btn("Ukončit aplikaci") {
-            send("quit")
-            finishAndRemoveTask()
-        }
-        outlineBtns.remove(quit)
-        quit.setTextColor(Color.rgb(255, 143, 126))
-        quit.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
-        root.addView(quit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
+        // verze
         versionTv = tv(versionText(), 12f, MUTED)
         mutedTvs.add(versionTv)
         versionTv.gravity = Gravity.CENTER
@@ -445,7 +459,7 @@ class MainActivity : Activity(), UiListener {
         val mut = if (alertOn) Color.WHITE else MUTED
         root.setBackgroundColor(if (alertOn) RED else BG)
         titleTv.setTextColor(fg)
-        packetsTv.setTextColor(fg)
+        lightTv.setTextColor(fg)
         batteryTv.setTextColor(fg)
         for (t in mutedTvs) t.setTextColor(mut)
         for (c in cards) c.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 16) else bg(SURF, 16)
@@ -463,6 +477,16 @@ class MainActivity : Activity(), UiListener {
                 bigTv.text = "AUTO!"
                 bigTv.setTextColor(Color.WHITE)
                 subTv.text = "Vzadu se blíží vozidlo"
+            }
+            conn && noData -> {
+                chipTv.text = "Bez dat"
+                chipTv.setTextColor(ORANGE)
+                chipTv.background = bg(Color.rgb(42, 31, 16), 24, Color.rgb(107, 74, 30))
+                heroView.mode = 0
+                bigTv.text = "Bez spojení"
+                bigTv.textSize = 40f
+                bigTv.setTextColor(ORANGE)
+                subTv.text = "Radar nehlídá, zkouším obnovit"
             }
             conn -> {
                 chipTv.text = "Připojeno"
@@ -484,6 +508,17 @@ class MainActivity : Activity(), UiListener {
             }
         }
         subTv.setTextColor(mut)
+        if (!(conn && noData)) bigTv.textSize = 56f
+        if (alertOn) {
+            packetsTv.setTextColor(fg)
+        } else if (conn) {
+            packetsTv.text = if (noData) "Bez dat" else "OK"
+            packetsTv.setTextColor(if (noData) ORANGE else GREEN)
+        } else {
+            packetsTv.text = "–"
+            packetsTv.setTextColor(fg)
+        }
+        if (conn && alertOn) packetsTv.text = "OK"
     }
 
     private var shownFromAlert = false
@@ -528,7 +563,9 @@ class MainActivity : Activity(), UiListener {
         statusTv.text = statusStr
         refresh()
         onFound(RadarService.found)
-        onPackets(RadarService.packets, RadarService.lastPacket)
+        noData = RadarService.noData
+        onLight(RadarService.lightMode)
+        refresh()
         onBattery(RadarService.battery)
         onLog(RadarService.logLines.takeLast(30))
         checkUpdate()
@@ -571,9 +608,15 @@ class MainActivity : Activity(), UiListener {
         refresh()
     }
 
-    override fun onPackets(count: Int, last: String) {
-        packetsTv.text = count.toString()
-        lastTv.text = if (last.isEmpty()) "–" else last
+    override fun onPackets(count: Int, last: String) {}
+
+    override fun onLight(m: Int) {
+        lightTv.text = RadarService.lightName(m)
+    }
+
+    override fun onLink(noData: Boolean) {
+        this.noData = noData
+        refresh()
     }
 
     override fun onBattery(p: Int) {

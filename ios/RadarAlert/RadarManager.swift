@@ -33,6 +33,70 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
     @Published var packets = 0
     @Published var battery = -1
+    @Published var lightMode = -1
+    @Published var noData = false
+    private var lastData = Date()
+    private var lastRestart = Date.distantPast
+    private var noDataWarned = false
+    private var watchTimer: Timer?
+
+    static func lightName(_ m: Int) -> String {
+        switch m {
+        case 0: return "Stálé světlo"
+        case 1: return "Blikání"
+        case 2: return "Pulzování"
+        case 3: return "Režim peloton"
+        case 4: return "Střídání (rotace)"
+        case 5: return "Rychlé blikání"
+        case 6: return "Samostatný radar"
+        default: return m < 0 ? "–" : "Neznámý režim (kód \(m))"
+        }
+    }
+
+    private func startWatch() {
+        lastData = Date()
+        watchTimer?.invalidate()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.watchTick()
+        }
+    }
+
+    private func stopWatch() {
+        watchTimer?.invalidate()
+        watchTimer = nil
+        noDataWarned = false
+        noData = false
+        lightMode = -1
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["nodata"])
+    }
+
+    private func watchTick() {
+        let now = Date()
+        let silent = now.timeIntervalSince(lastData)
+        guard silent > 5 else { return }
+        if !noData {
+            noData = true
+            log("bez dat 5 s")
+        }
+        if now.timeIntervalSince(lastRestart) > 10, let p = peripheral, let c = c02 {
+            lastRestart = now
+            log("restart proudu")
+            p.writeValue(Data([0x57, 0x09, 0x00]), for: c, type: .withoutResponse)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                p.writeValue(Data([0x57, 0x09, 0x01]), for: c, type: .withoutResponse)
+            }
+        }
+        if silent > 20 && !noDataWarned {
+            noDataWarned = true
+            play(toneDisconnect, vibrate: true)
+            let content = UNMutableNotificationContent()
+            content.title = "Radar nehlídá"
+            content.body = "Z radaru nechodí data."
+            content.sound = nil
+            let req = UNNotificationRequest(identifier: "nodata", content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+        }
+    }
     private var linked = false
     private var batteryChar: CBCharacteristic?
     private var batteryTimer: Timer?
@@ -262,6 +326,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         batteryTimer?.invalidate()
         batteryTimer = nil
         battery = -1
+        stopWatch()
         if userDisconnected {
             status = "Odpojeno"
             play(toneDisconnect, vibrate: true)
@@ -336,6 +401,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             found = []
             status = "Radar běží"
             log("start odeslán")
+            startWatch()
             return
         }
         let bytes = steps[i].1
@@ -367,6 +433,20 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let h = hex(b)
         packets += 1
         lastPacket = h
+        lastData = Date()
+        if noData {
+            noData = false
+            noDataWarned = false
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["nodata"])
+            log("data zpět")
+        }
+        if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0a {
+            let m = Int(b[3])
+            if m != lightMode {
+                lightMode = m
+                log("režim světla: " + RadarManager.lightName(m))
+            }
+        }
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
         if isStatus && b[4] > 0 {
             let now = Date()

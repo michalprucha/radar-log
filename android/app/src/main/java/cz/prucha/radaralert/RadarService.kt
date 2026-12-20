@@ -42,6 +42,8 @@ interface UiListener {
     fun onPackets(count: Int, last: String)
     fun onLog(lines: List<String>)
     fun onBattery(p: Int)
+    fun onLight(m: Int)
+    fun onLink(noData: Boolean)
 }
 
 @SuppressLint("MissingPermission")
@@ -55,6 +57,18 @@ class RadarService : Service() {
         var packets = 0
         var lastPacket = ""
         var battery = -1
+        var lightMode = -1
+        var noData = false
+        fun lightName(m: Int): String = when (m) {
+            0 -> "Stálé světlo"
+            1 -> "Blikání"
+            2 -> "Pulzování"
+            3 -> "Režim peloton"
+            4 -> "Střídání (rotace)"
+            5 -> "Rychlé blikání"
+            6 -> "Samostatný radar"
+            else -> if (m < 0) "–" else "Neznámý režim (kód $m)"
+        }
         val BAT_SVC: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BAT_CH: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         val logLines = ArrayList<String>()
@@ -90,6 +104,45 @@ class RadarService : Service() {
     private var lastNotif = 0L
     private var lastHex = ""
     private var idleCount = 0
+    private var lastData = 0L
+    private var lastRestart = 0L
+    private var noDataWarned = false
+
+    private val watch = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            val silent = now - lastData
+            if (silent > 5000) {
+                if (!noData) {
+                    noData = true
+                    log("bez dat 5 s")
+                    ui?.onLink(true)
+                }
+                if (now - lastRestart > 10000) {
+                    lastRestart = now
+                    restartStream()
+                }
+                if (silent > 20000 && !noDataWarned) {
+                    noDataWarned = true
+                    playTone(toneDisconnect(), true)
+                    notice(13, "Radar nehlídá", "Z radaru nechodí data.", false)
+                }
+            }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun stopWatch() {
+        main.removeCallbacks(watch)
+        noDataWarned = false
+        nm.cancel(13)
+        if (noData || lightMode != -1) {
+            noData = false
+            lightMode = -1
+            ui?.onLink(false)
+            ui?.onLight(-1)
+        }
+    }
 
     private var track: AudioTrack? = null
     private val pcmCache = HashMap<Int, ShortArray>()
@@ -400,6 +453,7 @@ class RadarService : Service() {
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     log("odpojeno (kód $st)")
                     main.removeCallbacks(batTick)
+                    stopWatch()
                     battery = -1
                     ui?.onBattery(-1)
                     val wasLinked = linked
@@ -595,6 +649,9 @@ class RadarService : Service() {
             main.postDelayed(batTick, 1000)
             setStatus("Radar běží")
             log("start odeslán")
+            lastData = System.currentTimeMillis()
+            main.removeCallbacks(watch)
+            main.postDelayed(watch, 1000)
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)
             return
         }
@@ -609,6 +666,22 @@ class RadarService : Service() {
         packets += 1
         lastPacket = h
         ui?.onPackets(packets, h)
+        lastData = System.currentTimeMillis()
+        if (noData) {
+            noData = false
+            noDataWarned = false
+            nm.cancel(13)
+            log("data zpět")
+            ui?.onLink(false)
+        }
+        if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0a) {
+            val m = bytes[3].toInt() and 0xff
+            if (m != lightMode) {
+                lightMode = m
+                log("režim světla: " + lightName(m))
+                ui?.onLight(m)
+            }
+        }
 
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&

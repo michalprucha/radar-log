@@ -94,31 +94,40 @@ struct ContentView: View {
         return "Verze \(v) (build \(b))"
     }
 
+    private var lost: Bool { connected && radar.noData && !radar.alert }
+    private let orangeColor = Color(red: 1.0, green: 0.62, blue: 0.26)
+
     private var chipText: String {
+        if lost { return "Bez dat" }
         if radar.alert || connected { return "Připojeno" }
         return warn ? "Nehlídá!" : "Nepřipojeno"
     }
     private var chipColor: Color {
         if radar.alert { return .white }
+        if lost { return orangeColor }
         if connected { return greenColor }
         return warn ? warnColor : mutedColor
     }
     private var bigText: String {
         if radar.alert { return "AUTO!" }
+        if lost { return "Bez spojení" }
         return connected ? "OK" : "Nehlídá"
     }
     private var bigColor: Color {
         if radar.alert { return .white }
+        if lost { return orangeColor }
         if connected { return greenColor }
         return warn ? warnColor : mutedColor
     }
     private var subText: String {
         if radar.alert { return "Vzadu se blíží vozidlo" }
+        if lost { return "Radar nehlídá, zkouším obnovit" }
         if connected { return "Za tebou nic nejede" }
         return warn ? "Radar se odpojil" : "Radar není připojen"
     }
     private var heroMode: Int {
         if radar.alert { return 2 }
+        if lost { return 0 }
         return connected ? 1 : 0
     }
 
@@ -175,7 +184,7 @@ struct ContentView: View {
                     VStack(spacing: 8) {
                         RadarHero(mode: heroMode)
                         Text(bigText)
-                            .font(.system(size: 56, weight: .bold))
+                            .font(.system(size: lost ? 40 : 56, weight: .bold))
                             .foregroundColor(bigColor)
                         Text(subText)
                             .font(.system(size: 16))
@@ -205,23 +214,30 @@ struct ContentView: View {
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(card))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Pakety z radaru")
+                            Text("Spojení")
                                 .font(.system(size: 12))
                                 .foregroundColor(mut)
-                            Text("\(radar.packets)")
+                            Text(!connected ? "–" : (radar.noData ? "Bez dat" : "OK"))
                                 .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(fg)
+                                .foregroundColor(!connected || radar.alert ? fg : (radar.noData ? orangeColor : greenColor))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                         .background(RoundedRectangle(cornerRadius: 16).fill(card))
                     }
                     .padding(.top, 6)
-                    Text(radar.lastPacket.isEmpty ? "–" : radar.lastPacket)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(mut)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 8)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Režim světla na radaru")
+                            .font(.system(size: 12))
+                            .foregroundColor(mut)
+                        Text(RadarManager.lightName(radar.lightMode))
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(fg)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                    .padding(.top, 12)
 
                     HStack(spacing: 12) {
                         Button("Hledat radar") { radar.startScan() }
