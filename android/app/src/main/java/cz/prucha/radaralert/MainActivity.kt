@@ -26,6 +26,65 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
+class SpeedView(c: Context) : View(c) {
+    var speed = 0f
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(cv: Canvas) {
+        val size = minOf(width, height).toFloat()
+        val k = size / 300f
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = 118f * k
+        val rect = RectF(cx - r, cy - r, cx + r, cy + r)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 12f * k
+        p.color = Color.rgb(38, 51, 77)
+        cv.drawArc(rect, 135f, 270f, false, p)
+        val sp = speed.coerceIn(0f, 60f)
+        if (sp > 0f) {
+            p.color = Color.rgb(61, 220, 151)
+            cv.drawArc(rect, 135f, 270f * sp / 60f, false, p)
+        }
+        p.strokeCap = Paint.Cap.BUTT
+        p.textAlign = Paint.Align.CENTER
+        for (i in 0..60 step 5) {
+            val a = Math.toRadians(135.0 + 270.0 * i / 60.0)
+            val big = i % 10 == 0
+            val r0 = r - 12f * k
+            val r1 = r - (if (big) 26f else 21f) * k
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = (if (big) 2f else 1f) * k
+            p.color = Color.argb(if (big) 230 else 120, 154, 167, 189)
+            cv.drawLine((cx + r0 * Math.cos(a)).toFloat(), (cy + r0 * Math.sin(a)).toFloat(),
+                (cx + r1 * Math.cos(a)).toFloat(), (cy + r1 * Math.sin(a)).toFloat(), p)
+            if (big) {
+                val rt = r + 19f * k
+                p.style = Paint.Style.FILL
+                p.textSize = 12f * k * 1.1f
+                p.color = Color.rgb(154, 167, 189)
+                cv.drawText(i.toString(), (cx + rt * Math.cos(a)).toFloat(), (cy + rt * Math.sin(a)).toFloat() + 4f * k, p)
+            }
+        }
+        val a = Math.toRadians(135.0 + 270.0 * sp / 60.0)
+        val rn = r - 30f * k
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 4f * k
+        p.color = Color.rgb(238, 242, 248)
+        cv.drawLine(cx, cy, (cx + rn * Math.cos(a)).toFloat(), (cy + rn * Math.sin(a)).toFloat(), p)
+        p.style = Paint.Style.FILL
+        p.color = Color.rgb(14, 20, 32)
+        cv.drawCircle(cx, cy, 9f * k, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f * k
+        p.color = Color.rgb(238, 242, 248)
+        cv.drawCircle(cx, cy, 9f * k, p)
+    }
+}
+
 class RadarView(c: Context) : View(c) {
     var mode = 0 // 0 nepřipojeno, 1 čisto, 2 poplach
         set(v) { field = v; invalidate() }
@@ -209,6 +268,98 @@ class MainActivity : Activity(), UiListener {
         return c
     }
 
+    private fun hasLocPerm(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun setMode(m: Int) {
+        if (m == 1 && !hasLocPerm()) {
+            AlertDialog.Builder(this)
+                .setTitle("Zapnout rychloměr?")
+                .setMessage("Rychloměr bere rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr zobrazený nebo běží jízda a nikam se neodesílá.\n\nGPS zvyšuje spotřebu baterie.")
+                .setPositiveButton("Povolit polohu") { _, _ ->
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                }
+                .setNegativeButton("Zůstat u Radaru", null)
+                .show()
+            return
+        }
+        mode = m
+        applyMode()
+    }
+
+    private fun applyMode() {
+        RadarService.displayWanted = started && mode == 1
+        RadarService.instance?.updateGps()
+        val on = Color.rgb(61, 220, 151)
+        segSpeed.setTextColor(if (mode == 1) on else MUTED)
+        segRadar.setTextColor(if (mode == 0) on else MUTED)
+        segSpeed.background = if (mode == 1) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
+        segRadar.background = if (mode == 0) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
+        val showSpeed = mode == 1 && !alertOn
+        heroBox.visibility = if (showSpeed) View.GONE else View.VISIBLE
+        speedBox.visibility = if (showSpeed) View.VISIBLE else View.GONE
+        statsRow.visibility = if (showSpeed) View.GONE else View.VISIBLE
+        segRow.visibility = if (alertOn) View.GONE else View.VISIBLE
+        tripBanner.visibility = if (mode == 0 && Trip.active && !alertOn) View.VISIBLE else View.GONE
+        updateSpeed()
+    }
+
+    private fun updateSpeed() {
+        if (!::speedTv.isInitialized) return
+        val has = Trip.hasFix()
+        speedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
+        speedView.speed = if (has) Trip.speed else 0f
+        kmTv.text = Trip.kmText() + " km"
+        kmTv.setTextColor(if (Trip.active) GREEN else TXT)
+        altTv.text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString() + " m"
+        speedNote.text = when {
+            Trip.active -> "Jízda běží · " + Trip.timeText() + (if (prefs.getBoolean("tripBg", true)) " · GPS běží i na pozadí" else "")
+            has -> "Jízda neběží · GPS jen pro rychloměr"
+            else -> "Hledám GPS signál…"
+        }
+        tripBtn.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
+        tripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
+        tripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
+        bannerTv.text = Trip.kmText() + " km · " + Trip.timeText()
+        if (mode == 0 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
+    }
+
+    private fun onTripButton() {
+        if (Trip.active) {
+            val km = Trip.kmText()
+            val mov = Trip.timeText()
+            val avg = String.format(java.util.Locale("cs"), "%.1f", Trip.avgKmh())
+            val mx = Math.round(Trip.maxKmh)
+            val up = Math.round(Trip.ascent)
+            val w = Trip.warns
+            send("tripStop")
+            AlertDialog.Builder(this)
+                .setTitle("Souhrn jízdy")
+                .setMessage("Ujeto: $km km\nČas v pohybu: $mov\nPrůměrná rychlost: $avg km/h\nMaximální rychlost: $mx km/h\nNastoupáno: $up m\nVarování před autem: ${w}×")
+                .setPositiveButton("Hotovo", null)
+                .show()
+            Trip.active = false
+            updateSpeed()
+            applyMode()
+        } else {
+            val go = {
+                send("tripStart")
+                Trip.reset()
+                Trip.active = true
+                updateSpeed()
+                applyMode()
+            }
+            if (prefs.getBoolean("tripInfoShown", false)) go() else {
+                AlertDialog.Builder(this)
+                    .setTitle("Počítat jízdu na pozadí?")
+                    .setMessage("Po stisku Začít jízdu používá aplikace GPS i při zhasnutém displeji, dokud jízdu neukončíš. Poloha se nikam neodesílá.\n\nGPS na pozadí zvyšuje spotřebu baterie. Po dobu jízdy bude vidět oznámení „Jízda běží“.")
+                    .setPositiveButton("Začít jízdu") { _, _ -> prefs.edit().putBoolean("tripInfoShown", true).apply(); go() }
+                    .setNegativeButton("Zrušit", null)
+                    .show()
+            }
+        }
+    }
+
     private fun toneRow(label: String, key: String, def: Int): LinearLayout {
         val row = card()
         row.orientation = LinearLayout.HORIZONTAL
@@ -241,6 +392,30 @@ class MainActivity : Activity(), UiListener {
     }
 
     private lateinit var gearTv: TextView
+    private lateinit var heroBox: LinearLayout
+    private lateinit var statsRow: LinearLayout
+    private lateinit var segRow: LinearLayout
+    private lateinit var segRadar: TextView
+    private lateinit var segSpeed: TextView
+    private lateinit var tripBanner: LinearLayout
+    private lateinit var bannerTv: TextView
+    private lateinit var speedBox: LinearLayout
+    private lateinit var speedView: SpeedView
+    private lateinit var speedTv: TextView
+    private lateinit var speedNote: TextView
+    private lateinit var kmTv: TextView
+    private lateinit var altTv: TextView
+    private lateinit var tripBtn: Button
+    private var mode = 0
+    private var started = false
+    private val tick = object : Runnable {
+        override fun run() {
+            updateSpeed()
+            if (started) tickHandler.postDelayed(this, 1000)
+        }
+    }
+    private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var tripStartRow: TextView
     private lateinit var unlockBtn: Button
     private lateinit var mainSv: ScrollView
     private lateinit var settingsSv: ScrollView
@@ -311,6 +486,7 @@ class MainActivity : Activity(), UiListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
+        Trip.load(prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyLockMode(intent)
 
@@ -336,9 +512,38 @@ class MainActivity : Activity(), UiListener {
         statusTv.gravity = Gravity.CENTER
         mutedTvs.add(statusTv)
         root.addView(statusTv, lp(6))
+        mode = prefs.getInt("startView", 0)
+        if (mode == 1 && !hasLocPerm()) mode = 0
+        segRow = LinearLayout(this)
+        segRow.orientation = LinearLayout.HORIZONTAL
+        segRow.setPadding(dp(4), dp(4), dp(4), dp(4))
+        segRow.background = bg(SURF, 15, BORDER)
+        segRadar = tv("Radar", 14f, MUTED, true)
+        segSpeed = tv("Rychloměr", 14f, MUTED, true)
+        for (t in listOf(segRadar, segSpeed)) {
+            t.gravity = Gravity.CENTER
+            segRow.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f).also { it.leftMargin = dp(2); it.rightMargin = dp(2) })
+        }
+        segRadar.setOnClickListener { setMode(0) }
+        segSpeed.setOnClickListener { setMode(1) }
+        root.addView(segRow, lp(12))
+
+        tripBanner = LinearLayout(this)
+        tripBanner.orientation = LinearLayout.HORIZONTAL
+        tripBanner.gravity = Gravity.CENTER_VERTICAL
+        tripBanner.setPadding(dp(16), dp(12), dp(16), dp(12))
+        tripBanner.background = bg(Color.rgb(19, 38, 31), 16, Color.rgb(30, 90, 67))
+        tripBanner.addView(tv("Jízda běží", 14f, GREEN, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bannerTv = tv("", 14f, TXT, true)
+        tripBanner.addView(bannerTv)
+        tripBanner.setOnClickListener { setMode(1) }
+        tripBanner.visibility = View.GONE
+        root.addView(tripBanner, lp(10))
+
 
         // střed
-        val hero = LinearLayout(this)
+        heroBox = LinearLayout(this)
+        val hero = heroBox
         hero.orientation = LinearLayout.VERTICAL
         hero.gravity = Gravity.CENTER
         heroView = RadarView(this)
@@ -377,6 +582,49 @@ class MainActivity : Activity(), UiListener {
         root.addView(hero, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
+        // rychloměr
+        speedBox = LinearLayout(this)
+        speedBox.orientation = LinearLayout.VERTICAL
+        speedBox.gravity = Gravity.CENTER
+        val gf = android.widget.FrameLayout(this)
+        speedView = SpeedView(this)
+        gf.addView(speedView, android.widget.FrameLayout.LayoutParams(dp(260), dp(260)))
+        val nb = LinearLayout(this)
+        nb.orientation = LinearLayout.VERTICAL
+        nb.gravity = Gravity.CENTER_HORIZONTAL
+        speedTv = tv("–", 52f, TXT, true)
+        nb.addView(speedTv)
+        nb.addView(tv("km/h", 14f, MUTED))
+        gf.addView(nb, android.widget.FrameLayout.LayoutParams(dp(260), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(120) })
+        speedBox.addView(gf, LinearLayout.LayoutParams(dp(260), dp(260)))
+        speedNote = tv("", 13f, MUTED)
+        speedNote.gravity = Gravity.CENTER
+        speedBox.addView(speedNote, lp(10))
+        val cr = LinearLayout(this)
+        cr.orientation = LinearLayout.HORIZONTAL
+        for (i in 0..1) {
+            val c = card()
+            c.orientation = LinearLayout.VERTICAL
+            val l = tv(if (i == 0) "Ujeto" else "Nadmořská výška", 12f, MUTED)
+            mutedTvs.add(l)
+            c.addView(l)
+            val v = tv("–", 26f, TXT, true)
+            c.addView(v)
+            if (i == 0) kmTv = v else altTv = v
+            cr.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
+                it.leftMargin = dp(6); it.rightMargin = dp(6)
+            })
+        }
+        speedBox.addView(cr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
+        tripBtn = Button(this)
+        tripBtn.isAllCaps = false
+        tripBtn.textSize = 16f
+        tripBtn.setTypeface(null, Typeface.BOLD)
+        tripBtn.setOnClickListener { onTripButton() }
+        speedBox.addView(tripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(12) })
+        root.addView(speedBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
+
         // aktualizace
         updateBtn = Button(this)
         updateBtn.isAllCaps = false
@@ -407,6 +655,7 @@ class MainActivity : Activity(), UiListener {
 
         // pilulky: baterie, spojení, světlo
         val stats = LinearLayout(this)
+        statsRow = stats
         stats.orientation = LinearLayout.HORIZONTAL
         fun pill(label: String, w: Float): TextView {
             val c = card()
@@ -491,6 +740,32 @@ class MainActivity : Activity(), UiListener {
                 }.setNegativeButton("Zavřít", null).show()
         }
         sl.addView(holdRow.first, lp(8))
+        sl.addView(section("JÍZDA"), lp(20))
+        val viewNames = arrayOf("Radar", "Rychloměr")
+        val viewRow = setRow("Po spuštění zobrazit", viewNames[prefs.getInt("startView", 0)])
+        viewRow.first.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Po spuštění zobrazit")
+                .setSingleChoiceItems(viewNames, prefs.getInt("startView", 0)) { d, w ->
+                    prefs.edit().putInt("startView", w).apply()
+                    viewRow.second.text = viewNames[w]
+                    d.dismiss()
+                }.setNegativeButton("Zavřít", null).show()
+        }
+        sl.addView(viewRow.first, lp(8))
+        fun onOff(key: String, def: Boolean) = if (prefs.getBoolean(key, def)) "Zapnuto" else "Vypnuto"
+        val bgRow = setRow("Počítat trasu na pozadí", onOff("tripBg", true))
+        bgRow.first.setOnClickListener {
+            prefs.edit().putBoolean("tripBg", !prefs.getBoolean("tripBg", true)).apply()
+            bgRow.second.text = onOff("tripBg", true)
+            RadarService.instance?.updateGps()
+        }
+        sl.addView(bgRow.first, lp(8))
+        val apRow = setRow("Automatická pauza při stání", onOff("autoPause", true))
+        apRow.first.setOnClickListener {
+            prefs.edit().putBoolean("autoPause", !prefs.getBoolean("autoPause", true)).apply()
+            apRow.second.text = onOff("autoPause", true)
+        }
+        sl.addView(apRow.first, lp(8))
         sl.addView(section("RADAR"), lp(20))
         sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
         sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
@@ -650,6 +925,7 @@ class MainActivity : Activity(), UiListener {
         }
         subTv.setTextColor(mut)
         updateCars()
+        if (::speedBox.isInitialized) applyMode()
         if (!(conn && noData)) bigTv.textSize = 56f
         if (alertOn) {
             packetsTv.setTextColor(fg)
@@ -689,6 +965,10 @@ class MainActivity : Activity(), UiListener {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
+        if (code == 2) {
+            if (hasLocPerm()) setMode(1) else statusTv.text = "Rychloměr potřebuje polohu"
+            return
+        }
         val bt = if (Build.VERSION.SDK_INT >= 31) {
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         } else {
@@ -700,6 +980,9 @@ class MainActivity : Activity(), UiListener {
     override fun onStart() {
         super.onStart()
         RadarService.ui = this
+        started = true
+        applyMode()
+        tickHandler.post(tick)
         statusStr = RadarService.status
         alertOn = RadarService.alert
         statusTv.text = statusStr
@@ -719,6 +1002,10 @@ class MainActivity : Activity(), UiListener {
 
     override fun onStop() {
         if (RadarService.ui === this) RadarService.ui = null
+        started = false
+        tickHandler.removeCallbacks(tick)
+        RadarService.displayWanted = false
+        RadarService.instance?.updateGps()
         super.onStop()
     }
 
@@ -765,6 +1052,10 @@ class MainActivity : Activity(), UiListener {
             carVals[1].text = sp
             carBoxes[2].visibility = View.GONE
         }
+    }
+
+    override fun onGps() {
+        updateSpeed()
     }
 
     override fun onCars() {

@@ -26,6 +26,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.os.Bundle
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -45,6 +46,7 @@ interface UiListener {
     fun onLight(m: Int)
     fun onLink(noData: Boolean)
     fun onCars()
+    fun onGps() {}
 }
 
 @SuppressLint("MissingPermission")
@@ -52,6 +54,8 @@ class RadarService : Service() {
 
     companion object {
         var ui: UiListener? = null
+        var instance: RadarService? = null
+        var displayWanted = false
         var status = "Nepřipojeno"
         var alert = false
         var found: List<Pair<String, String>> = emptyList()
@@ -196,7 +200,10 @@ class RadarService : Service() {
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
         nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createChannels()
+        instance = this
+        Trip.load(prefs)
         startFg()
+        updateGps()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -209,6 +216,9 @@ class RadarService : Service() {
             "disconnect" -> disconnectUser()
             "quit" -> quitAll()
             "restart" -> restartStream()
+            "tripStart" -> tripStart()
+            "tripStop" -> tripStop()
+            "gps" -> updateGps()
             "test" -> playTone(intent.getIntExtra("tone", 0), false)
             else -> {
                 val mac = prefs.getString("mac", null)
@@ -219,11 +229,143 @@ class RadarService : Service() {
     }
 
     override fun onDestroy() {
+        stopGps()
+        instance = null
         stopScan()
         gatt?.close()
         gatt = null
         track?.release()
         super.onDestroy()
+    }
+
+
+    // ---------- GPS a jízda ----------
+    private var gpsOn = false
+    private var lastLoc: android.location.Location? = null
+    private var refAlt = Double.NaN
+    private var saveAt = 0L
+
+    private val locListener = object : android.location.LocationListener {
+        override fun onLocationChanged(l: android.location.Location) { onFix(l) }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
+    }
+
+    private fun hasLocPerm(): Boolean =
+        checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun wantGps(): Boolean =
+        displayWanted || (Trip.active && (prefs.getBoolean("tripBg", true) || ui != null))
+
+    fun updateGps() {
+        val want = wantGps() && hasLocPerm()
+        if (want && !gpsOn) startGps() else if (!want && gpsOn) stopGps()
+    }
+
+    private fun startGps() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, fgNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            }
+        } catch (e: Exception) {
+            log("GPS: služba v popředí selhala (${e.javaClass.simpleName})")
+        }
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000L, 0f, locListener, Looper.getMainLooper())
+            gpsOn = true
+            lastLoc = null
+            log("GPS zapnuto")
+        } catch (e: Exception) {
+            log("GPS se nepodařilo zapnout: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun stopGps() {
+        if (!gpsOn) return
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            lm.removeUpdates(locListener)
+        } catch (e: Exception) {
+        }
+        gpsOn = false
+        Trip.speed = -1f
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, fgNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            }
+        } catch (e: Exception) {
+        }
+        log("GPS vypnuto")
+        ui?.onGps()
+    }
+
+    private fun onFix(l: android.location.Location) {
+        val now = System.currentTimeMillis()
+        Trip.lastFixMs = now
+        val acc = if (l.hasAccuracy()) l.accuracy else 99f
+        val prev = lastLoc
+        var v = if (l.hasSpeed()) l.speed * 3.6f else -1f
+        if (v < 0f && prev != null) {
+            val dt = (l.time - prev.time) / 1000f
+            if (dt > 0f) v = prev.distanceTo(l) / dt * 3.6f
+        }
+        if (v < 1.0f) v = 0f
+        Trip.speed = v
+        if (l.hasAltitude() && acc < 40f) {
+            Trip.alt = if (Trip.alt.isNaN()) l.altitude else Trip.alt * 0.7 + l.altitude * 0.3
+        }
+        if (Trip.active && acc <= 25f) {
+            if (prev != null) {
+                val dt = l.time - prev.time
+                val d = prev.distanceTo(l)
+                if (dt in 1..20000) {
+                    val kmh = d / (dt / 1000.0) * 3.6
+                    val auto = prefs.getBoolean("autoPause", true)
+                    if (kmh <= 120 && (!auto || v >= 1.5f)) {
+                        Trip.km += d / 1000.0
+                        Trip.movingMs += dt
+                        if (v > Trip.maxKmh) Trip.maxKmh = v.toDouble()
+                    }
+                }
+            }
+            if (!Trip.alt.isNaN()) {
+                if (refAlt.isNaN()) refAlt = Trip.alt
+                else if (Trip.alt - refAlt >= 3.0) { Trip.ascent += Trip.alt - refAlt; refAlt = Trip.alt }
+                else if (Trip.alt < refAlt - 3.0) refAlt = Trip.alt
+            }
+        }
+        if (acc <= 25f) lastLoc = l
+        if (Trip.active && now - saveAt > 10000) {
+            saveAt = now
+            Trip.save(prefs)
+            updateFg()
+        }
+        ui?.onGps()
+    }
+
+    private fun tripStart() {
+        Trip.reset()
+        Trip.active = true
+        lastLoc = null
+        refAlt = Double.NaN
+        Trip.save(prefs)
+        log("jízda: start")
+        updateGps()
+        updateFg()
+        ui?.onGps()
+    }
+
+    private fun tripStop() {
+        Trip.active = false
+        Trip.save(prefs)
+        log("jízda: konec, ${Trip.kmText()} km")
+        updateGps()
+        updateFg()
+        ui?.onGps()
     }
 
     // ---------- helpers ----------
@@ -248,6 +390,7 @@ class RadarService : Service() {
     }
 
     private fun setAlert(a: Boolean) {
+        if (a && !alert && Trip.active) Trip.warns += 1
         alert = a
         ui?.onAlert(a)
     }
@@ -275,7 +418,7 @@ class RadarService : Service() {
         Notification.Builder(this, CH_STATUS)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Radar")
-            .setContentText(status)
+            .setContentText(if (Trip.active) "Jízda běží · ${Trip.kmText()} km" else status)
             .setContentIntent(openIntent())
             .setOngoing(true)
             .build()
@@ -454,6 +597,7 @@ class RadarService : Service() {
     }
 
     private fun quitAll() {
+        stopGps()
         userDisconnected = true
         cancelDisc()
         val g = gatt
