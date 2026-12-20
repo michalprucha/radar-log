@@ -112,6 +112,7 @@ class RadarService : Service() {
     private var lastData = 0L
     private var lastRestart = 0L
     private var noDataWarned = false
+    private var lastUnits = -1
 
     private val watch = object : Runnable {
         override fun run() {
@@ -143,6 +144,7 @@ class RadarService : Service() {
             carDist = -1
             carSpeed = -1
             carEta = -1
+            lastUnits = -1
             ui?.onCars()
         }
     }
@@ -153,6 +155,7 @@ class RadarService : Service() {
             clearCars()
             return
         }
+        lastUnits = if (n == 1) b[6].toInt() and 0xff else -1
         val sp = b[9].toInt() and 0xff
         var s = sp and 0x0f
         if (s == 0) s = (sp shr 4) and 0x0f
@@ -724,6 +727,8 @@ class RadarService : Service() {
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&
             bytes[1].toInt() == 0x09 && bytes[3].toInt() == 0x30
+        val prevN = carCount
+        val prevU = lastUnits
         if (isStatus) updateCars(bytes)
         if (isStatus && bytes[4].toInt() != 0) {
             val now = System.currentTimeMillis()
@@ -732,13 +737,17 @@ class RadarService : Service() {
                 log((if (alert) "zmena    " else "DETEKCE  ") + h)
                 lastHex = h
             }
-            if (!alert) setAlert(true)
+            val first = !alert
+            if (first) setAlert(true)
+            val unitsNow = if (carCount == 1) bytes[6].toInt() and 0xff else -1
+            val isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             val dur = (Tones.duration(toneDetect()) * 1000).toLong() + 400
-            if (now - lastBeep > dur) {
+            val gap = if (first) dur else 4000L
+            if (isNew && now - lastBeep > gap) {
                 lastBeep = now
                 playTone(toneDetect(), true)
             }
-            if (ui == null && now - lastNotif > 4000) {
+            if (ui == null && isNew && now - lastNotif > 4000) {
                 lastNotif = now
                 notice(2, "Auto za tebou!", "Radar zachytil přijíždějící vozidlo.", true)
             }

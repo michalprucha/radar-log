@@ -42,16 +42,18 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var carDist = -1
     @Published var carSpeed = -1
     @Published var carEta = -1
+    private var lastUnits = -1
 
     private func clearCars() {
         if carCount != 0 || carSpeed != -1 {
-            carCount = 0; carDist = -1; carSpeed = -1; carEta = -1
+            carCount = 0; carDist = -1; carSpeed = -1; carEta = -1; lastUnits = -1
         }
     }
 
     private func updateCars(_ b: [UInt8]) {
         let n = b[4].nonzeroBitCount
         if n == 0 { clearCars(); return }
+        lastUnits = n == 1 ? Int(b[6]) : -1
         let sp = Int(b[9])
         var s = sp & 0x0f
         if s == 0 { s = (sp >> 4) & 0x0f }
@@ -523,6 +525,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             }
         }
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
+        let prevN = carCount
+        let prevU = lastUnits
         if isStatus { updateCars(b) }
         if isStatus && b[4] > 0 {
             let now = Date()
@@ -531,12 +535,16 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 log((alert ? "zmena    " : "DETEKCE  ") + h)
                 lastHex = h
             }
-            if !alert { alert = true }
-            if now.timeIntervalSince(lastBeep) > (players[tone]?.duration ?? 0.45) + 0.4 {
+            let first = !alert
+            if first { alert = true }
+            let unitsNow = carCount == 1 ? Int(b[6]) : -1
+            let isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
+            let gap: TimeInterval = first ? (players[tone]?.duration ?? 0.45) + 0.4 : 4
+            if isNew && now.timeIntervalSince(lastBeep) > gap {
                 lastBeep = now
                 alarm()
             }
-            if now.timeIntervalSince(lastNotif) > 4 && UIApplication.shared.applicationState != .active {
+            if isNew && now.timeIntervalSince(lastNotif) > 4 && UIApplication.shared.applicationState != .active {
                 lastNotif = now
                 fire()
             }
