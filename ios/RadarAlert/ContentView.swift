@@ -80,7 +80,7 @@ struct SpeedGauge: View {
         Canvas { ctx, size in
             let k = min(size.width, size.height) / 300
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            let r = 118 * k
+            let r = 124 * k
             func pt(_ deg: Double, _ rr: CGFloat) -> CGPoint {
                 CGPoint(x: c.x + rr * CGFloat(cos(deg * .pi / 180)), y: c.y + rr * CGFloat(sin(deg * .pi / 180)))
             }
@@ -105,17 +105,17 @@ struct SpeedGauge: View {
                 t.addLine(to: pt(a, r - (big ? 26 : 21) * k))
                 ctx.stroke(t, with: .color(mutedColor.opacity(big ? 0.9 : 0.45)), lineWidth: (big ? 2 : 1) * k)
                 if big {
-                    ctx.draw(Text("\(i)").font(.system(size: 13 * k, weight: .semibold)).foregroundColor(mutedColor), at: pt(a, r + 19 * k))
+                    ctx.draw(Text("\(i)").font(.system(size: 13 * k, weight: .semibold)).foregroundColor(mutedColor), at: pt(a, r - 42 * k))
                 }
             }
             let a = 135 + 270 * sp / 60
             var n = Path()
             n.move(to: c)
-            n.addLine(to: pt(a, r - 30 * k))
-            ctx.stroke(n, with: .color(textColor), style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
-            let hub = Path(ellipseIn: CGRect(x: c.x - 9 * k, y: c.y - 9 * k, width: 18 * k, height: 18 * k))
-            ctx.fill(hub, with: .color(bgColor))
-            ctx.stroke(hub, with: .color(textColor), lineWidth: 3 * k)
+            n.addLine(to: pt(a, r - 6 * k))
+            ctx.stroke(n, with: .color(greenColor), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
+            let disc = Path(ellipseIn: CGRect(x: c.x - 64 * k, y: c.y - 64 * k, width: 128 * k, height: 128 * k))
+            ctx.fill(disc, with: .color(bgColor))
+            ctx.stroke(disc, with: .color(Color(red: 38 / 255, green: 51 / 255, blue: 77 / 255)), lineWidth: 2 * k)
         }
     }
 }
@@ -195,13 +195,12 @@ struct ContentView: View {
             let has = trip.hasFix
             VStack(spacing: 12) {
                 ZStack {
-                    SpeedGauge(speed: has ? trip.speed : 0).frame(width: 260, height: 260)
+                    SpeedGauge(speed: has ? trip.speed : 0).frame(width: 290, height: 290)
                     VStack(spacing: 0) {
                         Text(has ? "\(Int(trip.speed.rounded()))" : "–")
-                            .font(.system(size: 52, weight: .bold)).foregroundColor(fg)
+                            .font(.system(size: 76, weight: .bold)).foregroundColor(fg)
                         Text("km/h").font(.system(size: 14)).foregroundColor(mut)
                     }
-                    .offset(y: 42)
                 }
                 Text(speedNote(has)).font(.system(size: 13)).foregroundColor(mut)
                 HStack(spacing: 12) {

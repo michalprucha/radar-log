@@ -36,7 +36,7 @@ class SpeedView(c: Context) : View(c) {
         val k = size / 300f
         val cx = width / 2f
         val cy = height / 2f
-        val r = 118f * k
+        val r = 124f * k
         val rect = RectF(cx - r, cy - r, cx + r, cy + r)
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
@@ -61,7 +61,7 @@ class SpeedView(c: Context) : View(c) {
             cv.drawLine((cx + r0 * Math.cos(a)).toFloat(), (cy + r0 * Math.sin(a)).toFloat(),
                 (cx + r1 * Math.cos(a)).toFloat(), (cy + r1 * Math.sin(a)).toFloat(), p)
             if (big) {
-                val rt = r + 19f * k
+                val rt = r - 42f * k
                 p.style = Paint.Style.FILL
                 p.textSize = 12f * k * 1.1f
                 p.color = Color.rgb(154, 167, 189)
@@ -69,19 +69,19 @@ class SpeedView(c: Context) : View(c) {
             }
         }
         val a = Math.toRadians(135.0 + 270.0 * sp / 60.0)
-        val rn = r - 30f * k
+        val rn = r - 6f * k
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = 4f * k
-        p.color = Color.rgb(238, 242, 248)
+        p.strokeWidth = 5f * k
+        p.color = Color.rgb(61, 220, 151)
         cv.drawLine(cx, cy, (cx + rn * Math.cos(a)).toFloat(), (cy + rn * Math.sin(a)).toFloat(), p)
         p.style = Paint.Style.FILL
         p.color = Color.rgb(14, 20, 32)
-        cv.drawCircle(cx, cy, 9f * k, p)
+        cv.drawCircle(cx, cy, 64f * k, p)
         p.style = Paint.Style.STROKE
-        p.strokeWidth = 3f * k
-        p.color = Color.rgb(238, 242, 248)
-        cv.drawCircle(cx, cy, 9f * k, p)
+        p.strokeWidth = 2f * k
+        p.color = Color.rgb(38, 51, 77)
+        cv.drawCircle(cx, cy, 64f * k, p)
     }
 }
 
@@ -640,15 +640,15 @@ class MainActivity : Activity(), UiListener {
         speedBox.gravity = Gravity.CENTER
         val gf = android.widget.FrameLayout(this)
         speedView = SpeedView(this)
-        gf.addView(speedView, android.widget.FrameLayout.LayoutParams(dp(260), dp(260)))
+        gf.addView(speedView, android.widget.FrameLayout.LayoutParams(dp(300), dp(300)))
         val nb = LinearLayout(this)
         nb.orientation = LinearLayout.VERTICAL
-        nb.gravity = Gravity.CENTER_HORIZONTAL
-        speedTv = tv("–", 52f, TXT, true)
+        nb.gravity = Gravity.CENTER
+        speedTv = tv("–", 76f, TXT, true)
         nb.addView(speedTv)
         nb.addView(tv("km/h", 14f, MUTED))
-        gf.addView(nb, android.widget.FrameLayout.LayoutParams(dp(260), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(120) })
-        speedBox.addView(gf, LinearLayout.LayoutParams(dp(260), dp(260)))
+        gf.addView(nb, android.widget.FrameLayout.LayoutParams(dp(300), dp(300)))
+        speedBox.addView(gf, LinearLayout.LayoutParams(dp(300), dp(300)))
         speedNote = tv("", 13f, MUTED)
         speedNote.gravity = Gravity.CENTER
         speedBox.addView(speedNote, lp(10))
