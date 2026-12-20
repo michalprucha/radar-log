@@ -1,0 +1,162 @@
+import Foundation
+import CoreLocation
+
+extension Notification.Name {
+    static let radarAlertStarted = Notification.Name("radarAlertStarted")
+}
+
+final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private let ud = UserDefaults.standard
+    private let lm = CLLocationManager()
+
+    @Published var speed: Double = -1
+    @Published var alt: Double? = nil
+    @Published var lastFix = Date.distantPast
+    @Published var auth: CLAuthorizationStatus = .notDetermined
+    @Published var active = UserDefaults.standard.bool(forKey: "trip_active")
+    @Published var km = UserDefaults.standard.double(forKey: "trip_km")
+    @Published var movingSec = UserDefaults.standard.double(forKey: "trip_moving")
+    @Published var maxKmh = UserDefaults.standard.double(forKey: "trip_max")
+    @Published var ascent = UserDefaults.standard.double(forKey: "trip_ascent")
+    @Published var warns = UserDefaults.standard.integer(forKey: "trip_warns")
+
+    @Published var startView: Int = UserDefaults.standard.object(forKey: "startView") as? Int ?? 0 {
+        didSet { ud.set(startView, forKey: "startView") }
+    }
+    @Published var tripBg: Bool = UserDefaults.standard.object(forKey: "tripBg") as? Bool ?? true {
+        didSet { ud.set(tripBg, forKey: "tripBg"); update() }
+    }
+    @Published var autoPause: Bool = UserDefaults.standard.object(forKey: "autoPause") as? Bool ?? true {
+        didSet { ud.set(autoPause, forKey: "autoPause") }
+    }
+
+    var displayWanted = false { didSet { update() } }
+    var appActive = true { didSet { update() } }
+
+    private var running = false
+    private var lastLoc: CLLocation?
+    private var refAlt: Double?
+    private var saveAt = Date.distantPast
+
+    override init() {
+        super.init()
+        lm.delegate = self
+        auth = lm.authorizationStatus
+        NotificationCenter.default.addObserver(forName: .radarAlertStarted, object: nil, queue: .main) { [weak self] _ in
+            guard let s = self, s.active else { return }
+            s.warns += 1
+        }
+    }
+
+    var hasPerm: Bool { auth == .authorizedWhenInUse || auth == .authorizedAlways }
+    var hasFix: Bool { speed >= 0 && Date().timeIntervalSince(lastFix) < 6 }
+
+    func requestPermission() { lm.requestWhenInUseAuthorization() }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        auth = manager.authorizationStatus
+        update()
+    }
+
+    private func update() {
+        let want = displayWanted || (active && (tripBg || appActive))
+        if want && hasPerm {
+            lm.desiredAccuracy = kCLLocationAccuracyBest
+            lm.distanceFilter = kCLDistanceFilterNone
+            lm.activityType = .fitness
+            lm.pausesLocationUpdatesAutomatically = false
+            let bgOK = active && tripBg
+            lm.allowsBackgroundLocationUpdates = bgOK
+            lm.showsBackgroundLocationIndicator = bgOK
+            if !running {
+                running = true
+                lastLoc = nil
+                lm.startUpdatingLocation()
+            }
+        } else if running {
+            running = false
+            lm.stopUpdatingLocation()
+            lm.allowsBackgroundLocationUpdates = false
+            speed = -1
+        }
+    }
+
+    func start() {
+        km = 0; movingSec = 0; maxKmh = 0; ascent = 0; warns = 0
+        lastLoc = nil
+        refAlt = nil
+        active = true
+        save()
+        update()
+    }
+
+    func stop() {
+        active = false
+        save()
+        update()
+    }
+
+    private func save() {
+        ud.set(active, forKey: "trip_active")
+        ud.set(km, forKey: "trip_km")
+        ud.set(movingSec, forKey: "trip_moving")
+        ud.set(maxKmh, forKey: "trip_max")
+        ud.set(ascent, forKey: "trip_ascent")
+        ud.set(warns, forKey: "trip_warns")
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        for l in locations { process(l) }
+    }
+
+    private func process(_ l: CLLocation) {
+        guard l.horizontalAccuracy >= 0 else { return }
+        let acc = l.horizontalAccuracy
+        let prev = lastLoc
+        var v = l.speed >= 0 ? l.speed * 3.6 : -1
+        if v < 0, let p = prev {
+            let dt = l.timestamp.timeIntervalSince(p.timestamp)
+            if dt > 0 { v = p.distance(from: l) / dt * 3.6 }
+        }
+        if v < 1.0 { v = 0 }
+        speed = v
+        lastFix = Date()
+        if l.verticalAccuracy >= 0 && l.verticalAccuracy < 40 {
+            alt = alt == nil ? l.altitude : alt! * 0.7 + l.altitude * 0.3
+        }
+        if active && acc <= 25 {
+            if let p = prev {
+                let dt = l.timestamp.timeIntervalSince(p.timestamp)
+                let d = l.distance(from: p)
+                if dt > 0.001 && dt <= 20 {
+                    let kmh = d / dt * 3.6
+                    if kmh <= 120 && (!autoPause || v >= 1.5) {
+                        km += d / 1000
+                        movingSec += dt
+                        if v > maxKmh { maxKmh = v }
+                    }
+                }
+            }
+            if let a = alt {
+                if refAlt == nil { refAlt = a }
+                else if a - refAlt! >= 3 { ascent += a - refAlt!; refAlt = a }
+                else if a < refAlt! - 3 { refAlt = a }
+            }
+        }
+        if acc <= 25 { lastLoc = l }
+        if active && Date().timeIntervalSince(saveAt) > 10 {
+            saveAt = Date()
+            save()
+        }
+    }
+
+    // pomocné texty
+    var kmText: String { String(format: "%.1f", km).replacingOccurrences(of: ".", with: ",") }
+    var timeText: String { Self.fmt(movingSec) }
+    var avgKmh: Double { movingSec > 0 ? km / (movingSec / 3600) : 0 }
+    static func fmt(_ sec: Double) -> String {
+        let s = Int(sec)
+        let h = s / 3600, m = (s % 3600) / 60, r = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, r) : String(format: "%02d:%02d", m, r)
+    }
+}

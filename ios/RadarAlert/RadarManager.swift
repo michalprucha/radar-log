@@ -542,7 +542,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 lastHex = h
             }
             let first = !alert
-            if first { alert = true }
+            if first {
+                alert = true
+                NotificationCenter.default.post(name: .radarAlertStarted, object: nil)
+            }
             let unitsNow = carCount == 1 ? Int(b[6]) : -1
             let isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             let gap: TimeInterval = first ? (players[tone]?.duration ?? 0.45) + 0.4 : 4

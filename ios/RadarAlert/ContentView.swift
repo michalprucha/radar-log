@@ -74,9 +74,177 @@ struct ExpiryView: View {
     }
 }
 
+struct SpeedGauge: View {
+    let speed: Double
+    var body: some View {
+        Canvas { ctx, size in
+            let k = min(size.width, size.height) / 300
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let r = 118 * k
+            func pt(_ deg: Double, _ rr: CGFloat) -> CGPoint {
+                CGPoint(x: c.x + rr * CGFloat(cos(deg * .pi / 180)), y: c.y + rr * CGFloat(sin(deg * .pi / 180)))
+            }
+            func arc(_ from: Double, _ to: Double) -> Path {
+                var p = Path()
+                let n = max(2, Int((to - from) / 3))
+                for i in 0...n {
+                    let a = from + (to - from) * Double(i) / Double(n)
+                    if i == 0 { p.move(to: pt(a, r)) } else { p.addLine(to: pt(a, r)) }
+                }
+                return p
+            }
+            let sp = min(max(speed, 0), 60)
+            let style = StrokeStyle(lineWidth: 12 * k, lineCap: .round)
+            ctx.stroke(arc(135, 405), with: .color(Color(red: 38 / 255, green: 51 / 255, blue: 77 / 255)), style: style)
+            if sp > 0 { ctx.stroke(arc(135, 135 + 270 * sp / 60), with: .color(greenColor), style: style) }
+            for i in stride(from: 0, through: 60, by: 5) {
+                let a = 135 + 270 * Double(i) / 60
+                let big = i % 10 == 0
+                var t = Path()
+                t.move(to: pt(a, r - 12 * k))
+                t.addLine(to: pt(a, r - (big ? 26 : 21) * k))
+                ctx.stroke(t, with: .color(mutedColor.opacity(big ? 0.9 : 0.45)), lineWidth: (big ? 2 : 1) * k)
+                if big {
+                    ctx.draw(Text("\(i)").font(.system(size: 13 * k, weight: .semibold)).foregroundColor(mutedColor), at: pt(a, r + 19 * k))
+                }
+            }
+            let a = 135 + 270 * sp / 60
+            var n = Path()
+            n.move(to: c)
+            n.addLine(to: pt(a, r - 30 * k))
+            ctx.stroke(n, with: .color(textColor), style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+            let hub = Path(ellipseIn: CGRect(x: c.x - 9 * k, y: c.y - 9 * k, width: 18 * k, height: 18 * k))
+            ctx.fill(hub, with: .color(bgColor))
+            ctx.stroke(hub, with: .color(textColor), lineWidth: 3 * k)
+        }
+    }
+}
+
+struct TripButtonStyle: ButtonStyle {
+    let active: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(active ? warnColor : bgColor)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background(RoundedRectangle(cornerRadius: 16).fill(active ? warnColor.opacity(0.08) : greenColor))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? warnColor : Color.clear, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
+    @EnvironmentObject var trip: TripManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
+    @State private var mode = 0
+    @State private var askLoc = false
+    @State private var pendingSpeed = false
+    @State private var summary = false
+    @State private var summaryText = ""
+    @State private var tripInfo = false
+
+    private var showSpeed: Bool { mode == 1 && !radar.alert }
+
+    private func syncGps() { trip.displayWanted = mode == 1 && scenePhase == .active }
+
+    private func setMode(_ m: Int) {
+        if m == 1 && !trip.hasPerm {
+            if trip.auth == .denied || trip.auth == .restricted { return }
+            askLoc = true
+            return
+        }
+        mode = m
+        syncGps()
+    }
+
+    private func tripTapped() {
+        if trip.active {
+            summaryText = "Ujeto: \(trip.kmText) km\nČas v pohybu: \(trip.timeText)\nPrůměrná rychlost: \(String(format: "%.1f", trip.avgKmh).replacingOccurrences(of: ".", with: ",")) km/h\nMaximální rychlost: \(Int(trip.maxKmh.rounded())) km/h\nNastoupáno: \(Int(trip.ascent.rounded())) m\nVarování před autem: \(trip.warns)×"
+            trip.stop()
+            summary = true
+        } else if UserDefaults.standard.bool(forKey: "tripInfoShown") {
+            trip.start()
+        } else {
+            tripInfo = true
+        }
+    }
+
+    private func speedNote(_ has: Bool) -> String {
+        if trip.active { return "Jízda běží · \(trip.timeText)" + (trip.tripBg ? " · GPS běží i na pozadí" : "") }
+        return has ? "Jízda neběží · GPS jen pro rychloměr" : "Hledám GPS signál…"
+    }
+
+    private func dataCard(_ label: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.system(size: 12)).foregroundColor(mut)
+            Text(value).font(.system(size: 26, weight: .bold)).foregroundColor(color)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 16).fill(card))
+    }
+
+    @ViewBuilder private var speedSection: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let has = trip.hasFix
+            VStack(spacing: 12) {
+                ZStack {
+                    SpeedGauge(speed: has ? trip.speed : 0).frame(width: 260, height: 260)
+                    VStack(spacing: 0) {
+                        Text(has ? "\(Int(trip.speed.rounded()))" : "–")
+                            .font(.system(size: 52, weight: .bold)).foregroundColor(fg)
+                        Text("km/h").font(.system(size: 14)).foregroundColor(mut)
+                    }
+                    .offset(y: 42)
+                }
+                Text(speedNote(has)).font(.system(size: 13)).foregroundColor(mut)
+                HStack(spacing: 12) {
+                    dataCard("Ujeto", "\(trip.kmText) km", trip.active ? greenColor : fg)
+                    dataCard("Nadmořská výška", (has && trip.alt != nil) ? "\(Int(trip.alt!.rounded())) m" : "–", fg)
+                }
+                Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
+                    .buttonStyle(TripButtonStyle(active: trip.active))
+            }
+        }
+        .padding(.top, 16)
+    }
+
+    private var segment: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<2, id: \.self) { i in
+                Button(i == 0 ? "Radar" : "Rychloměr") { setMode(i) }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(mode == i ? greenColor : mutedColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 11).fill(mode == i ? Color(red: 19 / 255, green: 38 / 255, blue: 31 / 255) : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(mode == i ? Color(red: 30 / 255, green: 90 / 255, blue: 67 / 255) : Color.clear, lineWidth: 1))
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 15).fill(surfColor))
+        .overlay(RoundedRectangle(cornerRadius: 15).stroke(borderColor, lineWidth: 1))
+    }
+
+    private var banner: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            HStack {
+                Circle().fill(greenColor).frame(width: 8, height: 8)
+                Text("Jízda běží").font(.system(size: 14, weight: .semibold)).foregroundColor(greenColor)
+                Spacer()
+                Text("\(trip.kmText) km · \(trip.timeText)").font(.system(size: 14, weight: .semibold)).foregroundColor(fg)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color(red: 19 / 255, green: 38 / 255, blue: 31 / 255)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(red: 30 / 255, green: 90 / 255, blue: 67 / 255), lineWidth: 1))
+        }
+        .onTapGesture { setMode(1) }
+    }
 
     private var connected: Bool {
         radar.status == "Radar běží" || radar.status == "Spouštím radar…" || radar.status.hasPrefix("Připojeno")
@@ -239,6 +407,12 @@ struct ContentView: View {
                         .foregroundColor(mut)
                         .padding(.top, 6)
 
+                    if !radar.alert { segment.padding(.top, 12) }
+                    if mode == 0 && trip.active && !radar.alert { banner.padding(.top, 10) }
+
+                    if showSpeed {
+                        speedSection
+                    } else {
                     VStack(spacing: 8) {
                         RadarHero(mode: heroMode)
                         Text(bigText)
@@ -253,6 +427,7 @@ struct ContentView: View {
                     }
                     .padding(.top, 16)
                     .padding(.bottom, 16)
+                    }
 
                     if !connected {
                         ForEach(radar.found, id: \.identifier) { p in
@@ -262,6 +437,7 @@ struct ContentView: View {
                         }
                     }
 
+                    if !showSpeed {
                     HStack(spacing: 6) {
                         pill("Baterie", radar.battery < 0 ? "–" : "\(radar.battery) %", fg, 1)
                         pill("Spojení", !connected ? "–" : (radar.noData ? "Bez dat" : "OK"),
@@ -269,6 +445,7 @@ struct ContentView: View {
                         pill("Režim radaru", RadarManager.lightName(radar.lightMode), fg, 2)
                     }
                     .padding(.top, 6)
+                    }
 
                     HStack(spacing: 12) {
                         Button("Odpojit") { radar.disconnect() }
@@ -284,10 +461,39 @@ struct ContentView: View {
                 .padding(.top, 12)
             }
         }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            if trip.startView == 1 && trip.hasPerm { mode = 1 }
+            syncGps()
+        }
+        .onChange(of: scenePhase) { p in
+            trip.appActive = p == .active
+            syncGps()
+        }
+        .onChange(of: trip.auth) { _ in
+            if pendingSpeed && trip.hasPerm { pendingSpeed = false; mode = 1; syncGps() }
+        }
+        .alert("Zapnout rychloměr?", isPresented: $askLoc) {
+            Button("Povolit polohu") { pendingSpeed = true; trip.requestPermission() }
+            Button("Zůstat u Radaru", role: .cancel) {}
+        } message: {
+            Text("Rychloměr bere rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr zobrazený nebo běží jízda a nikam se neodesílá. GPS zvyšuje spotřebu baterie.")
+        }
+        .alert("Počítat jízdu na pozadí?", isPresented: $tripInfo) {
+            Button("Začít jízdu") { UserDefaults.standard.set(true, forKey: "tripInfoShown"); trip.start() }
+            Button("Zrušit", role: .cancel) {}
+        } message: {
+            Text("Po stisku Začít jízdu používá aplikace GPS i při zhasnutém displeji, dokud jízdu neukončíš. Poloha se nikam neodesílá. GPS na pozadí zvyšuje spotřebu baterie a iOS bude ukazovat ikonu polohy.")
+        }
+        .alert("Souhrn jízdy", isPresented: $summary) {
+            Button("Hotovo") {}
+        } message: {
+            Text(summaryText)
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView(versionText: versionText)
                 .environmentObject(radar)
+                .environmentObject(trip)
         }
         .onChange(of: radar.alert) { a in if a { showSettings = false } }
     }
@@ -295,6 +501,7 @@ struct ContentView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var radar: RadarManager
+    @EnvironmentObject var trip: TripManager
     @Environment(\.dismiss) private var dismiss
     let versionText: String
     private let repeatNames = ["Jen první auto", "Jen nové auto", "Průběžně"]
@@ -328,6 +535,14 @@ struct SettingsView: View {
                     Picker("Délka poplachu", selection: $radar.holdSec) {
                         ForEach(holdVals, id: \.self) { Text("\($0) s").tag($0) }
                     }
+                }
+                Section("Jízda") {
+                    Picker("Po spuštění zobrazit", selection: $trip.startView) {
+                        Text("Radar").tag(0)
+                        Text("Rychloměr").tag(1)
+                    }
+                    Toggle("Počítat trasu na pozadí", isOn: $trip.tripBg)
+                    Toggle("Automatická pauza při stání", isOn: $trip.autoPause)
                 }
                 Section("Radar") {
                     Button("Hledat radar") { radar.startScan(); dismiss() }

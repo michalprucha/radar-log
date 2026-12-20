@@ -13,7 +13,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cz.prucha.radaralert
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.11"
+        MARKETING_VERSION: "1.12"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -24,9 +24,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBluetoothAlwaysUsageDescription: Aplikace se připojuje k radaru na kolo a upozorňuje na přijíždějící auta.
+        NSLocationWhenInUseUsageDescription: Poloha se používá pro rychloměr a počítání ujeté vzdálenosti. Nikam se neodesílá.
         UIBackgroundModes:
           - bluetooth-central
           - audio
+          - location
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
