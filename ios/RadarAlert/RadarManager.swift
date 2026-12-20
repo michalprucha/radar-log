@@ -17,7 +17,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
     static let toneNames = ["Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák",
-                            "Krátké pípnutí", "Stoupající tón", "Klesající tón"]
+                            "Krátké pípnutí", "Stoupající tón", "Klesající tón",
+                            "Mírné pípání", "Rychlá čtyři pípnutí", "Střídavé pípání",
+                            "Sonar", "Klakson", "Stoupající trojtón", "Zvonek",
+                            "Pulzující bzučák", "Couvání", "Kulatý bzučák"]
     @Published var tone: Int = RadarManager.saved("tone", 0) {
         didSet { UserDefaults.standard.set(tone, forKey: "tone") }
     }
@@ -153,33 +156,76 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         play(k, vibrate: false)
     }
 
+    private static let durs: [Double] = [0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
+                                         0.44, 0.43, 0.44, 0.7, 0.5, 0.42, 0.9,
+                                         0.6, 0.64, 0.45]
+
+    private static func sn(_ x: Double) -> Double { sin(2.0 * Double.pi * x) }
+
+    private static func beeps(_ t: Double, _ f: (Int) -> Double, _ on: Double, _ off: Double,
+                              _ count: Int, _ fade: Double) -> Double {
+        let k = Int(t / (on + off))
+        let g = t - Double(k) * (on + off)
+        if k >= count || g >= on { return 0 }
+        let e = min(1.0, min(g / fade, (on - g) / fade))
+        return e * sn(f(k) * t)
+    }
+
+    private static func square(_ t: Double, _ h: Int) -> Double {
+        var v = 0.0
+        var k = 1
+        while k <= h { v += sn(400.0 * Double(k) * t) / Double(k); k += 2 }
+        return v * 0.85
+    }
+
+    private static func triangle(_ t: Double) -> Double {
+        var v = 0.0
+        var sg = 1.0
+        var k = 1
+        while k <= 7 { v += sg * sn(400.0 * Double(k) * t) / Double(k * k); sg = -sg; k += 2 }
+        return v * 1.1
+    }
+
+    private static func sample(_ k: Int, _ t: Double, _ dur: Double) -> Double {
+        switch k {
+        case 1: return sn(600.0 * t + 450.0 * t * t / dur)
+        case 2: return beeps(t, { _ in 2500.0 }, 0.12, 0.04, 3, 0.006)
+        case 3: return square(t, 5)
+        case 4: return sn(1200.0 * t)
+        case 5: return sn(700.0 * t + 350.0 * t * t / dur)
+        case 6: return sn(1400.0 * t - 350.0 * t * t / dur)
+        case 7: return beeps(t, { _ in 2000.0 }, 0.12, 0.04, 3, 0.008)
+        case 8: return beeps(t, { _ in 2800.0 }, 0.07, 0.05, 4, 0.005)
+        case 9: return beeps(t, { $0 % 2 == 1 ? 2800.0 : 2200.0 }, 0.12, 0.04, 3, 0.006)
+        case 10:
+            let g = t.truncatingRemainder(dividingBy: 0.32)
+            return t < 0.64 ? sn(1800.0 * t) * exp(-g * 14.0) : 0.0
+        case 11: return 0.5 * (sn(400.0 * t) + sn(500.0 * t))
+        case 12:
+            let i = min(Int(t / 0.14), 2)
+            let g = t.truncatingRemainder(dividingBy: 0.14)
+            let on = 0.11, f = 0.012
+            if g >= on { return 0 }
+            return min(1.0, min(g / f, (on - g) / f)) * sn([1200.0, 1600.0, 2000.0][i] * g)
+        case 13: return exp(-t * 5.0) * (sn(2400.0 * t) + 0.6 * sn(3620.0 * t)) / 1.6
+        case 14: return sn(800.0 * t) * (0.55 + 0.45 * sn(12.0 * t))
+        case 15: return sn((Int(t / 0.08) % 2 == 1 ? 2300.0 : 1500.0) * t)
+        case 16: return triangle(t)
+        default:
+            let ts = 0.22
+            return t < ts ? sn(1000.0 * t) : sn(1000.0 * ts + 1500.0 * (t - ts))
+        }
+    }
+
     private func makeTone(_ k: Int) -> Data {
         let rate = 44100
-        let dur: Double = k == 1 ? 0.7 : (k == 2 ? 0.5 : (k == 4 ? 0.15 : (k == 5 || k == 6 ? 0.4 : 0.45)))
+        let dur: Double = (k >= 0 && k < RadarManager.durs.count) ? RadarManager.durs[k] : 0.45
         let n = Int(Double(rate) * dur)
         var pcm = [Int16](repeating: 0, count: n)
         for i in 0..<n {
             let t = Double(i) / Double(rate)
-            var v: Double
-            switch k {
-            case 1:
-                v = sin(2.0 * Double.pi * (600.0 * t + 450.0 * t * t / dur))
-            case 2:
-                let seg = t.truncatingRemainder(dividingBy: 0.16)
-                v = seg < 0.12 ? sin(2.0 * Double.pi * 2500.0 * t) : 0.0
-            case 3:
-                v = 0.7 * (sin(2.0 * Double.pi * 400.0 * t) > 0 ? 1.0 : -1.0)
-            case 4:
-                v = sin(2.0 * Double.pi * 1200.0 * t)
-            case 5:
-                v = sin(2.0 * Double.pi * (700.0 * t + 350.0 * t * t / dur))
-            case 6:
-                v = sin(2.0 * Double.pi * (1400.0 * t - 350.0 * t * t / dur))
-            default:
-                let f: Double = t < 0.22 ? 1000.0 : 1500.0
-                v = sin(2.0 * Double.pi * f * t)
-            }
-            let env: Double = (i < 200 || i > n - 200) ? 0.5 : 1.0
+            let env = min(1.0, min(t, dur - t) / 0.006)
+            let v = RadarManager.sample(k, t, dur)
             pcm[i] = Int16(max(-1.0, min(1.0, 0.95 * env * v)) * 32767.0)
         }
         var d = Data()

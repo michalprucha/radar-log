@@ -1,6 +1,7 @@
 package cz.prucha.radaralert
 
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -8,16 +9,76 @@ import kotlin.math.sin
 object Tones {
     val names = listOf(
         "Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák",
-        "Krátké pípnutí", "Stoupající tón", "Klesající tón"
+        "Krátké pípnutí", "Stoupající tón", "Klesající tón",
+        "Mírné pípání", "Rychlá čtyři pípnutí", "Střídavé pípání",
+        "Sonar", "Klakson", "Stoupající trojtón", "Zvonek",
+        "Pulzující bzučák", "Couvání", "Kulatý bzučák"
     )
     const val RATE = 44100
+    private val DUR = doubleArrayOf(
+        0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
+        0.44, 0.43, 0.44, 0.7, 0.5, 0.42, 0.9,
+        0.6, 0.64, 0.45
+    )
 
-    fun duration(k: Int): Double = when (k) {
-        1 -> 0.7
-        2 -> 0.5
-        4 -> 0.15
-        5, 6 -> 0.4
-        else -> 0.45
+    fun duration(k: Int): Double = if (k in DUR.indices) DUR[k] else 0.45
+
+    private fun s(x: Double) = sin(2.0 * PI * x)
+
+    private fun beeps(t: Double, f: (Int) -> Double, on: Double, off: Double, count: Int, fade: Double): Double {
+        val k = (t / (on + off)).toInt()
+        val g = t - k * (on + off)
+        if (k >= count || g >= on) return 0.0
+        val e = min(1.0, min(g / fade, (on - g) / fade))
+        return e * s(f(k) * t)
+    }
+
+    private fun square(t: Double, h: Int): Double {
+        var v = 0.0
+        var k = 1
+        while (k <= h) { v += s(400.0 * k * t) / k; k += 2 }
+        return v * 0.85
+    }
+
+    private fun triangle(t: Double): Double {
+        var v = 0.0
+        var sg = 1.0
+        var k = 1
+        while (k <= 7) { v += sg * s(400.0 * k * t) / (k * k); sg = -sg; k += 2 }
+        return v * 1.1
+    }
+
+    private fun sample(k: Int, t: Double, dur: Double): Double = when (k) {
+        1 -> s(600.0 * t + 450.0 * t * t / dur)
+        2 -> beeps(t, { 2500.0 }, 0.12, 0.04, 3, 0.006)
+        3 -> square(t, 5)
+        4 -> s(1200.0 * t)
+        5 -> s(700.0 * t + 350.0 * t * t / dur)
+        6 -> s(1400.0 * t - 350.0 * t * t / dur)
+        7 -> beeps(t, { 2000.0 }, 0.12, 0.04, 3, 0.008)
+        8 -> beeps(t, { 2800.0 }, 0.07, 0.05, 4, 0.005)
+        9 -> beeps(t, { i -> if (i % 2 == 1) 2800.0 else 2200.0 }, 0.12, 0.04, 3, 0.006)
+        10 -> {
+            val g = t % 0.32
+            if (t < 0.64) s(1800.0 * t) * exp(-g * 14.0) else 0.0
+        }
+        11 -> 0.5 * (s(400.0 * t) + s(500.0 * t))
+        12 -> {
+            val i = min((t / 0.14).toInt(), 2)
+            val g = t % 0.14
+            val on = 0.11
+            val f = 0.012
+            if (g >= on) 0.0
+            else min(1.0, min(g / f, (on - g) / f)) * s(doubleArrayOf(1200.0, 1600.0, 2000.0)[i] * g)
+        }
+        13 -> exp(-t * 5.0) * (s(2400.0 * t) + 0.6 * s(3620.0 * t)) / 1.6
+        14 -> s(800.0 * t) * (0.55 + 0.45 * s(12.0 * t))
+        15 -> s((if ((t / 0.08).toInt() % 2 == 1) 2300.0 else 1500.0) * t)
+        16 -> triangle(t)
+        else -> {
+            val ts = 0.22
+            if (t < ts) s(1000.0 * t) else s(1000.0 * ts + 1500.0 * (t - ts))
+        }
     }
 
     fun pcm(k: Int): ShortArray {
@@ -26,24 +87,9 @@ object Tones {
         val out = ShortArray(n)
         for (i in 0 until n) {
             val t = i.toDouble() / RATE
-            val v: Double = when (k) {
-                1 -> sin(2.0 * PI * (600.0 * t + 450.0 * t * t / dur))
-                2 -> {
-                    val seg = t % 0.16
-                    if (seg < 0.12) sin(2.0 * PI * 2500.0 * t) else 0.0
-                }
-                3 -> 0.7 * (if (sin(2.0 * PI * 400.0 * t) > 0) 1.0 else -1.0)
-                4 -> sin(2.0 * PI * 1200.0 * t)
-                5 -> sin(2.0 * PI * (700.0 * t + 350.0 * t * t / dur))
-                6 -> sin(2.0 * PI * (1400.0 * t - 350.0 * t * t / dur))
-                else -> {
-                    val f = if (t < 0.22) 1000.0 else 1500.0
-                    sin(2.0 * PI * f * t)
-                }
-            }
-            val env = if (i < 200 || i > n - 200) 0.5 else 1.0
-            val s = max(-1.0, min(1.0, 0.95 * env * v))
-            out[i] = (s * 32767.0).toInt().toShort()
+            val env = min(1.0, min(t, dur - t) / 0.006)
+            val v = max(-1.0, min(1.0, 0.95 * env * sample(k, t, dur)))
+            out[i] = (v * 32767.0).toInt().toShort()
         }
         return out
     }
