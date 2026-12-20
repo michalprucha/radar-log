@@ -1,6 +1,8 @@
 package cz.prucha.radaralert
 
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 
 object Trip {
     var active = false
@@ -57,4 +59,50 @@ object Trip {
     }
 
     fun avgKmh(): Double = if (movingMs > 0) km / (movingMs / 3600000.0) else 0.0
+
+    fun addHistory(p: SharedPreferences) {
+        if (km < 0.05 && movingMs < 10000) return
+        val old = JSONArray(p.getString("trip_hist", "[]"))
+        val n = JSONArray()
+        n.put(JSONObject().put("t", startMs).put("km", km).put("mov", movingMs)
+            .put("max", maxKmh).put("up", ascent).put("w", warns))
+        for (i in 0 until old.length()) n.put(old.get(i))
+        p.edit().putString("trip_hist", n.toString()).apply()
+    }
+
+    fun history(p: SharedPreferences): List<JSONObject> {
+        val a = JSONArray(p.getString("trip_hist", "[]"))
+        return (0 until a.length()).map { a.getJSONObject(it) }
+    }
+
+    fun deleteHistory(p: SharedPreferences, t: Long) {
+        val a = JSONArray(p.getString("trip_hist", "[]"))
+        val n = JSONArray()
+        for (i in 0 until a.length()) if (a.getJSONObject(i).getLong("t") != t) n.put(a.get(i))
+        p.edit().putString("trip_hist", n.toString()).apply()
+    }
+
+    private fun num(v: Double): String = String.format(java.util.Locale("cs"), "%.1f", v)
+
+    fun avgOf(o: JSONObject): Double {
+        val mov = o.getLong("mov")
+        return if (mov > 0) o.getDouble("km") / (mov / 3600000.0) else 0.0
+    }
+
+    fun dateText(t: Long): String =
+        java.text.SimpleDateFormat("d. M. yyyy HH:mm", java.util.Locale("cs")).format(java.util.Date(t))
+
+    fun csv(p: SharedPreferences): String {
+        val sb = StringBuilder("datum;km;cas v pohybu;prumer km/h;max km/h;nastoupano m;varovani\n")
+        for (o in history(p)) {
+            sb.append(dateText(o.getLong("t"))).append(';')
+                .append(num(o.getDouble("km"))).append(';')
+                .append(timeText(o.getLong("mov"))).append(';')
+                .append(num(avgOf(o))).append(';')
+                .append(num(o.getDouble("max"))).append(';')
+                .append(Math.round(o.getDouble("up"))).append(';')
+                .append(o.getInt("w")).append('\n')
+        }
+        return sb.toString()
+    }
 }

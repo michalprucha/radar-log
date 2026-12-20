@@ -5,6 +5,17 @@ extension Notification.Name {
     static let radarAlertStarted = Notification.Name("radarAlertStarted")
 }
 
+struct TripRecord: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var km: Double
+    var moving: Double
+    var maxKmh: Double
+    var ascent: Double
+    var warns: Int
+    var avg: Double { moving > 0 ? km / (moving / 3600) : 0 }
+}
+
 final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let ud = UserDefaults.standard
     private let lm = CLLocationManager()
@@ -20,6 +31,37 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var ascent = UserDefaults.standard.double(forKey: "trip_ascent")
     @Published var warns = UserDefaults.standard.integer(forKey: "trip_warns")
 
+    @Published var history: [TripRecord] = {
+        guard let d = UserDefaults.standard.data(forKey: "trip_hist"),
+              let a = try? JSONDecoder().decode([TripRecord].self, from: d) else { return [] }
+        return a
+    }()
+
+    private func saveHistory() {
+        if let d = try? JSONEncoder().encode(history) { ud.set(d, forKey: "trip_hist") }
+    }
+
+    func deleteTrip(_ id: UUID) {
+        history.removeAll { $0.id == id }
+        saveHistory()
+    }
+
+    private static func num(_ v: Double) -> String { String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",") }
+    static func dateText(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "cs_CZ")
+        f.dateFormat = "d. M. yyyy HH:mm"
+        return f.string(from: d)
+    }
+
+    var csv: String {
+        var s = "datum;km;cas v pohybu;prumer km/h;max km/h;nastoupano m;varovani\n"
+        for t in history {
+            s += "\(Self.dateText(t.date));\(Self.num(t.km));\(Self.fmt(t.moving));\(Self.num(t.avg));\(Self.num(t.maxKmh));\(Int(t.ascent.rounded()));\(t.warns)\n"
+        }
+        return s
+    }
+
     @Published var startView: Int = UserDefaults.standard.object(forKey: "startView") as? Int ?? 0 {
         didSet { ud.set(startView, forKey: "startView") }
     }
@@ -34,6 +76,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     var appActive = true { didSet { update() } }
 
     private var running = false
+    private var startDate = Date()
     private var lastLoc: CLLocation?
     private var refAlt: Double?
     private var saveAt = Date.distantPast
@@ -85,12 +128,19 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         km = 0; movingSec = 0; maxKmh = 0; ascent = 0; warns = 0
         lastLoc = nil
         refAlt = nil
+        startDate = Date()
+        ud.set(startDate, forKey: "trip_start")
         active = true
         save()
         update()
     }
 
     func stop() {
+        if km >= 0.05 || movingSec >= 10 {
+            let d = ud.object(forKey: "trip_start") as? Date ?? Date()
+            history.insert(TripRecord(date: d, km: km, moving: movingSec, maxKmh: maxKmh, ascent: ascent, warns: warns), at: 0)
+            saveHistory()
+        }
         active = false
         save()
         update()

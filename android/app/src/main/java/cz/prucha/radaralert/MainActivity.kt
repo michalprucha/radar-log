@@ -295,12 +295,17 @@ class MainActivity : Activity(), UiListener {
         segRadar.setTextColor(if (mode == 0) on else MUTED)
         segSpeed.background = if (mode == 1) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
         segRadar.background = if (mode == 0) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
+        segTrips.setTextColor(if (mode == 2) on else MUTED)
+        segTrips.background = if (mode == 2) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
         val showSpeed = mode == 1 && !alertOn
-        heroBox.visibility = if (showSpeed) View.GONE else View.VISIBLE
+        val showTrips = mode == 2 && !alertOn
+        heroBox.visibility = if (alertOn || mode == 0) View.VISIBLE else View.GONE
         speedBox.visibility = if (showSpeed) View.VISIBLE else View.GONE
-        statsRow.visibility = if (showSpeed) View.GONE else View.VISIBLE
+        tripsBox.visibility = if (showTrips) View.VISIBLE else View.GONE
+        statsRow.visibility = if (alertOn || mode == 0) View.VISIBLE else View.GONE
+        if (showTrips) refreshTrips()
         segRow.visibility = if (alertOn) View.GONE else View.VISIBLE
-        tripBanner.visibility = if (mode == 0 && Trip.active && !alertOn) View.VISIBLE else View.GONE
+        tripBanner.visibility = if (mode != 1 && Trip.active && !alertOn) View.VISIBLE else View.GONE
         updateSpeed()
     }
 
@@ -321,11 +326,54 @@ class MainActivity : Activity(), UiListener {
         tripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
         tripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
         bannerTv.text = Trip.kmText() + " km · " + Trip.timeText()
-        if (mode == 0 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
+        if (mode != 1 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
+    }
+
+    private fun refreshTrips() {
+        tripsBox.removeAllViews()
+        val list = Trip.history(prefs)
+        if (list.isEmpty()) {
+            val e = tv("Zatím žádné jízdy.\nPo ukončení jízdy se tu objeví souhrn.", 14f, MUTED)
+            e.gravity = Gravity.CENTER
+            tripsBox.addView(e, lp(40))
+            return
+        }
+        val total = list.sumOf { it.getDouble("km") }
+        tripsBox.addView(tv(list.size.toString() + " jízd · " + String.format(java.util.Locale("cs"), "%.1f", total) + " km celkem", 13f, MUTED), lp())
+        for (o in list) {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.setPadding(dp(16), dp(12), dp(16), dp(12))
+            c.background = bg(SURF, 16)
+            c.addView(tv(Trip.dateText(o.getLong("t")), 12f, MUTED))
+            val km = String.format(java.util.Locale("cs"), "%.1f", o.getDouble("km"))
+            c.addView(tv("$km km", 24f, GREEN, true))
+            val avg = String.format(java.util.Locale("cs"), "%.1f", Trip.avgOf(o))
+            c.addView(tv(Trip.timeText(o.getLong("mov")) + " · Ø $avg km/h · max " + Math.round(o.getDouble("max")) + " km/h", 13f, TXT))
+            c.addView(tv("Nastoupáno " + Math.round(o.getDouble("up")) + " m · varování " + o.getInt("w") + "×", 13f, MUTED))
+            val del = tv("Smazat", 13f, Color.rgb(255, 143, 126), true)
+            del.setPadding(0, dp(6), 0, 0)
+            del.setOnClickListener {
+                AlertDialog.Builder(this).setTitle("Smazat jízdu?")
+                    .setPositiveButton("Smazat") { _, _ -> Trip.deleteHistory(prefs, o.getLong("t")); refreshTrips() }
+                    .setNegativeButton("Zrušit", null).show()
+            }
+            c.addView(del)
+            tripsBox.addView(c, lp(8))
+        }
+        val ex = btn("Exportovat (CSV)") {
+            val i = Intent(Intent.ACTION_SEND)
+            i.type = "text/plain"
+            i.putExtra(Intent.EXTRA_SUBJECT, "Jízdy z radaru")
+            i.putExtra(Intent.EXTRA_TEXT, Trip.csv(prefs))
+            startActivity(Intent.createChooser(i, "Exportovat jízdy"))
+        }
+        tripsBox.addView(ex, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
     }
 
     private fun onTripButton() {
         if (Trip.active) {
+            Trip.addHistory(prefs)
             val km = Trip.kmText()
             val mov = Trip.timeText()
             val avg = String.format(java.util.Locale("cs"), "%.1f", Trip.avgKmh())
@@ -397,6 +445,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var segRow: LinearLayout
     private lateinit var segRadar: TextView
     private lateinit var segSpeed: TextView
+    private lateinit var segTrips: TextView
+    private lateinit var tripsBox: LinearLayout
     private lateinit var tripBanner: LinearLayout
     private lateinit var bannerTv: TextView
     private lateinit var speedBox: LinearLayout
@@ -520,12 +570,14 @@ class MainActivity : Activity(), UiListener {
         segRow.background = bg(SURF, 15, BORDER)
         segRadar = tv("Radar", 14f, MUTED, true)
         segSpeed = tv("Rychloměr", 14f, MUTED, true)
-        for (t in listOf(segRadar, segSpeed)) {
+        segTrips = tv("Jízdy", 14f, MUTED, true)
+        for (t in listOf(segRadar, segSpeed, segTrips)) {
             t.gravity = Gravity.CENTER
             segRow.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f).also { it.leftMargin = dp(2); it.rightMargin = dp(2) })
         }
         segRadar.setOnClickListener { setMode(0) }
         segSpeed.setOnClickListener { setMode(1) }
+        segTrips.setOnClickListener { setMode(2) }
         root.addView(segRow, lp(12))
 
         tripBanner = LinearLayout(this)
@@ -624,6 +676,12 @@ class MainActivity : Activity(), UiListener {
         speedBox.addView(tripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(12) })
         root.addView(speedBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
+
+        tripsBox = LinearLayout(this)
+        tripsBox.orientation = LinearLayout.VERTICAL
+        tripsBox.visibility = View.GONE
+        root.addView(tripsBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(12) })
 
         // aktualizace
         updateBtn = Button(this)

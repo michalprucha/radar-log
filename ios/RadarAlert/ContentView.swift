@@ -145,8 +145,10 @@ struct ContentView: View {
     @State private var summary = false
     @State private var summaryText = ""
     @State private var tripInfo = false
+    @State private var toDelete: UUID? = nil
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
+    private var showHistory: Bool { mode == 2 && !radar.alert }
 
     private func syncGps() { trip.displayWanted = mode == 1 && scenePhase == .active }
 
@@ -213,10 +215,46 @@ struct ContentView: View {
         .padding(.top, 16)
     }
 
+    @ViewBuilder private var historySection: some View {
+        VStack(spacing: 8) {
+            if trip.history.isEmpty {
+                Text("Zatím žádné jízdy.\nPo ukončení jízdy se tu objeví souhrn.")
+                    .font(.system(size: 14)).foregroundColor(mut).multilineTextAlignment(.center)
+                    .padding(.top, 40)
+            } else {
+                Text("\(trip.history.count) jízd · \(String(format: "%.1f", trip.history.reduce(0) { $0 + $1.km }).replacingOccurrences(of: ".", with: ",")) km celkem")
+                    .font(.system(size: 13)).foregroundColor(mut)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(trip.history) { t in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(TripManager.dateText(t.date)).font(.system(size: 12)).foregroundColor(mut)
+                        Text("\(String(format: "%.1f", t.km).replacingOccurrences(of: ".", with: ",")) km")
+                            .font(.system(size: 24, weight: .bold)).foregroundColor(greenColor)
+                        Text("\(TripManager.fmt(t.moving)) · Ø \(String(format: "%.1f", t.avg).replacingOccurrences(of: ".", with: ",")) km/h · max \(Int(t.maxKmh.rounded())) km/h")
+                            .font(.system(size: 13)).foregroundColor(fg)
+                        Text("Nastoupáno \(Int(t.ascent.rounded())) m · varování \(t.warns)×")
+                            .font(.system(size: 13)).foregroundColor(mut)
+                        Button("Smazat") { toDelete = t.id }
+                            .font(.system(size: 13, weight: .semibold)).foregroundColor(warnColor).padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                }
+                ShareLink(item: trip.csv, subject: Text("Jízdy z radaru")) {
+                    Text("Exportovat (CSV)")
+                }
+                .buttonStyle(OutlineStyle(color: fg, border: line))
+                .padding(.top, 4)
+            }
+        }
+        .padding(.top, 16)
+    }
+
     private var segment: some View {
         HStack(spacing: 4) {
-            ForEach(0..<2, id: \.self) { i in
-                Button(i == 0 ? "Radar" : "Rychloměr") { setMode(i) }
+            ForEach(0..<3, id: \.self) { i in
+                Button(i == 0 ? "Radar" : (i == 1 ? "Rychloměr" : "Jízdy")) { setMode(i) }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(mode == i ? greenColor : mutedColor)
                     .frame(maxWidth: .infinity)
@@ -408,10 +446,12 @@ struct ContentView: View {
                         .padding(.top, 6)
 
                     if !radar.alert { segment.padding(.top, 12) }
-                    if mode == 0 && trip.active && !radar.alert { banner.padding(.top, 10) }
+                    if mode != 1 && trip.active && !radar.alert { banner.padding(.top, 10) }
 
                     if showSpeed {
                         speedSection
+                    } else if showHistory {
+                        historySection
                     } else {
                     VStack(spacing: 8) {
                         RadarHero(mode: heroMode)
@@ -437,7 +477,7 @@ struct ContentView: View {
                         }
                     }
 
-                    if !showSpeed {
+                    if !showSpeed && !showHistory {
                     HStack(spacing: 6) {
                         pill("Baterie", radar.battery < 0 ? "–" : "\(radar.battery) %", fg, 1)
                         pill("Spojení", !connected ? "–" : (radar.noData ? "Bez dat" : "OK"),
@@ -484,6 +524,10 @@ struct ContentView: View {
             Button("Zrušit", role: .cancel) {}
         } message: {
             Text("Po stisku Začít jízdu používá aplikace GPS i při zhasnutém displeji, dokud jízdu neukončíš. Poloha se nikam neodesílá. GPS na pozadí zvyšuje spotřebu baterie a iOS bude ukazovat ikonu polohy.")
+        }
+        .alert("Smazat jízdu?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
+            Button("Smazat", role: .destructive) { if let id = toDelete { trip.deleteTrip(id) }; toDelete = nil }
+            Button("Zrušit", role: .cancel) { toDelete = nil }
         }
         .alert("Souhrn jízdy", isPresented: $summary) {
             Button("Hotovo") {}
