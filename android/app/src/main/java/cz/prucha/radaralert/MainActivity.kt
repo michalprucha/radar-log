@@ -469,7 +469,7 @@ class MainActivity : Activity(), UiListener {
                 chipTv.setTextColor(GREEN)
                 chipTv.background = bg(Color.rgb(19, 38, 31), 24, Color.rgb(30, 90, 67))
                 heroView.mode = 1
-                bigTv.text = "Čisto"
+                bigTv.text = "OK"
                 bigTv.setTextColor(GREEN)
                 subTv.text = "Za tebou nic nejede"
             }

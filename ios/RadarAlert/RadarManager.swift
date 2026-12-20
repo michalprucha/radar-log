@@ -9,6 +9,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     static let svc = CBUUID(string: "8CE5CC01-0A4D-11E9-AB14-D663BD873D93")
     static let u02 = CBUUID(string: "8CE5CC02-0A4D-11E9-AB14-D663BD873D93")
     static let u03 = CBUUID(string: "8CE5CC03-0A4D-11E9-AB14-D663BD873D93")
+    static let batSvc = CBUUID(string: "180F")
+    static let batChar = CBUUID(string: "2A19")
 
     @Published var status = "Nepřipojeno"
     @Published var alert = false
@@ -30,6 +32,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         return (v >= 0 && v < toneNames.count) ? v : def
     }
     @Published var packets = 0
+    @Published var battery = -1
+    private var linked = false
+    private var batteryChar: CBCharacteristic?
+    private var batteryTimer: Timer?
     @Published var lastPacket = ""
 
     private var central: CBCentralManager!
@@ -44,7 +50,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var idleCount = 0
     private var userDisconnected = false
     private let savedKey = "radarUUID"
-    private let holdSeconds: TimeInterval = 3
+    private let holdSeconds: TimeInterval = 10
 
     override init() {
         super.init()
@@ -181,6 +187,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     func startScan() {
+        if linked {
+            log("hledání ignorováno, radar je připojen")
+            return
+        }
         guard central.state == .poweredOn else { status = "Zapni Bluetooth"; return }
         found = []
         status = "Hledám…"
@@ -203,6 +213,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func connect(_ p: CBPeripheral) {
         central.stopScan()
+        found = []
         userDisconnected = false
         peripheral = p
         p.delegate = self
@@ -224,6 +235,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        logLines.removeAll()
+        packets = 0
         log("připojeno k \(p.name ?? "?")")
         play(toneConnect, vibrate: true)
         let nc = UNUserNotificationCenter.current()
@@ -231,7 +244,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         nc.removeDeliveredNotifications(withIdentifiers: ["disc-0", "disc-1", "disc-2"])
         status = "Připojeno, zjišťuji služby…"
         p.delegate = self
-        p.discoverServices([RadarManager.svc])
+        p.discoverServices([RadarManager.svc, RadarManager.batSvc])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
@@ -242,8 +255,13 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         log("odpojeno")
         alert = false
+        linked = false
         c02 = nil
         c03 = nil
+        batteryChar = nil
+        batteryTimer?.invalidate()
+        batteryTimer = nil
+        battery = -1
         if userDisconnected {
             status = "Odpojeno"
             play(toneDisconnect, vibrate: true)
@@ -261,9 +279,23 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             return
         }
         p.discoverCharacteristics(nil, for: s)
+        if let b = p.services?.first(where: { $0.uuid == RadarManager.batSvc }) {
+            p.discoverCharacteristics([RadarManager.batChar], for: b)
+        }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if service.uuid == RadarManager.batSvc {
+            for c in service.characteristics ?? [] where c.uuid == RadarManager.batChar {
+                batteryChar = c
+                p.readValue(for: c)
+                batteryTimer?.invalidate()
+                batteryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+                    if let p = self?.peripheral, let c = self?.batteryChar { p.readValue(for: c) }
+                }
+            }
+            return
+        }
         for c in service.characteristics ?? [] {
             if c.uuid == RadarManager.u02 { c02 = c }
             if c.uuid == RadarManager.u03 { c03 = c }
@@ -300,6 +332,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private func runSteps(_ steps: [(CBCharacteristic, [UInt8])], _ i: Int) {
         guard let p = peripheral else { return }
         if i >= steps.count {
+            linked = true
+            found = []
             status = "Radar běží"
             log("start odeslán")
             return
@@ -319,6 +353,13 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard let d = c.value else { return }
+        if c.uuid == RadarManager.batChar {
+            if let f = d.first {
+                battery = Int(f)
+                log("baterie radaru \(battery) %")
+            }
+            return
+        }
         handle([UInt8](d))
     }
 
