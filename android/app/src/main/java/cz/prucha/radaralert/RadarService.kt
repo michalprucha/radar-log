@@ -985,11 +985,6 @@ class RadarService : Service() {
                 ui?.onLight(m)
             }
             if (changed) modeReply(m)
-            if (changed && modeBusy.isEmpty() && !modesKnown()) {
-                main.postDelayed({
-                    if (modeBusy.isEmpty() && carCount == 0 && !modesKnown()) learnModes()
-                }, 2000)
-            }
         }
 
         if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0b) gotModeMask(bytes[3].toInt() and 0xff)
