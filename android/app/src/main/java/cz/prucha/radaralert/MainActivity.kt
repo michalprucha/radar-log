@@ -170,6 +170,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var modeArrow: TextView
     private lateinit var modeWrap: LinearLayout
     private lateinit var modeCardV: LinearLayout
+    private lateinit var scanBtn: Button
     private var modePopup: android.widget.PopupWindow? = null
     private var modeOpen = false
     private var noData = false
@@ -765,6 +766,15 @@ class MainActivity : Activity(), UiListener {
         modeCardV = mc
         mc.setOnClickListener { onModeCard() }
         modeWrap.addView(mc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        scanBtn = Button(this)
+        scanBtn.isAllCaps = false
+        scanBtn.textSize = 17f
+        scanBtn.setTypeface(null, Typeface.BOLD)
+        scanBtn.text = "Hledat radar"
+        scanBtn.setTextColor(BG)
+        scanBtn.background = bg(GREEN, 16)
+        scanBtn.setOnClickListener { if (ensurePermissions()) send("scan") }
+        modeWrap.addView(scanBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
         modeCardV = mc
         root.addView(modeWrap, lp(8))
 
@@ -961,6 +971,9 @@ class MainActivity : Activity(), UiListener {
         val conn = isConnected(statusStr)
         val warn = statusStr.startsWith("Radar odpojen")
         foundBox.visibility = if (conn) View.GONE else View.VISIBLE
+        scanBtn.visibility = if (conn) View.GONE else View.VISIBLE
+        modeCardV.visibility = if (conn) View.VISIBLE else View.GONE
+        scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
         val fg = if (alertOn) Color.WHITE else TXT
         val mut = if (alertOn) Color.WHITE else MUTED
         root.setBackgroundColor(if (alertOn) RED else BG)

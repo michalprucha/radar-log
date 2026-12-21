@@ -494,10 +494,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             status = "Radar běží"
             log("start odeslán")
             startWatch()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard let self = self, self.linked, self.lightMode >= 0, self.modeBusy.isEmpty, !self.modesKnown else { return }
-                self.learnModes()
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.autoLearn(0) }
             return
         }
         let bytes = steps[i].1
@@ -523,6 +520,16 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             return
         }
         handle([UInt8](d))
+    }
+
+    // při každém připojení znovu zjistí režimy radaru; když za tebou jede auto, počká
+    private func autoLearn(_ tries: Int) {
+        guard linked, tries <= 12, modeBusy.isEmpty else { return }
+        if lightMode < 0 || carCount > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.autoLearn(tries + 1) }
+            return
+        }
+        learnModes()
     }
 
     // MARK: přepínání režimu světla

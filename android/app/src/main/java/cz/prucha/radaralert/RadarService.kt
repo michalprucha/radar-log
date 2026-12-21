@@ -905,6 +905,17 @@ class RadarService : Service() {
         }
     }
 
+    // při každém připojení znovu zjistí režimy radaru; když za tebou jede auto, počká
+    private fun autoLearn(tries: Int) {
+        if (gatt == null || tries > 12) return
+        if (modeBusy.isNotEmpty()) return
+        if (lightMode < 0 || carCount > 0) {
+            main.postDelayed({ autoLearn(tries + 1) }, 5000)
+            return
+        }
+        learnModes()
+    }
+
     private fun startRadar() {
         val a = c02 ?: return
         val c = c03 ?: return
@@ -938,9 +949,7 @@ class RadarService : Service() {
             main.removeCallbacks(watch)
             main.postDelayed(watch, 1000)
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)
-            main.postDelayed({
-                if (gatt != null && lightMode >= 0 && modeBusy.isEmpty() && !modesKnown()) learnModes()
-            }, 2000)
+            main.postDelayed({ autoLearn(0) }, 2000)
             return
         }
         writeNoResp(g, steps[i].first, steps[i].second)

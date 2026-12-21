@@ -404,6 +404,24 @@ struct ContentView: View {
     }
 
     private func modeCard(_ connected: Bool) -> some View {
+        Group {
+            if connected {
+                modeCardInner(connected)
+            } else {
+                Button { radar.startScan() } label: {
+                    Text(radar.status.hasPrefix("Hledám") ? "Hledám radar…" : "Hledat radar")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(bgColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(greenColor))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func modeCardInner(_ connected: Bool) -> some View {
         let live = connected && radar.lightMode >= 0
         let busy = !radar.modeBusy.isEmpty
         let sub: String = busy
