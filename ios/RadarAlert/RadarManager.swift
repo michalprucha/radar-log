@@ -43,6 +43,14 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var packets = 0
     @Published var battery = -1
     @Published var lightMode = -1
+    @Published var modeList: [Int] = (UserDefaults.standard.string(forKey: "mode_list") ?? "").split(separator: ",").compactMap { Int($0) }
+    @Published var modeBusy = ""
+    @Published var modeStep = 0
+    @Published var modeSteps = 0
+    private var modeTarget = -1
+    private var learnStart = -1
+    private var learnList: [Int] = []
+    private var modeToken = 0
     @Published var noData = false
     @Published var carCount = 0
     @Published var carDist = -1
@@ -105,6 +113,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         watchTimer?.invalidate()
         watchTimer = nil
         noDataWarned = false
+        if !modeBusy.isEmpty { modeEnd() }
         noData = false
         lightMode = -1
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["nodata"])
@@ -512,6 +521,86 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         handle([UInt8](d))
     }
 
+    // MARK: přepínání režimu světla
+    // Radar umí jen "další režim" (57 0a 01); konkrétní režim se nastavuje opakovaným krokem.
+    var modesKnown: Bool { modeList.count >= 2 && modeList.contains(lightMode) }
+
+    private func modeEnd() {
+        modeToken += 1
+        modeTarget = -1
+        learnStart = -1
+        modeBusy = ""
+        modeStep = 0
+        modeSteps = 0
+    }
+
+    private func stepNext() {
+        guard let p = peripheral, let c = c02 else { modeEnd(); return }
+        p.writeValue(Data([0x57, 0x0a, 0x01]), for: c, type: .withoutResponse)
+        log(">> 57 0a 01 (další režim)")
+        modeStep += 1
+        modeToken += 1
+        let t = modeToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self = self, self.modeToken == t, !self.modeBusy.isEmpty else { return }
+            self.log("režim: radar neodpověděl")
+            self.modeEnd()
+        }
+    }
+
+    func selectMode(_ t: Int) {
+        guard modeBusy.isEmpty, peripheral != nil, lightMode >= 0, t != lightMode else { return }
+        if let f = modeList.firstIndex(of: lightMode), let to = modeList.firstIndex(of: t) {
+            modeSteps = (to - f + modeList.count) % modeList.count
+        } else { modeSteps = 0 }
+        modeTarget = t
+        modeStep = 0
+        modeBusy = "Přepínám na " + RadarManager.lightName(t)
+        log("režim: přepínám na " + RadarManager.lightName(t))
+        stepNext()
+    }
+
+    func learnModes() {
+        guard modeBusy.isEmpty, peripheral != nil, lightMode >= 0 else { return }
+        learnStart = lightMode
+        learnList = [lightMode]
+        modeStep = 0
+        modeSteps = 0
+        modeBusy = "Zjišťuji režimy…"
+        log("režim: zjišťuji, které režimy radar má")
+        stepNext()
+    }
+
+    private func modeReply(_ m: Int) {
+        if modeBusy.isEmpty { return }
+        modeToken += 1
+        if learnStart >= 0 {
+            if m == learnStart || learnList.contains(m) || modeStep >= 10 {
+                modeList = learnList
+                UserDefaults.standard.set(learnList.map(String.init).joined(separator: ","), forKey: "mode_list")
+                log("režim: nalezeno " + learnList.map { RadarManager.lightName($0) }.joined(separator: ", "))
+                modeEnd()
+            } else {
+                learnList.append(m)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    if let s = self, !s.modeBusy.isEmpty { s.stepNext() }
+                }
+            }
+            return
+        }
+        if m == modeTarget {
+            log("režim: hotovo, " + RadarManager.lightName(m))
+            modeEnd()
+        } else if modeStep >= 10 {
+            log("režim: cíl nenalezen")
+            modeEnd()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                if let s = self, !s.modeBusy.isEmpty { s.stepNext() }
+            }
+        }
+    }
+
     private func handle(_ b: [UInt8]) {
         let h = hex(b)
         packets += 1
@@ -528,6 +617,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             if m != lightMode {
                 lightMode = m
                 log("režim světla: " + RadarManager.lightName(m))
+                modeReply(m)
             }
         }
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30

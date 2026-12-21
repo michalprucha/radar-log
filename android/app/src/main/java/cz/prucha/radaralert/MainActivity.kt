@@ -166,6 +166,11 @@ class MainActivity : Activity(), UiListener {
     private val carBoxes = ArrayList<LinearLayout>()
     private lateinit var packetsTv: TextView
     private lateinit var lightTv: TextView
+    private lateinit var modeSubTv: TextView
+    private lateinit var modeArrow: TextView
+    private lateinit var modeWrap: LinearLayout
+    private lateinit var modeMenu: LinearLayout
+    private var modeOpen = false
     private var noData = false
     private lateinit var lastTv: TextView
     private lateinit var batteryTv: TextView
@@ -303,6 +308,7 @@ class MainActivity : Activity(), UiListener {
         speedBox.visibility = if (showSpeed) View.VISIBLE else View.GONE
         tripsBox.visibility = if (showTrips) View.VISIBLE else View.GONE
         statsRow.visibility = if (alertOn || mode == 0) View.VISIBLE else View.GONE
+        modeWrap.visibility = statsRow.visibility
         if (showTrips) refreshTrips()
         segRow.visibility = if (alertOn) View.GONE else View.VISIBLE
         tripBanner.visibility = if (mode != 1 && Trip.active && !alertOn) View.VISIBLE else View.GONE
@@ -733,9 +739,35 @@ class MainActivity : Activity(), UiListener {
         }
         batteryTv = pill("Baterie", 0.8f)
         packetsTv = pill("Spojení", 1f)
-        lightTv = pill("Režim radaru", 1.5f)
         lastTv = tv("–", 11f, MUTED)
         root.addView(stats, lp(12))
+
+        // karta Režim radaru s výklopkou
+        modeWrap = LinearLayout(this)
+        modeWrap.orientation = LinearLayout.VERTICAL
+        val mc = card()
+        mc.orientation = LinearLayout.HORIZONTAL
+        mc.gravity = Gravity.CENTER_VERTICAL
+        val mcl = LinearLayout(this)
+        mcl.orientation = LinearLayout.VERTICAL
+        val mcLabel = tv("Režim radaru", 12f, MUTED)
+        mutedTvs.add(mcLabel)
+        mcl.addView(mcLabel)
+        lightTv = tv("–", 19f, TXT, true)
+        mcl.addView(lightTv)
+        modeSubTv = tv("", 12f, MUTED)
+        mutedTvs.add(modeSubTv)
+        mcl.addView(modeSubTv)
+        mc.addView(mcl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        modeArrow = tv("▾", 22f, GREEN, true)
+        mc.addView(modeArrow)
+        mc.setOnClickListener { onModeCard() }
+        modeWrap.addView(mc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        modeMenu = LinearLayout(this)
+        modeMenu.orientation = LinearLayout.VERTICAL
+        modeMenu.visibility = View.GONE
+        modeWrap.addView(modeMenu, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(6) })
+        root.addView(modeWrap, lp(8))
 
         // tlačítka
         val r1 = LinearLayout(this)
@@ -827,6 +859,10 @@ class MainActivity : Activity(), UiListener {
         sl.addView(section("RADAR"), lp(20))
         sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
         sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
+        sl.addView(setRow("Znovu zjistit režimy", "").also { it.first.setOnClickListener {
+            if (RadarService.lightMode >= 0) { showScreen(0); RadarService.instance?.learnModes() }
+            else android.widget.Toast.makeText(this, "Nejdřív připoj radar", android.widget.Toast.LENGTH_SHORT).show()
+        } }.first, lp(8))
         sl.addView(section("NÁSTROJE"), lp(20))
         logCountTv = TextView(this)
         val logRow = setRow("Záznam z radaru", "")
@@ -1135,6 +1171,71 @@ class MainActivity : Activity(), UiListener {
 
     override fun onLight(m: Int) {
         lightTv.text = RadarService.lightName(m)
+        updateModeCard()
+    }
+
+    override fun onModeInfo() {
+        updateModeCard()
+    }
+
+    private fun modeConnected(): Boolean = RadarService.lightMode >= 0 && isConnected(statusStr)
+
+    private fun updateModeCard() {
+        val busy = RadarService.modeBusy
+        val st = RadarService.modeSteps
+        modeSubTv.text = when {
+            busy.isNotEmpty() && st > 0 -> busy + ", krok " + RadarService.modeStep + " z " + st
+            busy.isNotEmpty() -> busy
+            !modeConnected() -> "Radar není připojen"
+            modeOpen -> "Vyber režim"
+            else -> "Klepnutím vybereš režim"
+        }
+        modeArrow.text = if (busy.isNotEmpty()) "…" else if (modeOpen) "▴" else "▾"
+        if (busy.isNotEmpty() || !modeConnected()) { modeOpen = false; modeMenu.visibility = View.GONE }
+        else if (modeOpen) fillModeMenu()
+    }
+
+    private fun onModeCard() {
+        if (!modeConnected() || RadarService.modeBusy.isNotEmpty()) return
+        val svc = RadarService.instance ?: return
+        if (!svc.modesKnown()) {
+            AlertDialog.Builder(this).setTitle("Zjistit režimy radaru?")
+                .setMessage("Radar umí jen přepnout na další režim. Projdu je jednou dokola, aby aplikace věděla, které má zapnuté. Světlo se při tom na pár vteřin změní a skončí na režimu, který máš teď.")
+                .setPositiveButton("Zjistit") { _, _ -> svc.learnModes() }
+                .setNegativeButton("Zrušit", null).show()
+            return
+        }
+        modeOpen = !modeOpen
+        modeMenu.visibility = if (modeOpen) View.VISIBLE else View.GONE
+        if (modeOpen) fillModeMenu()
+        updateModeCard()
+    }
+
+    private fun fillModeMenu() {
+        modeMenu.removeAllViews()
+        val list = RadarService.modeList
+        for (m in list) {
+            val on = m == RadarService.lightMode
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(16), dp(14), dp(16), dp(14))
+            row.background = bg(if (on) Color.rgb(19, 38, 31) else SURF, 14, if (on) GREEN else BORDER)
+            val t = tv(RadarService.lightName(m), 16f, if (on) GREEN else TXT, true)
+            row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (on) row.addView(tv("✓", 18f, GREEN, true))
+            row.setOnClickListener {
+                modeOpen = false
+                modeMenu.visibility = View.GONE
+                if (!on) RadarService.instance?.selectMode(m)
+                updateModeCard()
+            }
+            modeMenu.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(4) })
+        }
+        val hint = tv("Jen režimy, které má radar zapnuté. K vybranému aplikace dojde postupným přepínáním.", 12f, MUTED)
+        mutedTvs.add(hint)
+        hint.setPadding(dp(4), dp(6), dp(4), 0)
+        modeMenu.addView(hint)
     }
 
     override fun onLink(noData: Boolean) {

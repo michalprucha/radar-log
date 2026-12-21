@@ -44,6 +44,7 @@ interface UiListener {
     fun onLog(lines: List<String>)
     fun onBattery(p: Int)
     fun onLight(m: Int)
+    fun onModeInfo() {}
     fun onLink(noData: Boolean)
     fun onCars()
     fun onGps() {}
@@ -63,6 +64,10 @@ class RadarService : Service() {
         var lastPacket = ""
         var battery = -1
         var lightMode = -1
+        var modeList: List<Int> = emptyList()
+        var modeBusy = ""
+        var modeStep = 0
+        var modeSteps = 0
         var carCount = 0
         var carDist = -1
         var carSpeed = -1
@@ -181,6 +186,7 @@ class RadarService : Service() {
         main.removeCallbacks(watch)
         noDataWarned = false
         nm.cancel(13)
+        if (modeBusy.isNotEmpty()) modeEnd()
         if (noData || lightMode != -1) {
             noData = false
             lightMode = -1
@@ -805,6 +811,100 @@ class RadarService : Service() {
         ui?.onBattery(battery)
     }
 
+    // ---------- přepínání režimu světla ----------
+    // Radar umí jen "další režim" (57 0a 01); konkrétní režim se nastavuje opakovaným krokem.
+    private var modeTarget = -1
+    private var learnStart = -1
+    private var learnList = ArrayList<Int>()
+    private val modeTimeout = Runnable {
+        if (modeBusy.isNotEmpty()) {
+            log("režim: radar neodpověděl")
+            modeEnd()
+        }
+    }
+
+    private fun modeEnd() {
+        main.removeCallbacks(modeTimeout)
+        modeTarget = -1
+        learnStart = -1
+        modeBusy = ""
+        modeStep = 0
+        modeSteps = 0
+        ui?.onModeInfo()
+    }
+
+    private fun loadModes() {
+        if (!::prefs.isInitialized) return
+        val raw = prefs.getString("mode_list", "") ?: ""
+        modeList = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+    }
+
+    fun modesKnown(): Boolean {
+        loadModes()
+        return modeList.size >= 2 && modeList.contains(lightMode)
+    }
+
+    private fun stepNext() {
+        val g = gatt ?: return modeEnd()
+        val a = c02 ?: return modeEnd()
+        writeNoResp(g, a, b(0x57, 0x0a, 0x01))
+        log(">> 57 0a 01 (další režim)")
+        modeStep += 1
+        main.removeCallbacks(modeTimeout)
+        main.postDelayed(modeTimeout, 3000)
+        ui?.onModeInfo()
+    }
+
+    fun selectMode(t: Int) {
+        if (modeBusy.isNotEmpty() || gatt == null || lightMode < 0 || t == lightMode) return
+        loadModes()
+        val from = modeList.indexOf(lightMode)
+        val to = modeList.indexOf(t)
+        modeSteps = if (from >= 0 && to >= 0) (to - from + modeList.size) % modeList.size else 0
+        modeTarget = t
+        modeStep = 0
+        modeBusy = "Přepínám na " + lightName(t)
+        log("režim: přepínám na " + lightName(t))
+        stepNext()
+    }
+
+    fun learnModes() {
+        if (modeBusy.isNotEmpty() || gatt == null || lightMode < 0) return
+        learnStart = lightMode
+        learnList = arrayListOf(lightMode)
+        modeStep = 0
+        modeSteps = 0
+        modeBusy = "Zjišťuji režimy…"
+        log("režim: zjišťuji, které režimy radar má")
+        stepNext()
+    }
+
+    private fun modeReply(m: Int) {
+        if (modeBusy.isEmpty()) return
+        main.removeCallbacks(modeTimeout)
+        if (learnStart >= 0) {
+            if (m == learnStart || learnList.contains(m) || modeStep >= 10) {
+                modeList = learnList.toList()
+                prefs.edit().putString("mode_list", modeList.joinToString(",")).apply()
+                log("režim: nalezeno " + modeList.joinToString(", ") { lightName(it) })
+                modeEnd()
+            } else {
+                learnList.add(m)
+                main.postDelayed({ if (modeBusy.isNotEmpty()) stepNext() }, 150)
+            }
+            return
+        }
+        if (m == modeTarget) {
+            log("režim: hotovo, " + lightName(m))
+            modeEnd()
+        } else if (modeStep >= 10) {
+            log("režim: cíl nenalezen")
+            modeEnd()
+        } else {
+            main.postDelayed({ if (modeBusy.isNotEmpty()) stepNext() }, 150)
+        }
+    }
+
     private fun startRadar() {
         val a = c02 ?: return
         val c = c03 ?: return
@@ -861,11 +961,13 @@ class RadarService : Service() {
         }
         if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0a) {
             val m = bytes[3].toInt() and 0xff
-            if (m != lightMode) {
+            val changed = m != lightMode
+            if (changed) {
                 lightMode = m
                 log("režim světla: " + lightName(m))
                 ui?.onLight(m)
             }
+            if (changed) modeReply(m)
         }
 
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
