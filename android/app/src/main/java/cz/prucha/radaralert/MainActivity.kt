@@ -868,8 +868,8 @@ class MainActivity : Activity(), UiListener {
         sl.addView(section("RADAR"), lp(20))
         sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
         sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
-        sl.addView(setRow("Znovu zjistit režimy", "").also { it.first.setOnClickListener {
-            if (RadarService.lightMode >= 0) { showScreen(0); RadarService.instance?.learnModes() }
+        sl.addView(setRow("Načíst režimy z radaru", "").also { it.first.setOnClickListener {
+            if (RadarService.lightMode >= 0) { showScreen(0); RadarService.instance?.requestModes() }
             else android.widget.Toast.makeText(this, "Nejdřív připoj radar", android.widget.Toast.LENGTH_SHORT).show()
         } }.first, lp(8))
         sl.addView(section("NÁSTROJE"), lp(20))
@@ -1217,7 +1217,11 @@ class MainActivity : Activity(), UiListener {
         if (!modeConnected() || RadarService.modeBusy.isNotEmpty()) return
         val svc = RadarService.instance ?: return
         if (modeOpen) { closeModeMenu(); updateModeCard(); return }
-        if (!svc.modesKnown()) { svc.learnModes(); return }
+        if (!svc.modesKnown()) {
+            svc.requestModes()
+            android.widget.Toast.makeText(this, "Načítám režimy z radaru, zkus to za chvíli", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         showModeMenu()
     }
 

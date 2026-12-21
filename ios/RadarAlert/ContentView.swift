@@ -429,7 +429,7 @@ struct ContentView: View {
             : (!live ? "Radar není připojen" : (modeOpen ? "Vyber režim" : "Klepnutím vybereš režim"))
         return Button {
             if !live || busy { return }
-            if !radar.modesKnown { radar.learnModes(); return }
+            if !radar.modesKnown { radar.requestModes(); return }
             withAnimation { modeOpen.toggle() }
         } label: {
             HStack {
@@ -675,7 +675,7 @@ struct SettingsView: View {
                 }
                 Section("Radar") {
                     Button("Hledat radar") { radar.startScan(); dismiss() }
-                    Button("Znovu zjistit režimy") { radar.learnModes(); dismiss() }
+                    Button("Načíst režimy z radaru") { radar.requestModes(); dismiss() }
                         .disabled(radar.lightMode < 0 || !radar.modeBusy.isEmpty)
                 }
                 Section("Nástroje") {

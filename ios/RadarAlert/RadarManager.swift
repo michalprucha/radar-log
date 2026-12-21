@@ -494,7 +494,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             status = "Radar běží"
             log("start odeslán")
             startWatch()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.autoLearn(0) }
             return
         }
         let bytes = steps[i].1
@@ -522,14 +521,19 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         handle([UInt8](d))
     }
 
-    // při každém připojení znovu zjistí režimy radaru; když za tebou jede auto, počká
-    private func autoLearn(_ tries: Int) {
-        guard linked, tries <= 12, modeBusy.isEmpty else { return }
-        if lightMode < 0 || carCount > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.autoLearn(tries + 1) }
-            return
-        }
-        learnModes()
+    // radar drží seznam zapnutých režimů jako bitovou masku (57 0b 00 -> 57 0b 00 MM, bit n = režim n)
+    func requestModes() {
+        guard let p = peripheral, let c = c02 else { return }
+        p.writeValue(Data([0x57, 0x0b, 0x00]), for: c, type: .withoutResponse)
+        log(">> 57 0b 00 (zapnuté režimy)")
+    }
+
+    private func gotModeMask(_ mask: Int) {
+        let list = (0...7).filter { (mask >> $0) & 1 == 1 }
+        if list.isEmpty { return }
+        modeList = list
+        UserDefaults.standard.set(list.map(String.init).joined(separator: ","), forKey: "mode_list")
+        log("zapnuté režimy (maska " + String(mask, radix: 16) + "): " + list.map { RadarManager.lightName($0) }.joined(separator: ", "))
     }
 
     // MARK: přepínání režimu světla
@@ -623,6 +627,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["nodata"])
             log("data zpět")
         }
+        if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0b { gotModeMask(Int(b[3])) }
         if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0a {
             let m = Int(b[3])
             if m != lightMode {

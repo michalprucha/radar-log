@@ -905,15 +905,21 @@ class RadarService : Service() {
         }
     }
 
-    // při každém připojení znovu zjistí režimy radaru; když za tebou jede auto, počká
-    private fun autoLearn(tries: Int) {
-        if (gatt == null || tries > 12) return
-        if (modeBusy.isNotEmpty()) return
-        if (lightMode < 0 || carCount > 0) {
-            main.postDelayed({ autoLearn(tries + 1) }, 5000)
-            return
-        }
-        learnModes()
+    // radar drží seznam zapnutých režimů jako bitovou masku (57 0b 00 -> 57 0b 00 MM, bit n = režim n)
+    fun requestModes() {
+        val g = gatt ?: return
+        val a = c02 ?: return
+        writeNoResp(g, a, b(0x57, 0x0b, 0x00))
+        log(">> 57 0b 00 (zapnuté režimy)")
+    }
+
+    private fun gotModeMask(mask: Int) {
+        val list = (0..7).filter { (mask shr it) and 1 == 1 }
+        if (list.isEmpty()) return
+        modeList = list
+        prefs.edit().putString("mode_list", list.joinToString(",")).apply()
+        log("zapnuté režimy (maska " + Integer.toHexString(mask) + "): " + list.joinToString(", ") { lightName(it) })
+        ui?.onModeInfo()
     }
 
     private fun startRadar() {
@@ -949,7 +955,6 @@ class RadarService : Service() {
             main.removeCallbacks(watch)
             main.postDelayed(watch, 1000)
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)
-            main.postDelayed({ autoLearn(0) }, 2000)
             return
         }
         writeNoResp(g, steps[i].first, steps[i].second)
@@ -986,6 +991,8 @@ class RadarService : Service() {
                 }, 2000)
             }
         }
+
+        if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0b) gotModeMask(bytes[3].toInt() and 0xff)
 
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&
