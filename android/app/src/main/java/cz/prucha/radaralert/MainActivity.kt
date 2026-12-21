@@ -172,8 +172,6 @@ class MainActivity : Activity(), UiListener {
     private lateinit var modeCardV: LinearLayout
     private var modePopup: android.widget.PopupWindow? = null
     private var modeOpen = false
-    private lateinit var modeCardV: LinearLayout
-    private var modePopup: android.widget.PopupWindow? = null
     private var noData = false
     private lateinit var lastTv: TextView
     private lateinit var batteryTv: TextView
