@@ -618,6 +618,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 lightMode = m
                 log("režim světla: " + RadarManager.lightName(m))
                 modeReply(m)
+                if modeBusy.isEmpty && !modesKnown {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                        if let s = self, s.modeBusy.isEmpty, s.carCount == 0, !s.modesKnown { s.learnModes() }
+                    }
+                }
             }
         }
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30

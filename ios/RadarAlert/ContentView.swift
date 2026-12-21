@@ -147,7 +147,6 @@ struct ContentView: View {
     @State private var tripInfo = false
     @State private var toDelete: UUID? = nil
     @State private var modeOpen = false
-    @State private var askLearn = false
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
@@ -409,59 +408,64 @@ struct ContentView: View {
         let sub: String = busy
             ? (radar.modeSteps > 0 ? "\(radar.modeBusy), krok \(radar.modeStep) z \(radar.modeSteps)" : radar.modeBusy)
             : (!live ? "Radar není připojen" : (modeOpen ? "Vyber režim" : "Klepnutím vybereš režim"))
-        return VStack(spacing: 6) {
-            Button {
-                if !live || busy { return }
-                if !radar.modesKnown { askLearn = true; return }
-                withAnimation { modeOpen.toggle() }
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Režim radaru").font(.system(size: 12)).foregroundColor(mut)
-                        Text(RadarManager.lightName(radar.lightMode))
-                            .font(.system(size: 19, weight: .bold)).foregroundColor(fg)
-                        Text(sub).font(.system(size: 12)).foregroundColor(mut)
-                    }
-                    Spacer()
-                    Text(busy ? "…" : (modeOpen ? "▴" : "▾"))
-                        .font(.system(size: 22, weight: .bold)).foregroundColor(greenColor)
+        return Button {
+            if !live || busy { return }
+            if !radar.modesKnown { radar.learnModes(); return }
+            withAnimation { modeOpen.toggle() }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Režim radaru").font(.system(size: 12)).foregroundColor(mut)
+                    Text(RadarManager.lightName(radar.lightMode))
+                        .font(.system(size: 19, weight: .bold)).foregroundColor(fg)
+                    Text(sub).font(.system(size: 12)).foregroundColor(mut)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 18).fill(card))
+                Spacer()
+                Text(busy ? "…" : (modeOpen ? "▾" : "▴"))
+                    .font(.system(size: 22, weight: .bold)).foregroundColor(greenColor)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 18).fill(card))
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) {
             if modeOpen && live && !busy {
-                ForEach(radar.modeList, id: \.self) { m in
-                    let on = m == radar.lightMode
-                    Button {
-                        withAnimation { modeOpen = false }
-                        if !on { radar.selectMode(m) }
-                    } label: {
-                        HStack {
-                            Text(RadarManager.lightName(m))
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(on ? greenColor : fg)
-                            Spacer()
-                            if on { Text("✓").font(.system(size: 18, weight: .bold)).foregroundColor(greenColor) }
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 14)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(card))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? greenColor : line, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-                Text("Jen režimy, které má radar zapnuté. K vybranému aplikace dojde postupným přepínáním.")
-                    .font(.system(size: 12)).foregroundColor(mut)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+                modeMenu()
+                    .alignmentGuide(.top) { d in d[.bottom] + 6 }
             }
         }
-        .alert("Zjistit režimy radaru?", isPresented: $askLearn) {
-            Button("Zjistit") { radar.learnModes() }
-            Button("Zrušit", role: .cancel) {}
-        } message: {
-            Text("Radar umí jen přepnout na další režim. Projdu je jednou dokola, aby aplikace věděla, které má zapnuté. Světlo se při tom na pár vteřin změní a skončí na režimu, který máš teď.")
+        .zIndex(1)
+    }
+
+    private func modeMenu() -> some View {
+        VStack(spacing: 4) {
+            ForEach(radar.modeList, id: \.self) { m in
+                let on = m == radar.lightMode
+                Button {
+                    withAnimation { modeOpen = false }
+                    if !on { radar.selectMode(m) }
+                } label: {
+                    HStack {
+                        Text(RadarManager.lightName(m))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(on ? greenColor : fg)
+                        Spacer()
+                        if on { Text("✓").font(.system(size: 18, weight: .bold)).foregroundColor(greenColor) }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(surfColor))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? greenColor : borderColor, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            Text("Jen režimy, které má radar zapnuté. K vybranému aplikace dojde postupným přepínáním.")
+                .font(.system(size: 12)).foregroundColor(Color(red: 154 / 255, green: 167 / 255, blue: 189 / 255))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4).padding(.top, 2)
         }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 18).fill(bgColor))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(borderColor, lineWidth: 1))
     }
 
     private func pill(_ label: String, _ value: String, _ color: Color, _ w: CGFloat) -> some View {
