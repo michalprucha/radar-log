@@ -147,6 +147,7 @@ struct ContentView: View {
     @State private var tripInfo = false
     @State private var toDelete: UUID? = nil
     @State private var modeOpen = false
+    @State private var menuH: CGFloat = 0
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
@@ -456,7 +457,13 @@ struct ContentView: View {
                 .padding(6)
                 .background(RoundedRectangle(cornerRadius: 18).fill(bgColor))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(borderColor, lineWidth: 1))
-                .alignmentGuide(.top) { d in d[.bottom] + 6 }
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { menuH = g.size.height }
+                        .onChange(of: g.size.height) { menuH = $0 }
+                })
+                .opacity(menuH > 0 ? 1 : 0)
+                .offset(y: -(menuH + 6))
             }
         }
     }
