@@ -161,16 +161,20 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func process(_ l: CLLocation) {
         guard l.horizontalAccuracy >= 0 else { return }
+        // stará poloha z paměti (hned po startu GPS) se zahodí
+        if abs(l.timestamp.timeIntervalSinceNow) > 5 { return }
         let acc = l.horizontalAccuracy
         let prev = lastLoc
-        var v = l.speed >= 0 ? l.speed * 3.6 : -1
-        if v < 0, let p = prev {
+        // rychlost: nejdřív od GPS, jinak dopočet z dvou přesných poloh s rozumným odstupem
+        var v: Double = l.speed >= 0 ? l.speed * 3.6 : -1
+        if v < 0, let p = prev, acc <= 50, p.horizontalAccuracy <= 50 {
             let dt = l.timestamp.timeIntervalSince(p.timestamp)
-            if dt > 0 { v = p.distance(from: l) / dt * 3.6 }
+            if dt >= 0.5 && dt <= 5 { v = p.distance(from: l) / dt * 3.6 }
         }
-        if v < 1.0 { v = 0 }
+        if v > 120 { v = -1 }
+        if v >= 0 && v < 1.0 { v = 0 }
         speed = v
-        lastFix = Date()
+        if v >= 0 { lastFix = Date() }
         if l.verticalAccuracy >= 0 && l.verticalAccuracy < 40 {
             alt = alt == nil ? l.altitude : alt! * 0.7 + l.altitude * 0.3
         }
@@ -180,10 +184,11 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                 let d = l.distance(from: p)
                 if dt > 0.001 && dt <= 20 {
                     let kmh = d / dt * 3.6
-                    if kmh <= 120 && (!autoPause || v >= 1.5) {
+                    let mv = v >= 0 ? v : kmh
+                    if kmh <= 120 && (!autoPause || mv >= 1.5) {
                         km += d / 1000
                         movingSec += dt
-                        if v > maxKmh { maxKmh = v }
+                        if v > maxKmh && v <= 120 { maxKmh = v }
                     }
                 }
             }

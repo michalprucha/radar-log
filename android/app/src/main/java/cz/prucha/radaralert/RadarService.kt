@@ -311,16 +311,20 @@ class RadarService : Service() {
 
     private fun onFix(l: android.location.Location) {
         val now = System.currentTimeMillis()
-        Trip.lastFixMs = now
+        // stará poloha z paměti (hned po startu GPS) se zahodí
+        if (l.time > 0 && now - l.time > 10000) return
         val acc = if (l.hasAccuracy()) l.accuracy else 99f
         val prev = lastLoc
+        // rychlost: nejdřív od GPS, jinak dopočet z dvou přesných poloh s rozumným odstupem
         var v = if (l.hasSpeed()) l.speed * 3.6f else -1f
-        if (v < 0f && prev != null) {
+        if (v < 0f && prev != null && acc <= 50f && prev.accuracy <= 50f) {
             val dt = (l.time - prev.time) / 1000f
-            if (dt > 0f) v = prev.distanceTo(l) / dt * 3.6f
+            if (dt in 0.5f..5f) v = prev.distanceTo(l) / dt * 3.6f
         }
-        if (v < 1.0f) v = 0f
+        if (v > 120f) v = -1f
+        if (v in 0f..1f) v = 0f
         Trip.speed = v
+        if (v >= 0f) Trip.lastFixMs = now
         if (l.hasAltitude() && acc < 40f) {
             Trip.alt = if (Trip.alt.isNaN()) l.altitude else Trip.alt * 0.7 + l.altitude * 0.3
         }
@@ -331,10 +335,11 @@ class RadarService : Service() {
                 if (dt in 1..20000) {
                     val kmh = d / (dt / 1000.0) * 3.6
                     val auto = prefs.getBoolean("autoPause", true)
-                    if (kmh <= 120 && (!auto || v >= 1.5f)) {
+                    val mv = if (v >= 0f) v else kmh.toFloat()
+                    if (kmh <= 120 && (!auto || mv >= 1.5f)) {
                         Trip.km += d / 1000.0
                         Trip.movingMs += dt
-                        if (v > Trip.maxKmh) Trip.maxKmh = v.toDouble()
+                        if (v > Trip.maxKmh && v <= 120f) Trip.maxKmh = v.toDouble()
                     }
                 }
             }
