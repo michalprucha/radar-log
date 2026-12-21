@@ -428,44 +428,37 @@ struct ContentView: View {
             .background(RoundedRectangle(cornerRadius: 18).fill(card))
         }
         .buttonStyle(.plain)
+        .onChange(of: busy) { b in if b { modeOpen = false } }
+        // výklopka se otevírá nad kartou, aby nebylo nutné rolovat dolů
         .overlay(alignment: .top) {
             if modeOpen && live && !busy {
-                modeMenu()
-                    .alignmentGuide(.top) { d in d[.bottom] + 6 }
-            }
-        }
-        .zIndex(1)
-    }
-
-    private func modeMenu() -> some View {
-        VStack(spacing: 4) {
-            ForEach(radar.modeList, id: \.self) { m in
-                let on = m == radar.lightMode
-                Button {
-                    withAnimation { modeOpen = false }
-                    if !on { radar.selectMode(m) }
-                } label: {
-                    HStack {
-                        Text(RadarManager.lightName(m))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(on ? greenColor : fg)
-                        Spacer()
-                        if on { Text("✓").font(.system(size: 18, weight: .bold)).foregroundColor(greenColor) }
+                VStack(spacing: 4) {
+                    ForEach(radar.modeList, id: \.self) { m in
+                        let on = m == radar.lightMode
+                        Button {
+                            withAnimation { modeOpen = false }
+                            if !on { radar.selectMode(m) }
+                        } label: {
+                            HStack {
+                                Text(RadarManager.lightName(m))
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundColor(on ? greenColor : fg)
+                                Spacer()
+                                if on { Text("✓").font(.system(size: 18, weight: .bold)).foregroundColor(greenColor) }
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(on ? Color(red: 19 / 255, green: 38 / 255, blue: 31 / 255) : surfColor))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? greenColor : borderColor, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(surfColor))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? greenColor : borderColor, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 18).fill(bgColor))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(borderColor, lineWidth: 1))
+                .alignmentGuide(.top) { d in d[.bottom] + 6 }
             }
-            Text("Jen režimy, které má radar zapnuté. K vybranému aplikace dojde postupným přepínáním.")
-                .font(.system(size: 12)).foregroundColor(Color(red: 154 / 255, green: 167 / 255, blue: 189 / 255))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4).padding(.top, 2)
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 18).fill(bgColor))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(borderColor, lineWidth: 1))
     }
 
     private func pill(_ label: String, _ value: String, _ color: Color, _ w: CGFloat) -> some View {

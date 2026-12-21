@@ -169,7 +169,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var modeSubTv: TextView
     private lateinit var modeArrow: TextView
     private lateinit var modeWrap: LinearLayout
-    private lateinit var modeMenu: LinearLayout
+    private lateinit var modeCardV: LinearLayout
+    private var modePopup: android.widget.PopupWindow? = null
     private var modeOpen = false
     private lateinit var modeCardV: LinearLayout
     private var modePopup: android.widget.PopupWindow? = null
@@ -763,13 +764,10 @@ class MainActivity : Activity(), UiListener {
         mc.addView(mcl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         modeArrow = tv("▾", 22f, GREEN, true)
         mc.addView(modeArrow)
+        modeCardV = mc
         mc.setOnClickListener { onModeCard() }
         modeWrap.addView(mc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         modeCardV = mc
-        modeMenu = LinearLayout(this)
-        modeMenu.orientation = LinearLayout.VERTICAL
-        modeMenu.setPadding(dp(8), dp(8), dp(8), dp(8))
-        modeMenu.background = bg(BG, 18, BORDER)
         root.addView(modeWrap, lp(8))
 
         // tlačítka
@@ -1195,61 +1193,55 @@ class MainActivity : Activity(), UiListener {
             else -> "Klepnutím vybereš režim"
         }
         modeArrow.text = if (busy.isNotEmpty()) "…" else if (modeOpen) "▾" else "▴"
-        if (busy.isNotEmpty() || !modeConnected()) closeModeMenu()
+        if ((busy.isNotEmpty() || !modeConnected()) && modeOpen) closeModeMenu()
     }
 
     private fun closeModeMenu() {
         modeOpen = false
         modePopup?.dismiss()
+        modePopup = null
     }
 
     private fun onModeCard() {
         if (!modeConnected() || RadarService.modeBusy.isNotEmpty()) return
         val svc = RadarService.instance ?: return
-        if (!svc.modesKnown()) {
-            svc.learnModes()
-            return
-        }
         if (modeOpen) { closeModeMenu(); updateModeCard(); return }
-        fillModeMenu()
-        val pw = android.widget.PopupWindow(modeMenu, modeCardV.width, LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        pw.isOutsideTouchable = true
-        pw.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        pw.setOnDismissListener { modeOpen = false; updateModeCard() }
-        modeMenu.measure(
-            View.MeasureSpec.makeMeasureSpec(modeCardV.width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        val loc = IntArray(2)
-        modeCardV.getLocationOnScreen(loc)
-        val y = maxOf(loc[1] - modeMenu.measuredHeight - dp(6), dp(24))
-        modePopup = pw
-        modeOpen = true
-        pw.showAtLocation(modeCardV, Gravity.NO_GRAVITY, loc[0], y)
-        updateModeCard()
+        if (!svc.modesKnown()) { svc.learnModes(); return }
+        showModeMenu()
     }
 
-    private fun fillModeMenu() {
-        modeMenu.removeAllViews()
-        val list = RadarService.modeList
-        for (m in list) {
+    // výklopka se otevírá nad kartou, aby nebylo nutné rolovat dolů
+    private fun showModeMenu() {
+        val menu = LinearLayout(this)
+        menu.orientation = LinearLayout.VERTICAL
+        menu.setPadding(dp(6), dp(6), dp(6), dp(6))
+        menu.background = bg(BG, 18, BORDER)
+        for (m in RadarService.modeList) {
             val on = m == RadarService.lightMode
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
             row.setPadding(dp(16), dp(14), dp(16), dp(14))
             row.background = bg(if (on) Color.rgb(19, 38, 31) else SURF, 14, if (on) GREEN else BORDER)
-            val t = tv(RadarService.lightName(m), 16f, if (on) GREEN else TXT, true)
-            row.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(tv(RadarService.lightName(m), 16f, if (on) GREEN else TXT, true),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (on) row.addView(tv("✓", 18f, GREEN, true))
             row.setOnClickListener {
                 closeModeMenu()
                 if (!on) RadarService.instance?.selectMode(m)
+                updateModeCard()
             }
-            modeMenu.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(4) })
+            menu.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(4) })
         }
-        val hint = tv("Jen režimy, které má radar zapnuté. K vybranému aplikace dojde postupným přepínáním.", 12f, MUTED)
-        hint.setPadding(dp(4), dp(6), dp(4), 0)
-        modeMenu.addView(hint)
+        val w = modeCardV.width
+        menu.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        val pw = android.widget.PopupWindow(menu, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
+        pw.isOutsideTouchable = true
+        pw.setOnDismissListener { modeOpen = false; modePopup = null; updateModeCard() }
+        modePopup = pw
+        modeOpen = true
+        pw.showAsDropDown(modeCardV, 0, -(modeCardV.height + menu.measuredHeight + dp(6)))
+        updateModeCard()
     }
 
     override fun onLink(noData: Boolean) {

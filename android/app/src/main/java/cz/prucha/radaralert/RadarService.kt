@@ -938,6 +938,9 @@ class RadarService : Service() {
             main.removeCallbacks(watch)
             main.postDelayed(watch, 1000)
             main.postDelayed({ if (streamSeen == 0) restartStream() }, 3000)
+            main.postDelayed({
+                if (gatt != null && lightMode >= 0 && modeBusy.isEmpty() && !modesKnown()) learnModes()
+            }, 2000)
             return
         }
         writeNoResp(g, steps[i].first, steps[i].second)

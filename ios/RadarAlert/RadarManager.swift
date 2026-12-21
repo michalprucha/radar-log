@@ -494,6 +494,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             status = "Radar běží"
             log("start odeslán")
             startWatch()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self = self, self.linked, self.lightMode >= 0, self.modeBusy.isEmpty, !self.modesKnown else { return }
+                self.learnModes()
+            }
             return
         }
         let bytes = steps[i].1
