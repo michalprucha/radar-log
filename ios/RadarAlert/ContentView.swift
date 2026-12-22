@@ -148,6 +148,7 @@ struct ContentView: View {
     @State private var toDelete: UUID? = nil
     @State private var modeOpen = false
     @State private var menuH: CGFloat = 0
+    @State private var showRename = false
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
@@ -306,12 +307,14 @@ struct ContentView: View {
 
     private var chipText: String {
         if lost { return "Bez dat" }
+        if radar.diffRadar && connected && !radar.alert { return "Jiný radar" }
         if radar.alert || connected { return "Připojeno" }
         return warn ? "Nehlídá!" : "Nepřipojeno"
     }
     private var chipColor: Color {
         if radar.alert { return .white }
         if lost { return orangeColor }
+        if connected && radar.diffRadar { return orangeColor }
         if connected { return greenColor }
         return warn ? warnColor : mutedColor
     }
@@ -408,15 +411,37 @@ struct ContentView: View {
             if connected {
                 modeCardInner(connected)
             } else {
-                Button { radar.startScan() } label: {
-                    Text(radar.status.hasPrefix("Hledám") ? "Hledám radar…" : "Hledat radar")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(bgColor)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(greenColor))
+                VStack(spacing: 10) {
+                    if radar.hasLast {
+                        Text("Naposledy připojený radar: " + radar.radarLine)
+                            .font(.system(size: 13)).foregroundColor(mut)
+                        Button { radar.reconnectLast() } label: {
+                            Text(radar.status.hasPrefix("Připojuji") ? "Připojuji…" : "Připojit " + radar.radarShort)
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(bgColor)
+                                .frame(maxWidth: .infinity).frame(height: 56)
+                                .background(RoundedRectangle(cornerRadius: 16).fill(greenColor))
+                        }
+                        .buttonStyle(.plain)
+                        Button { radar.startScan() } label: {
+                            Text(radar.status.hasPrefix("Hledám") ? "Hledám radar…" : "Hledat jiný radar")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(fg)
+                                .frame(maxWidth: .infinity).frame(height: 52)
+                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button { radar.startScan() } label: {
+                            Text(radar.status.hasPrefix("Hledám") ? "Hledám radar…" : "Hledat radar")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundColor(bgColor)
+                                .frame(maxWidth: .infinity).frame(height: 56)
+                                .background(RoundedRectangle(cornerRadius: 16).fill(greenColor))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -528,6 +553,12 @@ struct ContentView: View {
                         .font(.system(size: 12))
                         .foregroundColor(mut)
                         .padding(.top, 6)
+                    if connected {
+                        Text(radar.radarLine + (radar.diffRadar ? " · není „\(radar.radarCustom)“" : ""))
+                            .font(.system(size: 13))
+                            .foregroundColor(radar.diffRadar && !radar.alert ? orangeColor : mut)
+                            .padding(.top, 2)
+                    }
 
                     if !radar.alert { segment.padding(.top, 12) }
                     if mode != 1 && trip.active && !radar.alert { banner.padding(.top, 10) }
@@ -625,6 +656,37 @@ struct ContentView: View {
                 .environmentObject(trip)
         }
         .onChange(of: radar.alert) { a in if a { showSettings = false } }
+        .alert("Připojen jiný radar", isPresented: $radar.diffPrompt) {
+            Button("Je to v pořádku") {}
+            Button("Pojmenovat jako nový") { showRename = true }
+            Button("Odpojit", role: .destructive) { radar.disconnect() }
+        } message: {
+            Text("Právě jsi připojen k radaru \(radar.radarHw). Pojmenovaný radar „\(radar.radarCustom)“ je jiný.")
+        }
+        .sheet(isPresented: $showRename) {
+            NavigationStack { RadarNameView() }.environmentObject(radar)
+        }
+    }
+}
+
+struct RadarNameView: View {
+    @EnvironmentObject var radar: RadarManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        Form {
+            Section(footer: Text("Jméno se ukazuje na hlavní obrazovce." + (radar.radarHw.isEmpty ? "" : " Radar se hlásí jako \(radar.radarHw)."))) {
+                TextField("Např. Moje kolo", text: $text)
+            }
+            Section {
+                Button("Uložit") { radar.setCustomName(text); dismiss() }
+                    .disabled(!radar.hasLast)
+                Button("Původní název") { radar.clearCustomName(); dismiss() }
+            }
+        }
+        .navigationTitle("Název radaru")
+        .onAppear { text = radar.ownName }
     }
 }
 
@@ -674,6 +736,11 @@ struct SettingsView: View {
                     Toggle("Automatická pauza při stání", isOn: $trip.autoPause)
                 }
                 Section("Radar") {
+                    NavigationLink {
+                        RadarNameView()
+                    } label: {
+                        HStack { Text("Název radaru"); Spacer(); Text(radar.radarTitle).foregroundColor(.secondary) }
+                    }
                     Button("Hledat radar") { radar.startScan(); dismiss() }
                     Button("Načíst režimy z radaru") { radar.requestModes(); dismiss() }
                         .disabled(radar.lightMode < 0 || !radar.modeBusy.isEmpty)

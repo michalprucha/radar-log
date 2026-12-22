@@ -171,6 +171,10 @@ class MainActivity : Activity(), UiListener {
     private lateinit var modeWrap: LinearLayout
     private lateinit var modeCardV: LinearLayout
     private lateinit var scanBtn: Button
+    private lateinit var reconnBtn: Button
+    private lateinit var lastRadarTv: TextView
+    private lateinit var radarTv: TextView
+    private var radarRowTv: TextView? = null
     private var modePopup: android.widget.PopupWindow? = null
     private var modeOpen = false
     private var noData = false
@@ -570,6 +574,10 @@ class MainActivity : Activity(), UiListener {
         statusTv.gravity = Gravity.CENTER
         mutedTvs.add(statusTv)
         root.addView(statusTv, lp(6))
+        radarTv = tv("", 13f, MUTED)
+        radarTv.gravity = Gravity.CENTER
+        mutedTvs.add(radarTv)
+        root.addView(radarTv, lp(2))
         mode = prefs.getInt("startView", 0)
         if (mode == 1 && !hasLocPerm()) mode = 0
         segRow = LinearLayout(this)
@@ -766,6 +774,21 @@ class MainActivity : Activity(), UiListener {
         modeCardV = mc
         mc.setOnClickListener { onModeCard() }
         modeWrap.addView(mc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        lastRadarTv = tv("", 13f, MUTED)
+        lastRadarTv.gravity = Gravity.CENTER
+        mutedTvs.add(lastRadarTv)
+        modeWrap.addView(lastRadarTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(8) })
+        reconnBtn = Button(this)
+        reconnBtn.isAllCaps = false
+        reconnBtn.textSize = 17f
+        reconnBtn.setTypeface(null, Typeface.BOLD)
+        reconnBtn.setTextColor(BG)
+        reconnBtn.background = bg(GREEN, 16)
+        reconnBtn.setOnClickListener {
+            val mac = Radars.mac(prefs)
+            if (mac.isNotEmpty() && ensurePermissions()) send("connect") { it.putExtra("mac", mac) }
+        }
+        modeWrap.addView(reconnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         scanBtn = Button(this)
         scanBtn.isAllCaps = false
         scanBtn.textSize = 17f
@@ -866,6 +889,10 @@ class MainActivity : Activity(), UiListener {
         }
         sl.addView(apRow.first, lp(8))
         sl.addView(section("RADAR"), lp(20))
+        val nameRow = setRow("Název radaru", Radars.ownName(prefs).ifEmpty { "Magene L508" })
+        radarRowTv = nameRow.second
+        nameRow.first.setOnClickListener { editRadarName() }
+        sl.addView(nameRow.first, lp(8))
         sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
         sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
         sl.addView(setRow("Načíst režimy z radaru", "").also { it.first.setOnClickListener {
@@ -967,13 +994,31 @@ class MainActivity : Activity(), UiListener {
     private fun isConnected(s: String): Boolean =
         s == "Radar běží" || s == "Spouštím radar…" || s.startsWith("Připojeno")
 
+    private fun mutedNow(): Int = if (alertOn) Color.WHITE else MUTED
+
     private fun refresh() {
         val conn = isConnected(statusStr)
         val warn = statusStr.startsWith("Radar odpojen")
         foundBox.visibility = if (conn) View.GONE else View.VISIBLE
+        val known = Radars.mac(prefs).isNotEmpty()
         scanBtn.visibility = if (conn) View.GONE else View.VISIBLE
+        reconnBtn.visibility = if (!conn && known) View.VISIBLE else View.GONE
+        lastRadarTv.visibility = reconnBtn.visibility
+        if (known) {
+            lastRadarTv.text = "Naposledy připojený radar: " + Radars.line(prefs)
+            reconnBtn.text = if (statusStr.startsWith("Připojuji")) "Připojuji…" else "Připojit " + Radars.shortName(prefs)
+            scanBtn.setTextColor(if (alertOn) Color.WHITE else TXT)
+            scanBtn.background = bg(Color.TRANSPARENT, 16, BORDER)
+            scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat jiný radar"
+        } else {
+            scanBtn.setTextColor(BG)
+            scanBtn.background = bg(GREEN, 16)
+            scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
+        }
         modeCardV.visibility = if (conn) View.VISIBLE else View.GONE
-        scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
+        radarTv.visibility = if (conn) View.VISIBLE else View.GONE
+        radarTv.text = Radars.line(prefs) + if (Radars.diff) " · není „" + Radars.custom(prefs) + "“" else ""
+        radarTv.setTextColor(if (Radars.diff) ORANGE else mutedNow())
         val fg = if (alertOn) Color.WHITE else TXT
         val mut = if (alertOn) Color.WHITE else MUTED
         root.setBackgroundColor(if (alertOn) RED else BG)
@@ -1012,9 +1057,15 @@ class MainActivity : Activity(), UiListener {
                 subTv.text = "Radar nehlídá, zkouším obnovit"
             }
             conn -> {
-                chipTv.text = "Připojeno"
-                chipTv.setTextColor(GREEN)
-                chipTv.background = bg(Color.rgb(19, 38, 31), 24, Color.rgb(30, 90, 67))
+                if (Radars.diff) {
+                    chipTv.text = "Jiný radar"
+                    chipTv.setTextColor(ORANGE)
+                    chipTv.background = bg(Color.rgb(42, 31, 16), 24, Color.rgb(107, 74, 30))
+                } else {
+                    chipTv.text = "Připojeno"
+                    chipTv.setTextColor(GREEN)
+                    chipTv.background = bg(Color.rgb(19, 38, 31), 24, Color.rgb(30, 90, 67))
+                }
                 heroView.mode = 1
                 bigTv.text = "OK"
                 bigTv.setTextColor(GREEN)
@@ -1101,6 +1152,7 @@ class MainActivity : Activity(), UiListener {
         onBattery(RadarService.battery)
         onLog(RadarService.logLines.takeLast(30))
         checkUpdate()
+        if (Radars.prompt) showDiffDialog()
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         fsBtn.visibility = if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) View.VISIBLE else View.GONE
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
@@ -1185,6 +1237,51 @@ class MainActivity : Activity(), UiListener {
     override fun onLight(m: Int) {
         lightTv.text = RadarService.lightName(m)
         updateModeCard()
+    }
+
+    override fun onDiffRadar() {
+        showDiffDialog()
+    }
+
+    private fun showDiffDialog() {
+        if (!Radars.prompt) return
+        Radars.prompt = false
+        AlertDialog.Builder(this).setTitle("Připojen jiný radar")
+            .setMessage("Právě jsi připojen k radaru " + Radars.hw(prefs) + ". Pojmenovaný radar „" + Radars.custom(prefs) + "“ je jiný.")
+            .setPositiveButton("Je to v pořádku") { _, _ -> refresh() }
+            .setNeutralButton("Pojmenovat jako nový") { _, _ -> editRadarName() }
+            .setNegativeButton("Odpojit") { _, _ -> send("disconnect") }
+            .show()
+        refresh()
+    }
+
+    private fun editRadarName() {
+        val mac = Radars.mac(prefs)
+        if (mac.isEmpty()) {
+            android.widget.Toast.makeText(this, "Nejdřív se připoj k radaru", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val et = android.widget.EditText(this)
+        et.setText(Radars.ownName(prefs))
+        et.hint = "Např. Moje kolo"
+        et.setSingleLine(true)
+        val hw = Radars.hw(prefs)
+        AlertDialog.Builder(this).setTitle("Název radaru")
+            .setMessage("Jméno se ukazuje na hlavní obrazovce." + if (hw.isNotEmpty()) " Radar se hlásí jako " + hw + "." else "")
+            .setView(et)
+            .setPositiveButton("Uložit") { _, _ ->
+                val n = et.text.toString().trim()
+                if (n.isEmpty()) Radars.clearCustom(prefs) else Radars.setCustom(prefs, n, mac)
+                radarRowTv?.text = Radars.ownName(prefs).ifEmpty { "Magene L508" }
+                refresh()
+            }
+            .setNeutralButton("Původní název") { _, _ ->
+                Radars.clearCustom(prefs)
+                radarRowTv?.text = "Magene L508"
+                refresh()
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
     }
 
     override fun onModeInfo() {

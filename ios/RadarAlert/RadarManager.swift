@@ -45,6 +45,12 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var lightMode = -1
     @Published var modeList: [Int] = (UserDefaults.standard.string(forKey: "mode_list") ?? "").split(separator: ",").compactMap { Int($0) }
     @Published var modeBusy = ""
+    @Published var radarHw: String = UserDefaults.standard.string(forKey: "hw_name") ?? ""
+    @Published var radarCustom: String = UserDefaults.standard.string(forKey: "radar_custom") ?? ""
+    @Published var radarCustomId: String = UserDefaults.standard.string(forKey: "radar_custom_id") ?? ""
+    @Published var radarId: String = UserDefaults.standard.string(forKey: "radarUUID") ?? ""
+    @Published var diffRadar = false
+    @Published var diffPrompt = false
     @Published var modeStep = 0
     @Published var modeSteps = 0
     private var modeTarget = -1
@@ -310,6 +316,56 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         status = "Záznam zkopírován"
     }
 
+    // MARK: název radaru (vlastní jméno je vázané na identifikátor radaru)
+    var hasLast: Bool { !radarId.isEmpty }
+    var ownName: String { (!radarCustom.isEmpty && radarCustomId == radarId) ? radarCustom : "" }
+    var radarTitle: String { ownName.isEmpty ? "Magene L508" : ownName }
+    var radarLine: String { radarHw.isEmpty ? radarTitle : radarTitle + " · " + radarHw }
+    var radarShort: String { ownName.isEmpty ? (radarHw.isEmpty ? "radar" : radarHw) : ownName }
+
+    func setCustomName(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.isEmpty || radarId.isEmpty { clearCustomName(); return }
+        radarCustom = n
+        radarCustomId = radarId
+        UserDefaults.standard.set(n, forKey: "radar_custom")
+        UserDefaults.standard.set(radarId, forKey: "radar_custom_id")
+        diffRadar = false
+        diffPrompt = false
+    }
+
+    func clearCustomName() {
+        radarCustom = ""
+        radarCustomId = ""
+        UserDefaults.standard.removeObject(forKey: "radar_custom")
+        UserDefaults.standard.removeObject(forKey: "radar_custom_id")
+        diffRadar = false
+        diffPrompt = false
+    }
+
+    func reconnectLast() { reconnectSaved() }
+
+    private func noteConnected(_ p: CBPeripheral) {
+        radarId = p.identifier.uuidString
+        UserDefaults.standard.set(radarId, forKey: savedKey)
+        if let n = p.name, !n.isEmpty {
+            radarHw = n
+            UserDefaults.standard.set(n, forKey: "hw_name")
+        }
+        diffRadar = !radarCustom.isEmpty && !radarCustomId.isEmpty && radarCustomId != radarId
+        if diffRadar {
+            log("jiný radar než pojmenovaný: " + radarHw)
+            if UIApplication.shared.applicationState == .active {
+                diffPrompt = true
+            } else {
+                let c = UNMutableNotificationContent()
+                c.title = "Připojen jiný radar"
+                c.body = "Připojen \(radarHw), ne \(radarCustom)"
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "diffradar", content: c, trigger: nil))
+            }
+        }
+    }
+
     // MARK: connection
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         log("Bluetooth stav \(central.state.rawValue)")
@@ -374,6 +430,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         peripheral = p
         p.delegate = self
         UserDefaults.standard.set(p.identifier.uuidString, forKey: savedKey)
+        radarId = p.identifier.uuidString
+        if let n = p.name, !n.isEmpty { radarHw = n; UserDefaults.standard.set(n, forKey: "hw_name") }
         status = "Připojuji…"
         central.connect(p, options: nil)
     }
@@ -394,6 +452,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         logLines.removeAll()
         packets = 0
         log("připojeno k \(p.name ?? "?")")
+        noteConnected(p)
         play(toneConnect, vibrate: true)
         let nc = UNUserNotificationCenter.current()
         nc.removePendingNotificationRequests(withIdentifiers: ["disc-1", "disc-2"])
@@ -410,6 +469,9 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         log("odpojeno")
+        diffRadar = false
+        diffPrompt = false
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["diffradar"])
         alert = false
         linked = false
         c02 = nil

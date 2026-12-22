@@ -45,6 +45,7 @@ interface UiListener {
     fun onBattery(p: Int)
     fun onLight(m: Int)
     fun onModeInfo() {}
+    fun onDiffRadar() {}
     fun onLink(noData: Boolean)
     fun onCars()
     fun onGps() {}
@@ -642,12 +643,20 @@ class RadarService : Service() {
                     logLines.clear()
                     packets = 0
                     log("připojeno")
+                    Radars.onConnected(prefs, g.device.address, try { g.device.name } catch (e: Exception) { null })
+                    if (Radars.diff) {
+                        log("jiný radar než pojmenovaný: " + Radars.hw(prefs))
+                        if (ui == null) notice(14, "Připojen jiný radar", "Připojen " + Radars.hw(prefs) + ", ne " + Radars.custom(prefs), false)
+                        ui?.onDiffRadar()
+                    }
                     cancelDisc()
                     playTone(toneConnect(), true)
                     setStatus("Připojeno, zjišťuji služby…")
                     g.discoverServices()
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     log("odpojeno (kód $st)")
+                    Radars.onDisconnected()
+                    nm.cancel(14)
                     main.removeCallbacks(batTick)
                     stopWatch()
                     battery = -1
