@@ -22,6 +22,10 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     @Published var speed: Double = -1
     @Published var alt: Double? = nil
+    private var altDate = Date.distantPast
+    private var altJump = 0
+    /// Výška jen když je čerstvá (jinak by zůstala viset stará nebo chybná hodnota).
+    var altShown: Double? { Date().timeIntervalSince(altDate) < 30 ? alt : nil }
     @Published var lastFix = Date.distantPast
     // poloha a stopa jízdy jen v paměti (po ukončení jízdy se zahodí)
     var coord: CLLocationCoordinate2D? = nil
@@ -174,6 +178,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             lm.stopUpdatingLocation()
             lm.allowsBackgroundLocationUpdates = false
             speed = -1
+            alt = nil
+            altJump = 0
             coord = nil
             course = -1
         }
@@ -247,13 +253,22 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             if active && acc <= 25 {
                 var far = true
                 if let last = trail.last {
-                    far = CLLocation(latitude: last.latitude, longitude: last.longitude).distance(from: l) >= 8
+                    far = CLLocation(latitude: last.latitude, longitude: last.longitude).distance(from: l) >= 4
                 }
                 if far && trail.count < 20000 { appendPoint(l.coordinate) }
             }
         }
-        if l.verticalAccuracy >= 0 && l.verticalAccuracy < 40 {
-            alt = alt == nil ? l.altitude : alt! * 0.7 + l.altitude * 0.3
+        if l.verticalAccuracy >= 0 && l.verticalAccuracy <= 20 {
+            let a = l.altitude
+            if let cur = alt, abs(a - cur) > 40 {
+                // skok výšky: bere se až když se potvrdí několika měřeními po sobě
+                altJump += 1
+                if altJump >= 6 { alt = a; altJump = 0; altDate = Date() }
+            } else {
+                altJump = 0
+                alt = alt == nil ? a : alt! * 0.7 + a * 0.3
+                altDate = Date()
+            }
         }
         if active && acc <= 25 {
             if let p = prev {

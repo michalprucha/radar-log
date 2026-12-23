@@ -90,7 +90,12 @@ func speedZoneColor(_ v: Double) -> Color {
 }
 
 struct SpeedGauge: View {
-    let speed: Double
+    var speed: Double
+    // plynulý pohyb ručičky mezi aktualizacemi GPS
+    var animatableData: Double {
+        get { speed }
+        set { speed = newValue }
+    }
     var body: some View {
         Canvas { ctx, size in
             let k = min(size.width, size.height) / 300
@@ -238,7 +243,9 @@ struct ContentView: View {
             let has = trip.hasFix
             VStack(spacing: 12) {
                 ZStack {
-                    SpeedGauge(speed: has ? trip.speed : 0).frame(width: 290, height: 290)
+                    SpeedGauge(speed: has ? trip.speed : 0)
+                        .animation(.easeOut(duration: 0.9), value: has ? trip.speed : 0)
+                        .frame(width: 290, height: 290)
                     VStack(spacing: 0) {
                         Text(has ? "\(Int(trip.speed.rounded()))" : "–")
                             .font(.system(size: 76, weight: .bold)).foregroundColor(has ? speedZoneColor(trip.speed) : fg)
@@ -248,7 +255,7 @@ struct ContentView: View {
                 Text(speedNote(has)).font(.system(size: 13)).foregroundColor(mut)
                 HStack(spacing: 12) {
                     dataCard("Ujeto", "\(trip.kmText) km", trip.active ? greenColor : fg)
-                    dataCard("Nadmořská výška", (has && trip.alt != nil) ? "\(Int(trip.alt!.rounded())) m" : "–", fg)
+                    dataCard("Nadmořská výška", (has && trip.altShown != nil) ? "\(Int(trip.altShown!.rounded())) m" : "–", fg)
                 }
                 Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
                     .buttonStyle(TripButtonStyle(active: trip.active))

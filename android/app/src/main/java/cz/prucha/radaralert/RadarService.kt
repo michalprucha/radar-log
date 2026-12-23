@@ -405,7 +405,7 @@ class RadarService : Service() {
                 if (last != null) {
                     val res = FloatArray(1)
                     android.location.Location.distanceBetween(last[0], last[1], l.latitude, l.longitude, res)
-                    far = res[0] >= 8f
+                    far = res[0] >= 4f
                 }
                 if (far && t.size < 20000) Trip.addPoint(l.latitude, l.longitude)
             }

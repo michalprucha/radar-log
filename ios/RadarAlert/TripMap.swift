@@ -1,6 +1,23 @@
 import SwiftUI
 import MapKit
 
+/// Vyhlazení stopy jen pro zobrazení (uložené body zůstávají surové).
+func smoothTrail(_ p: [CLLocationCoordinate2D], _ iterations: Int = 2) -> [CLLocationCoordinate2D] {
+    var pts = p
+    for _ in 0..<iterations {
+        if pts.count < 3 { return pts }
+        var q = [pts[0]]
+        for i in 0..<(pts.count - 1) {
+            let a = pts[i], b = pts[i + 1]
+            q.append(CLLocationCoordinate2D(latitude: 0.75 * a.latitude + 0.25 * b.latitude, longitude: 0.75 * a.longitude + 0.25 * b.longitude))
+            q.append(CLLocationCoordinate2D(latitude: 0.25 * a.latitude + 0.75 * b.latitude, longitude: 0.25 * a.longitude + 0.75 * b.longitude))
+        }
+        q.append(pts[pts.count - 1])
+        pts = q
+    }
+    return pts
+}
+
 /// Mapa s polohou, stopou právě běžící jízdy a značkou auta za tebou.
 struct TripMap: UIViewRepresentable {
     var trail: [CLLocationCoordinate2D]
@@ -28,7 +45,8 @@ struct TripMap: UIViewRepresentable {
         if c.drawn != trail.count {
             if let o = c.line { m.removeOverlay(o); c.line = nil }
             if trail.count >= 2 {
-                let l = MKPolyline(coordinates: trail, count: trail.count)
+                let sm = smoothTrail(trail)
+                let l = MKPolyline(coordinates: sm, count: sm.count)
                 m.addOverlay(l)
                 c.line = l
             }
@@ -105,7 +123,8 @@ struct RouteMap: UIViewRepresentable {
         m.delegate = context.coordinator
         m.showsCompass = true
         guard points.count >= 2 else { return m }
-        let l = MKPolyline(coordinates: points, count: points.count)
+        let sm = smoothTrail(points)
+        let l = MKPolyline(coordinates: sm, count: sm.count)
         m.addOverlay(l)
         let s = MKPointAnnotation(); s.coordinate = points[0]; s.title = "start"
         let e = MKPointAnnotation(); e.coordinate = points[points.count - 1]; e.title = "cil"

@@ -34,8 +34,11 @@ function P(lat,lon,brg){
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
   if(follow)map.panTo(ll,{animate:true,duration:.6});
 }
-function T(a){for(var i=0;i+1<a.length;i+=2)trail.addLatLng([a[i],a[i+1]])}
-function TC(){trail.setLatLngs([])}
+var raw=[];
+function ch(p,n){for(var k=0;k<n;k++){if(p.length<3)return p;var q=[p[0]];for(var i=0;i<p.length-1;i++){var a=p[i],b=p[i+1];q.push([.75*a[0]+.25*b[0],.75*a[1]+.25*b[1]],[.25*a[0]+.75*b[0],.25*a[1]+.75*b[1]])}q.push(p[p.length-1]);p=q}return p}
+function sm(p){if(p.length<=1500)return ch(p,2);return p.slice(0,p.length-1500).concat(ch(p.slice(-1500),2))}
+function T(a){for(var i=0;i+1<a.length;i+=2)raw.push([a[i],a[i+1]]);trail.setLatLngs(sm(raw))}
+function TC(){raw=[];trail.setLatLngs([])}
 function C(lat,lon){
   if(lat===null||lat===undefined){if(car){map.removeLayer(car);car=null}return}
   if(!car)car=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
@@ -46,7 +49,7 @@ var routeLine=null;
 function R(a){
   var ll=[];for(var i=0;i+1<a.length;i+=2)ll.push([a[i],a[i+1]]);
   if(routeLine)map.removeLayer(routeLine);
-  routeLine=L.polyline(ll,{color:'#3DDC97',weight:5,opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(map);
+  routeLine=L.polyline(sm(ll),{color:'#3DDC97',weight:5,opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(map);
   L.circleMarker(ll[0],{radius:8,color:'#0E1420',weight:3,fillColor:'#3DDC97',fillOpacity:1}).addTo(map);
   L.circleMarker(ll[ll.length-1],{radius:8,color:'#0E1420',weight:3,fillColor:'#FF9F43',fillOpacity:1}).addTo(map);
   map.fitBounds(routeLine.getBounds(),{padding:[40,110]});

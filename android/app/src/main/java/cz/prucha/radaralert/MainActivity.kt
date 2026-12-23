@@ -27,8 +27,20 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 class SpeedView(c: Context) : View(c) {
+    private var shown = 0f
+    private var anim: android.animation.ValueAnimator? = null
     var speed = 0f
-        set(v) { field = v; invalidate() }
+        set(v) {
+            if (v == field) return
+            field = v
+            anim?.cancel()
+            val a = android.animation.ValueAnimator.ofFloat(shown, v)
+            a.duration = 900
+            a.interpolator = android.view.animation.DecelerateInterpolator()
+            a.addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            anim = a
+            a.start()
+        }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     companion object {
@@ -64,7 +76,7 @@ class SpeedView(c: Context) : View(c) {
         val cy = height / 2f
         val r = 124f * k
         val rect = RectF(cx - r, cy - r, cx + r, cy + r)
-        val sp = speed.coerceIn(0f, 60f)
+        val sp = shown.coerceIn(0f, 60f)
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 12f * k
