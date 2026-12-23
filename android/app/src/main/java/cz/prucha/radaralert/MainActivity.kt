@@ -414,7 +414,7 @@ class MainActivity : Activity(), UiListener {
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.31"
+        st.userAgentString = st.userAgentString + " RadarAlert/1.32"
         w.addJavascriptInterface(MapHost(), "Host")
         w.webViewClient = android.webkit.WebViewClient()
         w.loadUrl("file:///android_asset/map.html")

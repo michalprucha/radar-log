@@ -28,7 +28,7 @@ function setF(v){follow=v;if(window.Host)Host.follow(v)}
 map.on('dragstart',function(){setF(false)});
 function P(lat,lon,brg){
   var ll=[lat,lon];
-  if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,17)}
+  if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,18)}
   me.setLatLng(ll);
   var c=me.getElement()&&me.getElement().querySelector('.cone');
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
@@ -41,6 +41,6 @@ function C(lat,lon){
   if(!car)car=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
   else car.setLatLng([lat,lon]);
 }
-function F(){setF(true);if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),16),{animate:true})}
+function F(){setF(true);if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
 if(window.Host)Host.ready();
 </script></body></html>
