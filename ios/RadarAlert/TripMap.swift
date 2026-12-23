@@ -66,7 +66,7 @@ struct TripMap: UIViewRepresentable {
         }
         if c.lastRecenter != recenter {
             c.lastRecenter = recenter
-            m.setUserTrackingMode(.followWithHeading, animated: true)
+            c.zoomIn(m)
         }
     }
 
@@ -76,7 +76,21 @@ struct TripMap: UIViewRepresentable {
         var line: MKPolyline?
         var carPin: MKPointAnnotation?
         var lastRecenter = 0
+        var zoomed = false
         init(_ p: TripMap) { parent = p }
+
+        /// Přiblíží mapu na úroveň ulice (~350 m) a znovu zapne sledování polohy.
+        func zoomIn(_ m: MKMapView) {
+            if let loc = m.userLocation.location, loc.horizontalAccuracy >= 0 {
+                m.setRegion(MKCoordinateRegion(center: loc.coordinate, latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
+                zoomed = true
+            }
+            m.setUserTrackingMode(.followWithHeading, animated: true)
+        }
+
+        func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+            if !zoomed, let l = userLocation.location, l.horizontalAccuracy >= 0 { zoomIn(mapView) }
+        }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let l = overlay as? MKPolyline {
