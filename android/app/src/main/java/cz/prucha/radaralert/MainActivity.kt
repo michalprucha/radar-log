@@ -414,7 +414,7 @@ class MainActivity : Activity(), UiListener {
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.32"
+        st.userAgentString = st.userAgentString + " RadarAlert/1.33"
         w.addJavascriptInterface(MapHost(), "Host")
         w.webViewClient = android.webkit.WebViewClient()
         w.loadUrl("file:///android_asset/map.html")
@@ -487,6 +487,14 @@ class MainActivity : Activity(), UiListener {
             val avg = String.format(java.util.Locale("cs"), "%.1f", Trip.avgOf(o))
             c.addView(tv(Trip.timeText(o.getLong("mov")) + " · Ø $avg km/h · max " + Math.round(o.getDouble("max")) + " km/h", 13f, TXT))
             c.addView(tv("Nastoupáno " + Math.round(o.getDouble("up")) + " m · varování " + o.getInt("w") + "×", 13f, MUTED))
+            val acts = LinearLayout(this)
+            acts.orientation = LinearLayout.HORIZONTAL
+            if (Trip.hasRoute(o.getLong("t"))) {
+                val rt = tv("Zobrazit trasu", 13f, GREEN, true)
+                rt.setPadding(0, dp(6), dp(24), 0)
+                rt.setOnClickListener { showRoute(o.getLong("t")) }
+                acts.addView(rt)
+            }
             val del = tv("Smazat", 13f, Color.rgb(255, 143, 126), true)
             del.setPadding(0, dp(6), 0, 0)
             del.setOnClickListener {
@@ -494,7 +502,8 @@ class MainActivity : Activity(), UiListener {
                     .setPositiveButton("Smazat") { _, _ -> Trip.deleteHistory(prefs, o.getLong("t")); refreshTrips() }
                     .setNegativeButton("Zrušit", null).show()
             }
-            c.addView(del)
+            acts.addView(del)
+            c.addView(acts)
             tripsBox.addView(c, lp(8))
         }
         val ex = btn("Exportovat (CSV)") {
@@ -505,6 +514,76 @@ class MainActivity : Activity(), UiListener {
             startActivity(Intent.createChooser(i, "Exportovat jízdy"))
         }
         tripsBox.addView(ex, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun showRoute(t: Long) {
+        val pts = Trip.readRoute(Trip.routeFile(t))
+        if (pts.size < 2) return
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val fl = android.widget.FrameLayout(this)
+        fl.setBackgroundColor(BG)
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.33"
+        val sb = StringBuilder("R([")
+        for ((i, p) in pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
+        sb.append("])")
+        class RH {
+            @android.webkit.JavascriptInterface fun routeReady() { runOnUiThread { w.evaluateJavascript(sb.toString(), null) } }
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+        }
+        w.addJavascriptInterface(RH(), "Host")
+        w.webViewClient = android.webkit.WebViewClient()
+        w.loadUrl("file:///android_asset/map.html?route")
+        fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setPadding(dp(12), dp(36), dp(12), 0)
+        fun pillBtn(txt: String, col: Int, fn: () -> Unit): TextView {
+            val b = tv(txt, 14f, col, true)
+            b.setPadding(dp(16), dp(10), dp(16), dp(10))
+            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.setOnClickListener { fn() }
+            return b
+        }
+        bar.addView(pillBtn("Zavřít", TXT) { dlg.dismiss() })
+        val sp = android.view.View(this)
+        bar.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(pillBtn("Uložit GPX", GREEN) { saveGpx(t) })
+        fl.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        val info = tv(Trip.dateText(t) + " · " + String.format(java.util.Locale("cs"), "%.1f", Trip.history(prefs).firstOrNull { it.getLong("t") == t }?.getDouble("km") ?: 0.0) + " km", 13f, TXT, true)
+        info.setPadding(dp(14), dp(10), dp(14), dp(10))
+        info.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+        fl.addView(info, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.leftMargin = dp(12); it.bottomMargin = dp(28) })
+        dlg.setContentView(fl)
+        dlg.setOnDismissListener { w.destroy() }
+        dlg.show()
+    }
+
+    private fun saveGpx(t: Long) {
+        val name = "jizda_" + java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(java.util.Date(t)) + ".gpx"
+        val data = Trip.gpx(t)
+        try {
+            val cv = android.content.ContentValues()
+            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/gpx+xml")
+            cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download")
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+            if (uri == null) throw Exception("uri")
+            contentResolver.openOutputStream(uri)?.use { it.write(data.toByteArray()) }
+            android.widget.Toast.makeText(this, "Uloženo do Stažené: $name", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            val i = Intent(Intent.ACTION_SEND)
+            i.type = "text/plain"
+            i.putExtra(Intent.EXTRA_SUBJECT, name)
+            i.putExtra(Intent.EXTRA_TEXT, data)
+            startActivity(Intent.createChooser(i, "Exportovat trasu (GPX)"))
+        }
     }
 
     private fun onTripButton() {
@@ -687,6 +766,7 @@ class MainActivity : Activity(), UiListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
+        Trip.dir = filesDir
         Trip.load(prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyLockMode(intent)

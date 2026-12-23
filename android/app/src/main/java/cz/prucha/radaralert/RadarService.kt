@@ -208,6 +208,7 @@ class RadarService : Service() {
         nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createChannels()
         instance = this
+        Trip.dir = filesDir
         Trip.load(prefs)
         startFg()
         updateGps()
@@ -342,7 +343,7 @@ class RadarService : Service() {
                     android.location.Location.distanceBetween(last[0], last[1], l.latitude, l.longitude, res)
                     far = res[0] >= 8f
                 }
-                if (far && t.size < 20000) t.add(doubleArrayOf(l.latitude, l.longitude))
+                if (far && t.size < 20000) Trip.addPoint(l.latitude, l.longitude)
             }
         }
         if (l.hasAltitude() && acc < 40f) {

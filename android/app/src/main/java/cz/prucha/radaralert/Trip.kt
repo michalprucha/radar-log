@@ -20,6 +20,36 @@ object Trip {
     var bearing = -1f
     val trail = ArrayList<DoubleArray>()
     private var loaded = false
+    var dir: java.io.File? = null
+
+    private fun cur(): java.io.File? = dir?.let { java.io.File(it, "trail_cur.csv") }
+    fun routeFile(t: Long): java.io.File? = dir?.let { java.io.File(java.io.File(it, "trips"), "$t.csv") }
+
+    /** Bod trasy se hned zapisuje na disk, aby přežil restart aplikace. */
+    fun addPoint(lat: Double, lon: Double) {
+        trail.add(doubleArrayOf(lat, lon))
+        try { cur()?.appendText(String.format(java.util.Locale.US, "%.6f,%.6f\n", lat, lon)) } catch (e: Exception) {}
+    }
+
+    fun readRoute(f: java.io.File?): List<DoubleArray> {
+        val out = ArrayList<DoubleArray>()
+        try {
+            if (f != null && f.exists()) f.forEachLine { l ->
+                val p = l.split(',')
+                if (p.size == 2) out.add(doubleArrayOf(p[0].toDouble(), p[1].toDouble()))
+            }
+        } catch (e: Exception) {}
+        return out
+    }
+
+    fun hasRoute(t: Long): Boolean = routeFile(t)?.let { it.exists() && it.length() > 20 } ?: false
+
+    fun gpx(t: Long): String {
+        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Radar na kolo\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>Jízda ")
+        sb.append(dateText(t)).append("</name><trkseg>\n")
+        for (p in readRoute(routeFile(t))) sb.append(String.format(java.util.Locale.US, "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>\n", p[0], p[1]))
+        return sb.append("</trkseg></trk>\n</gpx>\n").toString()
+    }
 
     fun hasFix(): Boolean = speed >= 0f && System.currentTimeMillis() - lastFixMs < 6000
 
@@ -27,12 +57,14 @@ object Trip {
         km = 0.0; movingMs = 0L; maxKmh = 0.0; ascent = 0.0; warns = 0
         startMs = System.currentTimeMillis()
         trail.clear()
+        try { cur()?.delete() } catch (e: Exception) {}
     }
 
     fun load(p: SharedPreferences) {
         if (loaded) return
         loaded = true
         active = p.getBoolean("trip_active", false)
+        if (active && trail.isEmpty()) trail.addAll(readRoute(cur()))
         startMs = p.getLong("trip_start", 0L)
         km = p.getFloat("trip_km", 0f).toDouble()
         movingMs = p.getLong("trip_moving", 0L)
@@ -66,7 +98,12 @@ object Trip {
     fun avgKmh(): Double = if (movingMs > 0) km / (movingMs / 3600000.0) else 0.0
 
     fun addHistory(p: SharedPreferences) {
-        if (km < 0.05 && movingMs < 10000) return
+        if (km < 0.05 && movingMs < 10000) { try { cur()?.delete() } catch (e: Exception) {}; return }
+        try {
+            val d = routeFile(startMs)
+            val c = cur()
+            if (d != null && c != null && c.exists()) { d.parentFile?.mkdirs(); c.renameTo(d) }
+        } catch (e: Exception) {}
         val old = JSONArray(p.getString("trip_hist", "[]"))
         val n = JSONArray()
         n.put(JSONObject().put("t", startMs).put("km", km).put("mov", movingMs)
@@ -84,6 +121,7 @@ object Trip {
         val a = JSONArray(p.getString("trip_hist", "[]"))
         val n = JSONArray()
         for (i in 0 until a.length()) if (a.getJSONObject(i).getLong("t") != t) n.put(a.get(i))
+        try { routeFile(t)?.delete() } catch (e: Exception) {}
         p.edit().putString("trip_hist", n.toString()).apply()
     }
 
