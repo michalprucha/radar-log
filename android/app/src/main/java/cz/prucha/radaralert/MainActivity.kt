@@ -882,10 +882,14 @@ class MainActivity : Activity(), UiListener {
         nb.orientation = LinearLayout.VERTICAL
         nb.gravity = Gravity.CENTER
         speedTv = tv("–", 76f, TXT, true)
-        nb.addView(speedTv)
-        nb.addView(tv("km/h", 14f, MUTED))
-        gf.addView(nb, android.widget.FrameLayout.LayoutParams(dp(300), dp(300)))
-        speedBox.addView(gf, LinearLayout.LayoutParams(dp(300), dp(300)))
+        speedTv.gravity = Gravity.CENTER
+        nb.addView(speedTv, LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT))
+        val kmhTv = tv("km/h", 14f, MUTED)
+        kmhTv.gravity = Gravity.CENTER
+        nb.addView(kmhTv, LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT))
+        gf.addView(nb, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        speedBox.addView(gf, LinearLayout.LayoutParams(dp(300), dp(300)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
         speedNote = tv("", 13f, MUTED)
         speedNote.gravity = Gravity.CENTER
         speedBox.addView(speedNote, lp(10))
