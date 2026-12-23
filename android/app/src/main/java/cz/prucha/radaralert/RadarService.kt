@@ -152,6 +152,7 @@ class RadarService : Service() {
     private var lastData = 0L
     private var lastRestart = 0L
     private var noDataWarned = false
+    private var noDataDropped = false
     private var lastUnits = -1
 
     private val watch = object : Runnable {
@@ -162,7 +163,12 @@ class RadarService : Service() {
                 if (!noData) {
                     noData = true
                     log("bez dat 5 s")
+                    setStatus("Z radaru nechodí data")
                     ui?.onLink(true)
+                }
+                if (silent > 12000 && !noDataDropped) {
+                    noDataDropped = true
+                    forceDrop()
                 }
                 if (now - lastRestart > 10000) {
                     lastRestart = now
@@ -176,6 +182,31 @@ class RadarService : Service() {
             }
             main.postDelayed(this, 1000)
         }
+    }
+
+    /** Spojení „visí", ale radar mlčí (třeba je vypnutý): shodí ho a začne obnovovat. */
+    private fun forceDrop() {
+        val g = gatt ?: return
+        log("bez dat 12 s, shazuji spojení")
+        try { g.disconnect() } catch (e: Exception) {}
+        main.postDelayed({
+            if (gatt === g && linked) {
+                // Android o odpojení nedal vědět, uklidíme ručně
+                val dev = g.device
+                try { g.close() } catch (e: Exception) {}
+                gatt = null
+                linked = false
+                started = false
+                c02 = null
+                c03 = null
+                main.removeCallbacks(batTick)
+                stopWatch()
+                setAlert(false)
+                setStatus("Radar odpojen, nehlídá!")
+                warnDisconnected()
+                if (!userDisconnected) reconnectLater(dev, 500)
+            }
+        }, 4000)
     }
 
     private fun clearCars() {
@@ -216,6 +247,7 @@ class RadarService : Service() {
         clearCars()
         main.removeCallbacks(watch)
         noDataWarned = false
+        noDataDropped = false
         nm.cancel(13)
         if (modeBusy.isNotEmpty()) modeEnd()
         if (noData || lightMode != -1) {
@@ -1063,7 +1095,9 @@ class RadarService : Service() {
         if (noData) {
             noData = false
             noDataWarned = false
+            noDataDropped = false
             nm.cancel(13)
+            setStatus("Radar běží")
             log("data zpět")
             ui?.onLink(false)
         }
