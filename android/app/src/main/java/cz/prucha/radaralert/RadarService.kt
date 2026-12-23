@@ -300,6 +300,9 @@ class RadarService : Service() {
         }
         gpsOn = false
         Trip.speed = -1f
+        Trip.lat = Double.NaN
+        Trip.lon = Double.NaN
+        Trip.bearing = -1f
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(1, fgNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -326,6 +329,22 @@ class RadarService : Service() {
         if (v in 0f..1f) v = 0f
         Trip.speed = v
         if (v >= 0f) Trip.lastFixMs = now
+        if (acc <= 50f) {
+            Trip.lat = l.latitude
+            Trip.lon = l.longitude
+            if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
+            if (Trip.active && acc <= 25f) {
+                val t = Trip.trail
+                val last = if (t.isEmpty()) null else t[t.size - 1]
+                var far = true
+                if (last != null) {
+                    val res = FloatArray(1)
+                    android.location.Location.distanceBetween(last[0], last[1], l.latitude, l.longitude, res)
+                    far = res[0] >= 8f
+                }
+                if (far && t.size < 20000) t.add(doubleArrayOf(l.latitude, l.longitude))
+            }
+        }
         if (l.hasAltitude() && acc < 40f) {
             Trip.alt = if (Trip.alt.isNaN()) l.altitude else Trip.alt * 0.7 + l.altitude * 0.3
         }
@@ -373,6 +392,7 @@ class RadarService : Service() {
 
     private fun tripStop() {
         Trip.active = false
+        Trip.trail.clear()
         Trip.save(prefs)
         log("jízda: konec, ${Trip.kmText()} km")
         updateGps()

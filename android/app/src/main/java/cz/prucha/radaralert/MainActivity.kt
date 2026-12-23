@@ -336,10 +336,11 @@ class MainActivity : Activity(), UiListener {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun setMode(m: Int) {
-        if (m == 1 && !hasLocPerm()) {
+        if ((m == 1 || m == 3) && !hasLocPerm()) {
+            pendingMode = m
             AlertDialog.Builder(this)
-                .setTitle("Zapnout rychloměr?")
-                .setMessage("Rychloměr bere rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr zobrazený nebo běží jízda a nikam se neodesílá.\n\nGPS zvyšuje spotřebu baterie.")
+                .setTitle(if (m == 3) "Zapnout mapu?" else "Zapnout rychloměr?")
+                .setMessage("Rychloměr a mapa berou polohu, rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr nebo mapa zobrazená či běží jízda a nikam se neodesílá. Mapa si dlaždice stahuje z OpenStreetMap, odesílá se jen oblast, kterou zobrazuješ.\n\nGPS zvyšuje spotřebu baterie.")
                 .setPositiveButton("Povolit polohu") { _, _ ->
                     requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
                 }
@@ -352,25 +353,27 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun applyMode() {
-        RadarService.displayWanted = started && mode == 1
+        RadarService.displayWanted = started && (mode == 1 || mode == 3)
         RadarService.instance?.updateGps()
         val on = Color.rgb(61, 220, 151)
-        segSpeed.setTextColor(if (mode == 1) on else MUTED)
-        segRadar.setTextColor(if (mode == 0) on else MUTED)
-        segSpeed.background = if (mode == 1) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
-        segRadar.background = if (mode == 0) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
-        segTrips.setTextColor(if (mode == 2) on else MUTED)
-        segTrips.background = if (mode == 2) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
+        for ((t, m) in listOf(segRadar to 0, segSpeed to 1, segMap to 3, segTrips to 2)) {
+            t.setTextColor(if (mode == m) on else MUTED)
+            t.background = if (mode == m) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
+        }
         val showSpeed = mode == 1 && !alertOn
         val showTrips = mode == 2 && !alertOn
-        heroBox.visibility = if (alertOn || mode == 0) View.VISIBLE else View.GONE
+        val showMap = mode == 3
+        val showHero = (alertOn && !showMap) || mode == 0
+        heroBox.visibility = if (showHero) View.VISIBLE else View.GONE
         speedBox.visibility = if (showSpeed) View.VISIBLE else View.GONE
         tripsBox.visibility = if (showTrips) View.VISIBLE else View.GONE
-        statsRow.visibility = if (alertOn || mode == 0) View.VISIBLE else View.GONE
+        mapBox.visibility = if (showMap) View.VISIBLE else View.GONE
+        if (showMap) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
+        statsRow.visibility = if (showHero) View.VISIBLE else View.GONE
         modeWrap.visibility = statsRow.visibility
         if (showTrips) refreshTrips()
-        segRow.visibility = if (alertOn) View.GONE else View.VISIBLE
-        tripBanner.visibility = if (mode != 1 && Trip.active && !alertOn) View.VISIBLE else View.GONE
+        segRow.visibility = if (alertOn && !showMap) View.GONE else View.VISIBLE
+        tripBanner.visibility = if (mode != 1 && mode != 3 && Trip.active && !alertOn) View.VISIBLE else View.GONE
         updateSpeed()
     }
 
@@ -392,7 +395,74 @@ class MainActivity : Activity(), UiListener {
         tripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
         tripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
         bannerTv.text = Trip.kmText() + " km · " + Trip.timeText()
-        if (mode != 1 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
+        if (mode != 1 && mode != 3 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
+        updateMap()
+    }
+
+    inner class MapHost {
+        @android.webkit.JavascriptInterface
+        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; updateMap() } }
+        @android.webkit.JavascriptInterface
+        fun follow(v: Boolean) { runOnUiThread { mapFollow = v; mapCenter.alpha = if (v) 0.55f else 1f } }
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun ensureMapWeb() {
+        if (mapWeb != null) return
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.31"
+        w.addJavascriptInterface(MapHost(), "Host")
+        w.webViewClient = android.webkit.WebViewClient()
+        w.loadUrl("file:///android_asset/map.html")
+        mapFrame.addView(w, 0, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        mapWeb = w
+    }
+
+    private fun updateMap() {
+        if (mode != 3 || !::mapBox.isInitialized) return
+        val has = Trip.hasFix()
+        val pos = !Trip.lat.isNaN()
+        mapSpeedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
+        mapSpeedTv.setTextColor(if (has) SpeedView.zone(Trip.speed) else TXT)
+        mapKmTv.text = Trip.kmText() + " km"
+        mapNote.text = when {
+            Trip.active -> "Jízda běží · " + Trip.timeText() + " · " + Trip.kmText() + " km"
+            pos -> "Jízda neběží · GPS jen pro mapu"
+            else -> "Hledám GPS signál…"
+        }
+        mapNote.setTextColor(if (Trip.active) GREEN else MUTED)
+        mapTripBtn.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
+        mapTripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
+        mapTripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
+        val n = RadarService.carCount
+        if (alertOn && n > 0) {
+            mapBanner.visibility = View.VISIBLE
+            mapBanner.text = if (n > 1) "Auta za tebou ($n)" else "Auto za tebou" + (if (RadarService.carDist >= 0) ", ${RadarService.carDist} m" else "")
+        } else mapBanner.visibility = View.GONE
+        val w = mapWeb
+        if (w == null || !mapReady) return
+        if (pos) w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
+        val t = Trip.trail
+        if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
+        if (t.size > mapSent) {
+            val sb = StringBuilder("T([")
+            for (i in mapSent until t.size) { if (i > mapSent) sb.append(','); sb.append(t[i][0]).append(',').append(t[i][1]) }
+            sb.append("])")
+            w.evaluateJavascript(sb.toString(), null)
+            mapSent = t.size
+        }
+        if (alertOn && n == 1 && RadarService.carDist >= 0 && pos && Trip.bearing >= 0f) {
+            val br = Math.toRadians(Trip.bearing + 180.0)
+            val d = RadarService.carDist.toDouble()
+            val la = Trip.lat + d * Math.cos(br) / 111320.0
+            val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
+            w.evaluateJavascript("C($la,$lo)", null)
+        } else w.evaluateJavascript("C()", null)
     }
 
     private fun refreshTrips() {
@@ -453,6 +523,7 @@ class MainActivity : Activity(), UiListener {
                 .setPositiveButton("Hotovo", null)
                 .show()
             Trip.active = false
+            Trip.trail.clear()
             updateSpeed()
             applyMode()
         } else {
@@ -512,6 +583,20 @@ class MainActivity : Activity(), UiListener {
     private lateinit var segRadar: TextView
     private lateinit var segSpeed: TextView
     private lateinit var segTrips: TextView
+    private lateinit var segMap: TextView
+    private lateinit var mapBox: LinearLayout
+    private lateinit var mapFrame: android.widget.FrameLayout
+    private var mapWeb: android.webkit.WebView? = null
+    private var mapReady = false
+    private var mapSent = 0
+    private var mapFollow = true
+    private lateinit var mapSpeedTv: TextView
+    private lateinit var mapKmTv: TextView
+    private lateinit var mapNote: TextView
+    private lateinit var mapBanner: TextView
+    private lateinit var mapCenter: TextView
+    private lateinit var mapTripBtn: Button
+    private var pendingMode = -1
     private lateinit var tripsBox: LinearLayout
     private lateinit var tripBanner: LinearLayout
     private lateinit var bannerTv: TextView
@@ -639,14 +724,16 @@ class MainActivity : Activity(), UiListener {
         segRow.setPadding(dp(4), dp(4), dp(4), dp(4))
         segRow.background = bg(SURF, 15, BORDER)
         segRadar = tv("Radar", 14f, MUTED, true)
-        segSpeed = tv("Rychloměr", 14f, MUTED, true)
+        segSpeed = tv("Tacho", 14f, MUTED, true)
+        segMap = tv("Mapa", 14f, MUTED, true)
         segTrips = tv("Jízdy", 14f, MUTED, true)
-        for (t in listOf(segRadar, segSpeed, segTrips)) {
+        for (t in listOf(segRadar, segSpeed, segMap, segTrips)) {
             t.gravity = Gravity.CENTER
             segRow.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f).also { it.leftMargin = dp(2); it.rightMargin = dp(2) })
         }
         segRadar.setOnClickListener { setMode(0) }
         segSpeed.setOnClickListener { setMode(1) }
+        segMap.setOnClickListener { setMode(3) }
         segTrips.setOnClickListener { setMode(2) }
         root.addView(segRow, lp(12))
 
@@ -745,6 +832,63 @@ class MainActivity : Activity(), UiListener {
         tripBtn.setOnClickListener { onTripButton() }
         speedBox.addView(tripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(12) })
         root.addView(speedBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
+
+        // mapa
+        mapBox = LinearLayout(this)
+        mapBox.orientation = LinearLayout.VERTICAL
+        mapBox.visibility = View.GONE
+        mapFrame = android.widget.FrameLayout(this)
+        mapFrame.background = bg(Color.rgb(16, 24, 38), 20, BORDER)
+        mapFrame.clipToOutline = true
+        mapFrame.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        val chips = LinearLayout(this)
+        chips.orientation = LinearLayout.HORIZONTAL
+        fun chip(big: TextView, sub: String): LinearLayout {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.setPadding(dp(12), dp(7), dp(12), dp(7))
+            c.background = bg(Color.argb(224, 14, 20, 32), 14, BORDER)
+            c.addView(big)
+            c.addView(tv(sub, 11f, MUTED))
+            return c
+        }
+        mapSpeedTv = tv("–", 24f, TXT, true)
+        mapKmTv = tv("0,0 km", 24f, TXT, true)
+        chips.addView(chip(mapSpeedTv, "km/h"))
+        chips.addView(chip(mapKmTv, "ujeto"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
+        mapFrame.addView(chips, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT).also {
+            it.leftMargin = dp(10); it.topMargin = dp(10) })
+        mapCenter = tv("◎", 22f, TXT, true)
+        mapCenter.gravity = Gravity.CENTER
+        mapCenter.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
+        mapCenter.alpha = 0.55f
+        mapCenter.setOnClickListener {
+            mapFollow = true
+            mapCenter.alpha = 0.55f
+            mapWeb?.evaluateJavascript("F()", null)
+        }
+        mapFrame.addView(mapCenter, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also {
+            it.rightMargin = dp(10); it.topMargin = dp(10) })
+        mapBanner = tv("", 15f, Color.WHITE, true)
+        mapBanner.setPadding(dp(14), dp(12), dp(14), dp(12))
+        mapBanner.background = bg(RED, 14)
+        mapBanner.visibility = View.GONE
+        mapFrame.addView(mapBanner, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
+            it.leftMargin = dp(10); it.bottomMargin = dp(26) })
+        mapBox.addView(mapFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        mapNote = tv("", 13f, MUTED)
+        mapNote.gravity = Gravity.CENTER
+        mapBox.addView(mapNote, lp(10))
+        mapTripBtn = Button(this)
+        mapTripBtn.isAllCaps = false
+        mapTripBtn.textSize = 16f
+        mapTripBtn.setTypeface(null, Typeface.BOLD)
+        mapTripBtn.setOnClickListener { onTripButton() }
+        mapBox.addView(mapTripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(10) })
+        root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
         tripsBox = LinearLayout(this)
@@ -1137,7 +1281,7 @@ class MainActivity : Activity(), UiListener {
         }
         subTv.setTextColor(mut)
         updateCars()
-        if (::speedBox.isInitialized) applyMode()
+        if (::mapBox.isInitialized && ::tripsBox.isInitialized) applyMode()
         if (!(conn && noData)) bigTv.textSize = 56f
         if (alertOn) {
             packetsTv.setTextColor(fg)
@@ -1178,7 +1322,7 @@ class MainActivity : Activity(), UiListener {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 2) {
-            if (hasLocPerm()) setMode(1) else statusTv.text = "Rychloměr potřebuje polohu"
+            if (hasLocPerm()) setMode(if (pendingMode > 0) pendingMode else 1) else statusTv.text = "Rychloměr a mapa potřebují polohu"
             return
         }
         val bt = if (Build.VERSION.SDK_INT >= 31) {
@@ -1219,6 +1363,7 @@ class MainActivity : Activity(), UiListener {
         tickHandler.removeCallbacks(tick)
         RadarService.displayWanted = false
         RadarService.instance?.updateGps()
+        mapWeb?.onPause()
         super.onStop()
     }
 
@@ -1273,6 +1418,7 @@ class MainActivity : Activity(), UiListener {
 
     override fun onCars() {
         updateCars()
+        updateMap()
         val t = if (RadarService.carCount > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
         if (alertOn) subTv.text = t
     }

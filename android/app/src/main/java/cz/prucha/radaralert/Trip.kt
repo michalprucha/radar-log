@@ -15,6 +15,10 @@ object Trip {
     var speed = -1f
     var alt = Double.NaN
     var lastFixMs = 0L
+    var lat = Double.NaN
+    var lon = Double.NaN
+    var bearing = -1f
+    val trail = ArrayList<DoubleArray>()
     private var loaded = false
 
     fun hasFix(): Boolean = speed >= 0f && System.currentTimeMillis() - lastFixMs < 6000
@@ -22,6 +26,7 @@ object Trip {
     fun reset() {
         km = 0.0; movingMs = 0L; maxKmh = 0.0; ascent = 0.0; warns = 0
         startMs = System.currentTimeMillis()
+        trail.clear()
     }
 
     fun load(p: SharedPreferences) {

@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+html,body,#m{margin:0;height:100%;background:#101826}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.55)}
+.leaflet-container{background:#101826;font:11px sans-serif}
+.leaflet-control-attribution{background:rgba(14,20,32,.7)!important;color:#9AA7BD!important}
+.leaflet-control-attribution a{color:#9AA7BD!important}
+.me{width:64px;height:64px;position:relative}
+.me .cone{position:absolute;left:0;top:0;width:64px;height:64px;transform-origin:32px 32px}
+.me .dot{position:absolute;left:21px;top:21px;width:22px;height:22px;border-radius:50%;background:#3DDC97;border:3.5px solid #0E1420;box-sizing:border-box;box-shadow:0 0 0 9px rgba(61,220,151,.22)}
+.car{width:22px;height:22px;border-radius:50%;background:#FF4D4D;border:3px solid #0E1420;box-sizing:border-box;box-shadow:0 0 0 7px rgba(255,77,77,.35)}
+</style></head><body><div id="m"></div>
+<script src="leaflet.js"></script>
+<script>
+var map=L.map('m',{zoomControl:false,attributionControl:true,zoomSnap:0.5});
+map.attributionControl.setPrefix(false);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+map.setView([50.08,14.42],16);
+var follow=true,hasPos=false;
+var cone='<svg class="cone" viewBox="0 0 64 64"><path d="M32 32 L14 3 A38 38 0 0 1 50 3 Z" fill="#3DDC97" fill-opacity=".2"/></svg>';
+var me=L.marker([0,0],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[64,64],iconAnchor:[32,32],html:'<div class="me">'+cone+'<div class="dot"></div></div>'})});
+var trail=L.polyline([],{color:'#3DDC97',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(map);
+var car=null;
+function setF(v){follow=v;if(window.Host)Host.follow(v)}
+map.on('dragstart',function(){setF(false)});
+function P(lat,lon,brg){
+  var ll=[lat,lon];
+  if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,17)}
+  me.setLatLng(ll);
+  var c=me.getElement()&&me.getElement().querySelector('.cone');
+  if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
+  if(follow)map.panTo(ll,{animate:true,duration:.6});
+}
+function T(a){for(var i=0;i+1<a.length;i+=2)trail.addLatLng([a[i],a[i+1]])}
+function TC(){trail.setLatLngs([])}
+function C(lat,lon){
+  if(lat===null||lat===undefined){if(car){map.removeLayer(car);car=null}return}
+  if(!car)car=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
+  else car.setLatLng([lat,lon]);
+}
+function F(){setF(true);if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),16),{animate:true})}
+if(window.Host)Host.ready();
+</script></body></html>
