@@ -677,6 +677,40 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapTripBtn: Button
     private var pendingMode = -1
     private var pendingScan = false
+    private lateinit var btWarn: TextView
+    private var btAfter: (() -> Unit)? = null
+
+    private fun btOn(): Boolean =
+        try { (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true } catch (e: Exception) { true }
+
+    /** Bluetooth je vypnutý: srozumitelně to řekne a nabídne zapnutí. */
+    private fun askEnableBt(after: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle("Bluetooth je vypnutý")
+            .setMessage("Radar se připojuje přes Bluetooth, bez něj ho aplikace nenajde. Zapnout ho teď?")
+            .setPositiveButton("Zapnout Bluetooth") { _, _ ->
+                btAfter = after
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), 7)
+                } catch (e: Exception) {
+                    startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                }
+            }
+            .setNegativeButton("Zrušit", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7) {
+            val a = btAfter
+            btAfter = null
+            if (resultCode == Activity.RESULT_OK && a != null) a()
+            refresh()
+        }
+    }
     private lateinit var tripsBox: LinearLayout
     private lateinit var tripBanner: LinearLayout
     private lateinit var bannerTv: TextView
@@ -798,6 +832,13 @@ class MainActivity : Activity(), UiListener {
         radarTv.gravity = Gravity.CENTER
         mutedTvs.add(radarTv)
         root.addView(radarTv, lp(2))
+        btWarn = tv("Bluetooth je vypnutý, radar se nepřipojí. Klepni pro zapnutí.", 14f, Color.WHITE, true)
+        btWarn.gravity = Gravity.CENTER
+        btWarn.setPadding(dp(14), dp(10), dp(14), dp(10))
+        btWarn.background = bg(Color.rgb(200, 100, 20), 14)
+        btWarn.visibility = View.GONE
+        btWarn.setOnClickListener { if (ensurePermissions()) askEnableBt { send("auto") } }
+        root.addView(btWarn, lp(10))
         mode = prefs.getInt("startView", 0)
         if (mode == 1 && !hasLocPerm()) mode = 0
         segRow = LinearLayout(this)
@@ -1069,7 +1110,10 @@ class MainActivity : Activity(), UiListener {
         reconnBtn.background = bg(GREEN, 16)
         reconnBtn.setOnClickListener {
             val mac = Radars.mac(prefs)
-            if (mac.isNotEmpty() && ensurePermissions()) send("connect") { it.putExtra("mac", mac) }
+            if (mac.isNotEmpty() && ensurePermissions()) {
+                if (btOn()) send("connect") { it.putExtra("mac", mac) }
+                else askEnableBt { send("connect") { it.putExtra("mac", mac) } }
+            }
         }
         modeWrap.addView(reconnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         scanBtn = Button(this)
@@ -1079,7 +1123,13 @@ class MainActivity : Activity(), UiListener {
         scanBtn.text = "Hledat radar"
         scanBtn.setTextColor(BG)
         scanBtn.background = bg(GREEN, 16)
-        scanBtn.setOnClickListener { pendingScan = true; if (ensurePermissions()) { pendingScan = false; send("scan") } }
+        scanBtn.setOnClickListener {
+            pendingScan = true
+            if (ensurePermissions()) {
+                pendingScan = false
+                if (btOn()) send("scan") else askEnableBt { send("scan") }
+            }
+        }
         modeWrap.addView(scanBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
         modeCardV = mc
         root.addView(modeWrap, lp(8))
@@ -1299,6 +1349,7 @@ class MainActivity : Activity(), UiListener {
             scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
         }
         modeCardV.visibility = if (conn) View.VISIBLE else View.GONE
+        btWarn.visibility = if (!conn && !alertOn && !btOn()) View.VISIBLE else View.GONE
         radarTv.visibility = if (conn) View.VISIBLE else View.GONE
         radarTv.text = Radars.line(prefs) + if (Radars.diff) " · není „" + Radars.custom(prefs) + "“" else ""
         radarTv.setTextColor(if (Radars.diff) ORANGE else mutedNow())
