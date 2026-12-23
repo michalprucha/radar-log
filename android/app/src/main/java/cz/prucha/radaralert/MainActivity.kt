@@ -685,7 +685,11 @@ class MainActivity : Activity(), UiListener {
     private var btAfter: (() -> Unit)? = null
 
     private fun btOn(): Boolean =
-        try { (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true } catch (e: Exception) { true }
+        try {
+            val a = (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+            // blokuje jen jistě vypnutý Bluetooth, při nejistotě se tlačítka nechají fungovat
+            a == null || a.state != android.bluetooth.BluetoothAdapter.STATE_OFF
+        } catch (e: Exception) { true }
 
     /** Bluetooth je vypnutý: srozumitelně to řekne a nabídne zapnutí. */
     private fun askEnableBt(after: () -> Unit) {
