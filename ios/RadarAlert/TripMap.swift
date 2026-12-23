@@ -1,0 +1,94 @@
+import SwiftUI
+import MapKit
+
+/// Mapa s polohou, stopou právě běžící jízdy a značkou auta za tebou.
+struct TripMap: UIViewRepresentable {
+    var trail: [CLLocationCoordinate2D]
+    var trailN: Int
+    var car: CLLocationCoordinate2D?
+    var recenter: Int
+    @Binding var following: Bool
+
+    func makeCoordinator() -> Coord { Coord(self) }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let m = MKMapView()
+        m.overrideUserInterfaceStyle = .dark
+        m.showsUserLocation = true
+        m.showsCompass = false
+        m.isPitchEnabled = false
+        m.delegate = context.coordinator
+        m.setUserTrackingMode(.followWithHeading, animated: false)
+        return m
+    }
+
+    func updateUIView(_ m: MKMapView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        if c.drawn != trail.count {
+            if let o = c.line { m.removeOverlay(o); c.line = nil }
+            if trail.count >= 2 {
+                let l = MKPolyline(coordinates: trail, count: trail.count)
+                m.addOverlay(l)
+                c.line = l
+            }
+            c.drawn = trail.count
+        }
+        if let cc = car {
+            if let a = c.carPin { a.coordinate = cc }
+            else {
+                let a = MKPointAnnotation()
+                a.coordinate = cc
+                m.addAnnotation(a)
+                c.carPin = a
+            }
+        } else if let a = c.carPin {
+            m.removeAnnotation(a)
+            c.carPin = nil
+        }
+        if c.lastRecenter != recenter {
+            c.lastRecenter = recenter
+            m.setUserTrackingMode(.followWithHeading, animated: true)
+        }
+    }
+
+    final class Coord: NSObject, MKMapViewDelegate {
+        var parent: TripMap
+        var drawn = -1
+        var line: MKPolyline?
+        var carPin: MKPointAnnotation?
+        var lastRecenter = 0
+        init(_ p: TripMap) { parent = p }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let l = overlay as? MKPolyline {
+                let r = MKPolylineRenderer(polyline: l)
+                r.strokeColor = UIColor(red: 61 / 255, green: 220 / 255, blue: 151 / 255, alpha: 0.92)
+                r.lineWidth = 5
+                r.lineCap = .round
+                r.lineJoin = .round
+                return r
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is MKUserLocation { return nil }
+            let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
+            v.frame = CGRect(x: 0, y: 0, width: 22, height: 22)
+            v.backgroundColor = UIColor(red: 1, green: 0.30, blue: 0.30, alpha: 1)
+            v.layer.cornerRadius = 11
+            v.layer.borderWidth = 3
+            v.layer.borderColor = UIColor(red: 14 / 255, green: 20 / 255, blue: 32 / 255, alpha: 1).cgColor
+            v.canShowCallout = false
+            return v
+        }
+
+        func mapView(_ mapView: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) {
+            let f = mode != .none
+            DispatchQueue.main.async { [weak self] in
+                if self?.parent.following != f { self?.parent.following = f }
+            }
+        }
+    }
+}

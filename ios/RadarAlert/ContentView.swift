@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 private let bgColor = Color(red: 14 / 255, green: 20 / 255, blue: 32 / 255)
 private let surfColor = Color(red: 23 / 255, green: 32 / 255, blue: 51 / 255)
@@ -175,7 +176,9 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var mode = 0
     @State private var askLoc = false
-    @State private var pendingSpeed = false
+    @State private var pendingMode = -1
+    @State private var following = true
+    @State private var recenter = 0
     @State private var summary = false
     @State private var summaryText = ""
     @State private var tripInfo = false
@@ -186,12 +189,14 @@ struct ContentView: View {
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
+    private var showMap: Bool { mode == 3 }
 
-    private func syncGps() { trip.displayWanted = mode == 1 && scenePhase == .active }
+    private func syncGps() { trip.displayWanted = (mode == 1 || mode == 3) && scenePhase == .active }
 
     private func setMode(_ m: Int) {
-        if m == 1 && !trip.hasPerm {
+        if (m == 1 || m == 3) && !trip.hasPerm {
             if trip.auth == .denied || trip.auth == .restricted { return }
+            pendingMode = m
             askLoc = true
             return
         }
@@ -287,10 +292,80 @@ struct ContentView: View {
         .padding(.top, 16)
     }
 
+    private func mapChip(_ big: String, _ sub: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(big).font(.system(size: 24, weight: .bold)).foregroundColor(color)
+            Text(sub).font(.system(size: 11)).foregroundColor(mutedColor)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 14).fill(bgColor.opacity(0.88)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
+    }
+
+    private var carCoord: CLLocationCoordinate2D? {
+        guard radar.alert, radar.carCount == 1, radar.carDist >= 0, let c = trip.coord, trip.course >= 0 else { return nil }
+        let br = (trip.course + 180) * .pi / 180
+        let d = Double(radar.carDist)
+        let la = c.latitude + d * cos(br) / 111_320
+        let lo = c.longitude + d * sin(br) / (111_320 * cos(c.latitude * .pi / 180))
+        return CLLocationCoordinate2D(latitude: la, longitude: lo)
+    }
+
+    @ViewBuilder private var mapSection: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let has = trip.hasFix
+            VStack(spacing: 10) {
+                ZStack {
+                    TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following)
+                    VStack {
+                        HStack(alignment: .top, spacing: 8) {
+                            mapChip(has ? "\(Int(trip.speed.rounded()))" : "–", "km/h", has ? speedZoneColor(trip.speed) : textColor)
+                            mapChip("\(trip.kmText) km", "ujeto", textColor)
+                            Spacer()
+                            Button { recenter += 1; following = true } label: {
+                                Image(systemName: "location.fill")
+                                    .font(.system(size: 18))
+                                    .foregroundColor(textColor)
+                                    .frame(width: 44, height: 44)
+                                    .background(Circle().fill(bgColor.opacity(0.9)))
+                                    .overlay(Circle().stroke(borderColor, lineWidth: 1))
+                            }
+                            .opacity(following ? 0.55 : 1)
+                        }
+                        Spacer()
+                        if radar.alert && radar.carCount > 0 {
+                            HStack {
+                                Text(radar.carCount > 1 ? "Auta za tebou (\(radar.carCount))" : "Auto za tebou" + (radar.carDist >= 0 ? ", \(radar.carDist) m" : ""))
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(RoundedRectangle(cornerRadius: 14).fill(alertColor))
+                                Spacer()
+                            }
+                            .padding(.bottom, 14)
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(height: UIScreen.main.bounds.height * 0.5)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(borderColor, lineWidth: 1))
+                Text(trip.active ? "Jízda běží · \(trip.timeText) · \(trip.kmText) km" : (trip.coord != nil ? "Jízda neběží · GPS jen pro mapu" : "Hledám GPS signál…"))
+                    .font(.system(size: 13)).foregroundColor(trip.active ? greenColor : mut)
+                Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
+                    .buttonStyle(TripButtonStyle(active: trip.active))
+            }
+        }
+        .padding(.top, 12)
+    }
+
     private var segment: some View {
         HStack(spacing: 4) {
-            ForEach(0..<3, id: \.self) { i in
-                Button(i == 0 ? "Radar" : (i == 1 ? "Rychloměr" : "Jízdy")) { setMode(i) }
+            ForEach([(0, "Radar"), (1, "Tacho"), (3, "Mapa"), (2, "Jízdy")], id: \.0) { item in
+                let i = item.0
+                Button(item.1) { setMode(i) }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(mode == i ? greenColor : mutedColor)
                     .frame(maxWidth: .infinity)
@@ -594,13 +669,15 @@ struct ContentView: View {
                             .padding(.top, 2)
                     }
 
-                    if !radar.alert { segment.padding(.top, 12) }
-                    if mode != 1 && trip.active && !radar.alert { banner.padding(.top, 10) }
+                    if !radar.alert || showMap { segment.padding(.top, 12) }
+                    if mode != 1 && mode != 3 && trip.active && !radar.alert { banner.padding(.top, 10) }
 
                     if showSpeed {
                         speedSection
                     } else if showHistory {
                         historySection
+                    } else if showMap {
+                        mapSection
                     } else {
                     VStack(spacing: 8) {
                         RadarHero(mode: heroMode)
@@ -626,7 +703,7 @@ struct ContentView: View {
                         }
                     }
 
-                    if !showSpeed && !showHistory {
+                    if !showSpeed && !showHistory && !showMap {
                     HStack(spacing: 6) {
                         pill("Baterie", radar.battery < 0 ? "–" : "\(radar.battery) %", fg, 1)
                         pill("Spojení", !connected ? "–" : (radar.noData ? "Bez dat" : "OK"),
@@ -661,13 +738,13 @@ struct ContentView: View {
             syncGps()
         }
         .onChange(of: trip.auth) { _ in
-            if pendingSpeed && trip.hasPerm { pendingSpeed = false; mode = 1; syncGps() }
+            if pendingMode > 0 && trip.hasPerm { mode = pendingMode; pendingMode = -1; syncGps() }
         }
-        .alert("Zapnout rychloměr?", isPresented: $askLoc) {
-            Button("Povolit polohu") { pendingSpeed = true; trip.requestPermission() }
-            Button("Zůstat u Radaru", role: .cancel) {}
+        .alert(pendingMode == 3 ? "Zapnout mapu?" : "Zapnout rychloměr?", isPresented: $askLoc) {
+            Button("Povolit polohu") { trip.requestPermission() }
+            Button("Zůstat u Radaru", role: .cancel) { pendingMode = -1 }
         } message: {
-            Text("Rychloměr bere rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr zobrazený nebo běží jízda a nikam se neodesílá. GPS zvyšuje spotřebu baterie.")
+            Text("Rychloměr a mapa berou polohu, rychlost a nadmořskou výšku z GPS. Poloha se používá jen když je rychloměr nebo mapa zobrazená či běží jízda a nikam se neodesílá. Mapa se stahuje od Applu, ta zná jen zobrazenou oblast. GPS zvyšuje spotřebu baterie.")
         }
         .alert("Počítat jízdu na pozadí?", isPresented: $tripInfo) {
             Button("Začít jízdu") { UserDefaults.standard.set(true, forKey: "tripInfoShown"); trip.start() }

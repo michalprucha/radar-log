@@ -23,6 +23,11 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var speed: Double = -1
     @Published var alt: Double? = nil
     @Published var lastFix = Date.distantPast
+    // poloha a stopa jízdy jen v paměti (po ukončení jízdy se zahodí)
+    var coord: CLLocationCoordinate2D? = nil
+    var course: Double = -1
+    var trail: [CLLocationCoordinate2D] = []
+    @Published var trailN = 0
     @Published var auth: CLAuthorizationStatus = .notDetermined
     @Published var active = UserDefaults.standard.bool(forKey: "trip_active")
     @Published var km = UserDefaults.standard.double(forKey: "trip_km")
@@ -121,6 +126,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             lm.stopUpdatingLocation()
             lm.allowsBackgroundLocationUpdates = false
             speed = -1
+            coord = nil
+            course = -1
         }
     }
 
@@ -131,6 +138,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         startDate = Date()
         ud.set(startDate, forKey: "trip_start")
         active = true
+        trail = []
+        trailN = 0
         save()
         update()
     }
@@ -142,6 +151,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             saveHistory()
         }
         active = false
+        trail = []
+        trailN = 0
         save()
         update()
     }
@@ -175,6 +186,20 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if v >= 0 && v < 1.0 { v = 0 }
         speed = v
         if v >= 0 { lastFix = Date() }
+        if acc <= 50 {
+            coord = l.coordinate
+            if l.course >= 0 && v >= 3 { course = l.course }
+            if active && acc <= 25 {
+                var far = true
+                if let last = trail.last {
+                    far = CLLocation(latitude: last.latitude, longitude: last.longitude).distance(from: l) >= 8
+                }
+                if far && trail.count < 20000 {
+                    trail.append(l.coordinate)
+                    trailN = trail.count
+                }
+            }
+        }
         if l.verticalAccuracy >= 0 && l.verticalAccuracy < 40 {
             alt = alt == nil ? l.altitude : alt! * 0.7 + l.altitude * 0.3
         }
