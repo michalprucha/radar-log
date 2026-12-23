@@ -110,6 +110,7 @@ class RadarService : Service() {
     private var streamSeen = 0
     private var linked = false
     private var scanGen = 0
+    private var scanRetry = 0
     private var userDisconnected = false
 
     private var scanner: BluetoothLeScanner? = null
@@ -582,6 +583,15 @@ class RadarService : Service() {
         foundMap.clear()
         publishFound()
         scanner = ad.bluetoothLeScanner
+        if (scanner == null && scanRetry < 5) {
+            // těsně po zapnutí Bluetooth ještě skener není připraven
+            scanRetry++
+            log("scan: skener není připraven, zkouším znovu")
+            setStatus("Hledám…")
+            main.postDelayed({ startScan() }, 1000)
+            return
+        }
+        scanRetry = 0
         try {
             scanner?.startScan(scanCb)
         } catch (e: Exception) {

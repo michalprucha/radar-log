@@ -709,13 +709,25 @@ class MainActivity : Activity(), UiListener {
             .show()
     }
 
+    /** Po zapnutí se Bluetooth chvíli rozbíhá, akce se spustí až když je opravdu zapnutý. */
+    private fun runWhenBtOn(after: () -> Unit, tries: Int) {
+        val st = try { (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.state } catch (e: Exception) { null }
+        if (st == android.bluetooth.BluetoothAdapter.STATE_ON) {
+            statusTv.text = "Bluetooth zapnut, připojuji…"
+            tickHandler.postDelayed({ after() }, 1500)
+            return
+        }
+        if (tries > 24) { statusTv.text = "Bluetooth se nezapnul"; return }
+        tickHandler.postDelayed({ runWhenBtOn(after, tries + 1) }, 500)
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 7) {
             val a = btAfter
             btAfter = null
-            if (resultCode == Activity.RESULT_OK && a != null) a()
+            if (resultCode == Activity.RESULT_OK && a != null) runWhenBtOn(a, 0)
             refresh()
         }
     }
