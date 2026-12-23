@@ -42,12 +42,59 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         return a
     }()
 
+    // trasa jízdy: body se hned zapisují na disk, po ukončení jízdy se uloží k záznamu
+    private static var docs: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
+    private static var curFile: URL { docs.appendingPathComponent("trail_cur.csv") }
+    static func routeURL(_ id: UUID) -> URL { docs.appendingPathComponent("trips").appendingPathComponent("\(id.uuidString).csv") }
+
+    private func appendPoint(_ c: CLLocationCoordinate2D) {
+        trail.append(c)
+        trailN = trail.count
+        let line = String(format: "%.6f,%.6f\n", c.latitude, c.longitude)
+        guard let d = line.data(using: .utf8) else { return }
+        if let h = try? FileHandle(forWritingTo: Self.curFile) {
+            h.seekToEndOfFile()
+            h.write(d)
+            try? h.close()
+        } else {
+            try? d.write(to: Self.curFile)
+        }
+    }
+
+    static func readRoute(_ url: URL) -> [CLLocationCoordinate2D] {
+        guard let s = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return s.split(separator: "\n").compactMap { l in
+            let p = l.split(separator: ",")
+            guard p.count == 2, let a = Double(p[0]), let b = Double(p[1]) else { return nil }
+            return CLLocationCoordinate2D(latitude: a, longitude: b)
+        }
+    }
+
+    func hasRoute(_ id: UUID) -> Bool {
+        let a = try? FileManager.default.attributesOfItem(atPath: Self.routeURL(id).path)
+        return ((a?[.size] as? Int) ?? 0) > 20
+    }
+
+    /// GPX soubor v dočasné složce pro sdílení.
+    func gpxFile(_ t: TripRecord) -> URL? {
+        let pts = Self.readRoute(Self.routeURL(t.id))
+        guard pts.count >= 2 else { return nil }
+        var s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Radar na kolo\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>Jízda \(Self.dateText(t.date))</name><trkseg>\n"
+        for p in pts { s += String(format: "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>\n", p.latitude, p.longitude) }
+        s += "</trkseg></trk>\n</gpx>\n"
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd_HHmm"
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("jizda_\(f.string(from: t.date)).gpx")
+        do { try s.write(to: u, atomically: true, encoding: .utf8); return u } catch { return nil }
+    }
+
     private func saveHistory() {
         if let d = try? JSONEncoder().encode(history) { ud.set(d, forKey: "trip_hist") }
     }
 
     func deleteTrip(_ id: UUID) {
         history.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: Self.routeURL(id))
         saveHistory()
     }
 
@@ -90,6 +137,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         lm.delegate = self
         auth = lm.authorizationStatus
+        if active { trail = Self.readRoute(Self.curFile); trailN = trail.count }
         NotificationCenter.default.addObserver(forName: .radarAlertStarted, object: nil, queue: .main) { [weak self] _ in
             guard let s = self, s.active else { return }
             s.warns += 1
@@ -140,6 +188,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         active = true
         trail = []
         trailN = 0
+        try? FileManager.default.removeItem(at: Self.curFile)
         save()
         update()
     }
@@ -147,8 +196,14 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     func stop() {
         if km >= 0.05 || movingSec >= 10 {
             let d = ud.object(forKey: "trip_start") as? Date ?? Date()
-            history.insert(TripRecord(date: d, km: km, moving: movingSec, maxKmh: maxKmh, ascent: ascent, warns: warns), at: 0)
+            let rec = TripRecord(date: d, km: km, moving: movingSec, maxKmh: maxKmh, ascent: ascent, warns: warns)
+            history.insert(rec, at: 0)
             saveHistory()
+            let dst = Self.routeURL(rec.id)
+            try? FileManager.default.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.moveItem(at: Self.curFile, to: dst)
+        } else {
+            try? FileManager.default.removeItem(at: Self.curFile)
         }
         active = false
         trail = []
@@ -194,10 +249,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if let last = trail.last {
                     far = CLLocation(latitude: last.latitude, longitude: last.longitude).distance(from: l) >= 8
                 }
-                if far && trail.count < 20000 {
-                    trail.append(l.coordinate)
-                    trailN = trail.count
-                }
+                if far && trail.count < 20000 { appendPoint(l.coordinate) }
             }
         }
         if l.verticalAccuracy >= 0 && l.verticalAccuracy < 40 {

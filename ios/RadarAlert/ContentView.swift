@@ -178,6 +178,7 @@ struct ContentView: View {
     @State private var askLoc = false
     @State private var pendingMode = -1
     @State private var following = true
+    @State private var routeTrip: TripRecord? = nil
     @State private var recenter = 0
     @State private var summary = false
     @State private var summaryText = ""
@@ -275,8 +276,15 @@ struct ContentView: View {
                             .font(.system(size: 13)).foregroundColor(fg)
                         Text("Nastoupáno \(Int(t.ascent.rounded())) m · varování \(t.warns)×")
                             .font(.system(size: 13)).foregroundColor(mut)
-                        Button("Smazat") { toDelete = t.id }
-                            .font(.system(size: 13, weight: .semibold)).foregroundColor(warnColor).padding(.top, 4)
+                        HStack(spacing: 24) {
+                            if trip.hasRoute(t.id) {
+                                Button("Zobrazit trasu") { routeTrip = t }
+                                    .font(.system(size: 13, weight: .semibold)).foregroundColor(greenColor)
+                            }
+                            Button("Smazat") { toDelete = t.id }
+                                .font(.system(size: 13, weight: .semibold)).foregroundColor(warnColor)
+                        }
+                        .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -774,9 +782,52 @@ struct ContentView: View {
         } message: {
             Text("Právě jsi připojen k radaru \(radar.radarHw). Pojmenovaný radar „\(radar.radarCustom)“ je jiný.")
         }
+        .sheet(item: $routeTrip) { t in
+            RouteView(trip: t).environmentObject(trip)
+        }
         .sheet(isPresented: $showRename) {
             NavigationStack { RadarNameView() }.environmentObject(radar)
         }
+    }
+}
+
+struct RouteView: View {
+    @EnvironmentObject var trip: TripManager
+    @Environment(\.dismiss) private var dismiss
+    let trip0: TripRecord
+    @State private var gpx: URL? = nil
+    init(trip: TripRecord) { trip0 = trip }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            RouteMap(points: TripManager.readRoute(TripManager.routeURL(trip0.id))).ignoresSafeArea()
+            HStack {
+                Button("Zavřít") { dismiss() }
+                    .font(.system(size: 14, weight: .bold)).foregroundColor(textColor)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(bgColor.opacity(0.9)))
+                Spacer()
+                if let u = gpx {
+                    ShareLink(item: u) { Text("Exportovat GPX") }
+                        .font(.system(size: 14, weight: .bold)).foregroundColor(greenColor)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(bgColor.opacity(0.9)))
+                }
+            }
+            .padding(12)
+            VStack {
+                Spacer()
+                HStack {
+                    Text("\(TripManager.dateText(trip0.date)) · \(String(format: "%.1f", trip0.km).replacingOccurrences(of: ".", with: ",")) km")
+                        .font(.system(size: 13, weight: .bold)).foregroundColor(textColor)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(bgColor.opacity(0.9)))
+                    Spacer()
+                }
+                .padding(12)
+            }
+        }
+        .onAppear { gpx = trip.gpxFile(trip0) }
     }
 }
 

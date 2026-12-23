@@ -92,3 +92,53 @@ struct TripMap: UIViewRepresentable {
         }
     }
 }
+
+/// Uložená trasa jízdy (celá se vejde na obrazovku).
+struct RouteMap: UIViewRepresentable {
+    var points: [CLLocationCoordinate2D]
+
+    func makeCoordinator() -> Coord { Coord() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let m = MKMapView()
+        m.overrideUserInterfaceStyle = .dark
+        m.delegate = context.coordinator
+        m.showsCompass = true
+        guard points.count >= 2 else { return m }
+        let l = MKPolyline(coordinates: points, count: points.count)
+        m.addOverlay(l)
+        let s = MKPointAnnotation(); s.coordinate = points[0]; s.title = "start"
+        let e = MKPointAnnotation(); e.coordinate = points[points.count - 1]; e.title = "cil"
+        m.addAnnotations([s, e])
+        m.setVisibleMapRect(l.boundingMapRect, edgePadding: UIEdgeInsets(top: 110, left: 40, bottom: 90, right: 40), animated: false)
+        return m
+    }
+
+    func updateUIView(_ m: MKMapView, context: Context) {}
+
+    final class Coord: NSObject, MKMapViewDelegate {
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let l = overlay as? MKPolyline {
+                let r = MKPolylineRenderer(polyline: l)
+                r.strokeColor = UIColor(red: 61 / 255, green: 220 / 255, blue: 151 / 255, alpha: 0.95)
+                r.lineWidth = 5
+                r.lineCap = .round
+                r.lineJoin = .round
+                return r
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
+            v.frame = CGRect(x: 0, y: 0, width: 18, height: 18)
+            v.backgroundColor = annotation.title == "start"
+                ? UIColor(red: 61 / 255, green: 220 / 255, blue: 151 / 255, alpha: 1)
+                : UIColor(red: 1, green: 159 / 255, blue: 67 / 255, alpha: 1)
+            v.layer.cornerRadius = 9
+            v.layer.borderWidth = 3
+            v.layer.borderColor = UIColor(red: 14 / 255, green: 20 / 255, blue: 32 / 255, alpha: 1).cgColor
+            return v
+        }
+    }
+}
