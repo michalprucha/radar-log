@@ -677,7 +677,11 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapTripBtn: Button
     private var pendingMode = -1
     private var pendingScan = false
-    private lateinit var btWarn: TextView
+    private lateinit var btBtn: Button
+    private lateinit var btHint: TextView
+    private val btReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { refresh() }
+    }
     private var btAfter: (() -> Unit)? = null
 
     private fun btOn(): Boolean =
@@ -832,13 +836,6 @@ class MainActivity : Activity(), UiListener {
         radarTv.gravity = Gravity.CENTER
         mutedTvs.add(radarTv)
         root.addView(radarTv, lp(2))
-        btWarn = tv("Bluetooth je vypnutý, radar se nepřipojí. Klepni pro zapnutí.", 14f, Color.WHITE, true)
-        btWarn.gravity = Gravity.CENTER
-        btWarn.setPadding(dp(14), dp(10), dp(14), dp(10))
-        btWarn.background = bg(Color.rgb(200, 100, 20), 14)
-        btWarn.visibility = View.GONE
-        btWarn.setOnClickListener { if (ensurePermissions()) askEnableBt { send("auto") } }
-        root.addView(btWarn, lp(10))
         mode = prefs.getInt("startView", 0)
         if (mode == 1 && !hasLocPerm()) mode = 0
         segRow = LinearLayout(this)
@@ -1115,6 +1112,20 @@ class MainActivity : Activity(), UiListener {
                 else askEnableBt { send("connect") { it.putExtra("mac", mac) } }
             }
         }
+        btHint = tv("Bluetooth je vypnutý, radar se bez něj nepřipojí.", 14f, ORANGE, true)
+        btHint.gravity = Gravity.CENTER
+        btHint.visibility = View.GONE
+        modeWrap.addView(btHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        btBtn = Button(this)
+        btBtn.isAllCaps = false
+        btBtn.textSize = 17f
+        btBtn.setTypeface(null, Typeface.BOLD)
+        btBtn.text = "Zapnout Bluetooth"
+        btBtn.setTextColor(BG)
+        btBtn.background = bg(ORANGE, 16)
+        btBtn.visibility = View.GONE
+        btBtn.setOnClickListener { if (ensurePermissions()) askEnableBt { send("auto") } }
+        modeWrap.addView(btBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         modeWrap.addView(reconnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         scanBtn = Button(this)
         scanBtn.isAllCaps = false
@@ -1334,8 +1345,11 @@ class MainActivity : Activity(), UiListener {
         val warn = statusStr.startsWith("Radar odpojen")
         foundBox.visibility = if (conn) View.GONE else View.VISIBLE
         val known = Radars.mac(prefs).isNotEmpty()
-        scanBtn.visibility = if (conn) View.GONE else View.VISIBLE
-        reconnBtn.visibility = if (!conn && known) View.VISIBLE else View.GONE
+        val btOff = !conn && !btOn()
+        btBtn.visibility = if (btOff) View.VISIBLE else View.GONE
+        btHint.visibility = btOff.let { if (it) View.VISIBLE else View.GONE }
+        scanBtn.visibility = if (conn || btOff) View.GONE else View.VISIBLE
+        reconnBtn.visibility = if (!conn && !btOff && known) View.VISIBLE else View.GONE
         lastRadarTv.visibility = reconnBtn.visibility
         if (known) {
             lastRadarTv.text = "Naposledy připojený radar: " + Radars.line(prefs)
@@ -1349,7 +1363,6 @@ class MainActivity : Activity(), UiListener {
             scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
         }
         modeCardV.visibility = if (conn) View.VISIBLE else View.GONE
-        btWarn.visibility = if (!conn && !alertOn && !btOn()) View.VISIBLE else View.GONE
         radarTv.visibility = if (conn) View.VISIBLE else View.GONE
         radarTv.text = Radars.line(prefs) + if (Radars.diff) " · není „" + Radars.custom(prefs) + "“" else ""
         radarTv.setTextColor(if (Radars.diff) ORANGE else mutedNow())
@@ -1473,6 +1486,7 @@ class MainActivity : Activity(), UiListener {
         super.onStart()
         RadarService.ui = this
         started = true
+        try { registerReceiver(btReceiver, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) } catch (e: Exception) {}
         applyMode()
         tickHandler.post(tick)
         statusStr = RadarService.status
@@ -1499,6 +1513,7 @@ class MainActivity : Activity(), UiListener {
         tickHandler.removeCallbacks(tick)
         RadarService.displayWanted = false
         RadarService.instance?.updateGps()
+        try { unregisterReceiver(btReceiver) } catch (e: Exception) {}
         mapWeb?.onPause()
         super.onStop()
     }
