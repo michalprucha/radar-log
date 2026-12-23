@@ -31,6 +31,32 @@ class SpeedView(c: Context) : View(c) {
         set(v) { field = v; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    companion object {
+        private val STOPS = floatArrayOf(0f, 22f, 36f, 48f, 60f)
+        private val COLS = intArrayOf(
+            Color.rgb(61, 220, 151), Color.rgb(163, 230, 53), Color.rgb(255, 212, 59),
+            Color.rgb(255, 159, 67), Color.rgb(255, 77, 77)
+        )
+
+        // barva zóny podle rychlosti: zelená, limetková, žlutá, oranžová, červená
+        fun zone(v: Float): Int {
+            val x = v.coerceIn(0f, 60f)
+            for (i in 0 until STOPS.size - 1) {
+                if (x <= STOPS[i + 1]) {
+                    val t = (x - STOPS[i]) / (STOPS[i + 1] - STOPS[i])
+                    val a = COLS[i]
+                    val b = COLS[i + 1]
+                    return Color.rgb(
+                        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+                        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+                        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
+                    )
+                }
+            }
+            return COLS.last()
+        }
+    }
+
     override fun onDraw(cv: Canvas) {
         val size = minOf(width, height).toFloat()
         val k = size / 300f
@@ -38,43 +64,70 @@ class SpeedView(c: Context) : View(c) {
         val cy = height / 2f
         val r = 124f * k
         val rect = RectF(cx - r, cy - r, cx + r, cy + r)
+        val sp = speed.coerceIn(0f, 60f)
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 12f * k
         p.color = Color.rgb(38, 51, 77)
         cv.drawArc(rect, 135f, 270f, false, p)
-        val sp = speed.coerceIn(0f, 60f)
         if (sp > 0f) {
-            p.color = Color.rgb(61, 220, 151)
-            cv.drawArc(rect, 135f, 270f * sp / 60f, false, p)
+            // oblouk se vybarvuje po malých úsecích podle rychlosti
+            p.strokeCap = Paint.Cap.BUTT
+            var v = 0f
+            while (v < sp) {
+                val e = minOf(sp, v + 0.95f)
+                p.color = zone((v + e) / 2f)
+                cv.drawArc(rect, 135f + 270f * v / 60f, 270f * (e - v) / 60f, false, p)
+                v += 0.8f
+            }
+            p.style = Paint.Style.FILL
+            for (vv in floatArrayOf(0f, sp)) {
+                val a0 = Math.toRadians(135.0 + 270.0 * vv / 60.0)
+                p.color = zone(vv)
+                cv.drawCircle((cx + r * Math.cos(a0)).toFloat(), (cy + r * Math.sin(a0)).toFloat(), 6f * k, p)
+            }
         }
-        p.strokeCap = Paint.Cap.BUTT
+        p.strokeCap = Paint.Cap.ROUND
         p.textAlign = Paint.Align.CENTER
         for (i in 0..60 step 5) {
             val a = Math.toRadians(135.0 + 270.0 * i / 60.0)
             val big = i % 10 == 0
+            val on = i <= sp
             val r0 = r - 12f * k
             val r1 = r - (if (big) 26f else 21f) * k
             p.style = Paint.Style.STROKE
-            p.strokeWidth = (if (big) 2f else 1f) * k
-            p.color = Color.argb(if (big) 230 else 120, 154, 167, 189)
+            p.strokeWidth = (if (big) 2.5f else 1.2f) * k
+            p.color = zone(i.toFloat())
+            p.alpha = if (on) (if (big) 255 else 170) else (if (big) 115 else 60)
             cv.drawLine((cx + r0 * Math.cos(a)).toFloat(), (cy + r0 * Math.sin(a)).toFloat(),
                 (cx + r1 * Math.cos(a)).toFloat(), (cy + r1 * Math.sin(a)).toFloat(), p)
             if (big) {
                 val rt = r - 42f * k
                 p.style = Paint.Style.FILL
                 p.textSize = 12f * k * 1.1f
-                p.color = Color.rgb(154, 167, 189)
+                p.isFakeBoldText = true
+                p.color = zone(i.toFloat())
+                p.alpha = if (on) 255 else 140
                 cv.drawText(i.toString(), (cx + rt * Math.cos(a)).toFloat(), (cy + rt * Math.sin(a)).toFloat() + 4f * k, p)
+                p.isFakeBoldText = false
             }
         }
+        p.alpha = 255
         val a = Math.toRadians(135.0 + 270.0 * sp / 60.0)
         val rn = r - 6f * k
+        val nx = (cx + rn * Math.cos(a)).toFloat()
+        val ny = (cy + rn * Math.sin(a)).toFloat()
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
+        val zc = zone(sp)
+        // záře kolem ručičky
+        p.strokeWidth = 12f * k
+        p.color = zc
+        p.alpha = 60
+        cv.drawLine(cx, cy, nx, ny, p)
+        p.alpha = 255
         p.strokeWidth = 5f * k
-        p.color = Color.rgb(61, 220, 151)
-        cv.drawLine(cx, cy, (cx + rn * Math.cos(a)).toFloat(), (cy + rn * Math.sin(a)).toFloat(), p)
+        cv.drawLine(cx, cy, nx, ny, p)
         p.style = Paint.Style.FILL
         p.color = Color.rgb(14, 20, 32)
         cv.drawCircle(cx, cy, 64f * k, p)
@@ -325,6 +378,7 @@ class MainActivity : Activity(), UiListener {
         if (!::speedTv.isInitialized) return
         val has = Trip.hasFix()
         speedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
+        speedTv.setTextColor(if (has) SpeedView.zone(Trip.speed) else TXT)
         speedView.speed = if (has) Trip.speed else 0f
         kmTv.text = Trip.kmText() + " km"
         kmTv.setTextColor(if (Trip.active) GREEN else TXT)

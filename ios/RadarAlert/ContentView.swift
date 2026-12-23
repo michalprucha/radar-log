@@ -74,6 +74,20 @@ struct ExpiryView: View {
     }
 }
 
+// barva zóny podle rychlosti: zelená, limetková, žlutá, oranžová, červená
+func speedZoneColor(_ v: Double) -> Color {
+    let stops: [(Double, (Double, Double, Double))] = [
+        (0, (61, 220, 151)), (22, (163, 230, 53)), (36, (255, 212, 59)), (48, (255, 159, 67)), (60, (255, 77, 77))
+    ]
+    let x = min(max(v, 0), 60)
+    for i in 0..<(stops.count - 1) where x <= stops[i + 1].0 {
+        let t = (x - stops[i].0) / (stops[i + 1].0 - stops[i].0)
+        let a = stops[i].1, b = stops[i + 1].1
+        return Color(red: (a.0 + (b.0 - a.0) * t) / 255, green: (a.1 + (b.1 - a.1) * t) / 255, blue: (a.2 + (b.2 - a.2) * t) / 255)
+    }
+    return Color(red: 1, green: 77 / 255, blue: 77 / 255)
+}
+
 struct SpeedGauge: View {
     let speed: Double
     var body: some View {
@@ -94,28 +108,48 @@ struct SpeedGauge: View {
                 return p
             }
             let sp = min(max(speed, 0), 60)
-            let style = StrokeStyle(lineWidth: 12 * k, lineCap: .round)
-            ctx.stroke(arc(135, 405), with: .color(Color(red: 38 / 255, green: 51 / 255, blue: 77 / 255)), style: style)
-            if sp > 0 { ctx.stroke(arc(135, 135 + 270 * sp / 60), with: .color(greenColor), style: style) }
+            let track = Color(red: 38 / 255, green: 51 / 255, blue: 77 / 255)
+            ctx.stroke(arc(135, 405), with: .color(track), style: StrokeStyle(lineWidth: 12 * k, lineCap: .round))
+            if sp > 0 {
+                // oblouk se vybarvuje po malých úsecích podle rychlosti
+                var v = 0.0
+                while v < sp {
+                    let e = min(sp, v + 0.95)
+                    ctx.stroke(arc(135 + 270 * v / 60, 135 + 270 * e / 60),
+                               with: .color(speedZoneColor((v + e) / 2)), style: StrokeStyle(lineWidth: 12 * k, lineCap: .butt))
+                    v += 0.8
+                }
+                for vv in [0.0, sp] {
+                    let q = pt(135 + 270 * vv / 60, r)
+                    ctx.fill(Path(ellipseIn: CGRect(x: q.x - 6 * k, y: q.y - 6 * k, width: 12 * k, height: 12 * k)),
+                             with: .color(speedZoneColor(vv)))
+                }
+            }
             for i in stride(from: 0, through: 60, by: 5) {
                 let a = 135 + 270 * Double(i) / 60
                 let big = i % 10 == 0
+                let on = Double(i) <= sp
                 var t = Path()
                 t.move(to: pt(a, r - 12 * k))
                 t.addLine(to: pt(a, r - (big ? 26 : 21) * k))
-                ctx.stroke(t, with: .color(mutedColor.opacity(big ? 0.9 : 0.45)), lineWidth: (big ? 2 : 1) * k)
+                ctx.stroke(t, with: .color(speedZoneColor(Double(i)).opacity(on ? (big ? 1 : 0.67) : (big ? 0.45 : 0.24))),
+                           style: StrokeStyle(lineWidth: (big ? 2.5 : 1.2) * k, lineCap: .round))
                 if big {
-                    ctx.draw(Text("\(i)").font(.system(size: 13 * k, weight: .semibold)).foregroundColor(mutedColor), at: pt(a, r - 42 * k))
+                    ctx.draw(Text("\(i)").font(.system(size: 13 * k, weight: .bold))
+                                .foregroundColor(speedZoneColor(Double(i)).opacity(on ? 1 : 0.55)), at: pt(a, r - 42 * k))
                 }
             }
             let a = 135 + 270 * sp / 60
             var n = Path()
             n.move(to: c)
             n.addLine(to: pt(a, r - 6 * k))
-            ctx.stroke(n, with: .color(greenColor), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
+            let zc = speedZoneColor(sp)
+            // záře kolem ručičky
+            ctx.stroke(n, with: .color(zc.opacity(0.24)), style: StrokeStyle(lineWidth: 12 * k, lineCap: .round))
+            ctx.stroke(n, with: .color(zc), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
             let disc = Path(ellipseIn: CGRect(x: c.x - 64 * k, y: c.y - 64 * k, width: 128 * k, height: 128 * k))
             ctx.fill(disc, with: .color(bgColor))
-            ctx.stroke(disc, with: .color(Color(red: 38 / 255, green: 51 / 255, blue: 77 / 255)), lineWidth: 2 * k)
+            ctx.stroke(disc, with: .color(track), lineWidth: 2 * k)
         }
     }
 }
@@ -201,7 +235,7 @@ struct ContentView: View {
                     SpeedGauge(speed: has ? trip.speed : 0).frame(width: 290, height: 290)
                     VStack(spacing: 0) {
                         Text(has ? "\(Int(trip.speed.rounded()))" : "–")
-                            .font(.system(size: 76, weight: .bold)).foregroundColor(fg)
+                            .font(.system(size: 76, weight: .bold)).foregroundColor(has ? speedZoneColor(trip.speed) : fg)
                         Text("km/h").font(.system(size: 14)).foregroundColor(mut)
                     }
                 }
