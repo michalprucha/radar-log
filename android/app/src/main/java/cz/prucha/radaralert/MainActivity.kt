@@ -676,6 +676,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapCenter: TextView
     private lateinit var mapTripBtn: Button
     private var pendingMode = -1
+    private var pendingScan = false
     private lateinit var tripsBox: LinearLayout
     private lateinit var tripBanner: LinearLayout
     private lateinit var bannerTv: TextView
@@ -1078,7 +1079,7 @@ class MainActivity : Activity(), UiListener {
         scanBtn.text = "Hledat radar"
         scanBtn.setTextColor(BG)
         scanBtn.background = bg(GREEN, 16)
-        scanBtn.setOnClickListener { if (ensurePermissions()) send("scan") }
+        scanBtn.setOnClickListener { pendingScan = true; if (ensurePermissions()) { pendingScan = false; send("scan") } }
         modeWrap.addView(scanBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
         modeCardV = mc
         root.addView(modeWrap, lp(8))
@@ -1414,7 +1415,7 @@ class MainActivity : Activity(), UiListener {
         } else {
             checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         }
-        if (bt) send("auto") else statusTv.text = "Povol Bluetooth v nastavení aplikace"
+        if (bt) { if (pendingScan) { pendingScan = false; send("scan") } else send("auto") } else statusTv.text = "Povol Bluetooth v nastavení aplikace"
     }
 
     override fun onStart() {

@@ -109,6 +109,7 @@ class RadarService : Service() {
     private var started = false
     private var streamSeen = 0
     private var linked = false
+    private var scanGen = 0
     private var userDisconnected = false
 
     private var scanner: BluetoothLeScanner? = null
@@ -536,13 +537,20 @@ class RadarService : Service() {
     // ---------- scan ----------
     private val scanCb = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.device.name ?: return
+            val name = result.scanRecord?.deviceName ?: result.device.name ?: return
             val mac = result.device.address
             main.post {
                 if (!foundMap.containsKey(mac)) {
                     foundMap[mac] = name
                     publishFound()
                 }
+            }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            main.post {
+                log("scan selhal, kód $errorCode")
+                setStatus("Hledání selhalo (kód $errorCode), zkus to znovu")
             }
         }
     }
@@ -558,10 +566,14 @@ class RadarService : Service() {
         (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
     private fun startScan() {
-        if (linked) {
+        if (linked && gatt != null) {
             log("hledání ignorováno, radar je připojen")
             return
         }
+        linked = false
+        stopScan()
+        scanGen++
+        val gen = scanGen
         val ad = adapter()
         if (ad == null || !ad.isEnabled) {
             setStatus("Zapni Bluetooth")
@@ -576,7 +588,9 @@ class RadarService : Service() {
             log("scan: " + e.message)
         }
         setStatus("Hledám…")
+        log("scan: start")
         main.postDelayed({
+            if (gen != scanGen) return@postDelayed
             stopScan()
             if (gatt == null) setStatus(if (foundMap.isEmpty()) "Radar nenalezen" else "Vyber radar")
         }, 15000)
