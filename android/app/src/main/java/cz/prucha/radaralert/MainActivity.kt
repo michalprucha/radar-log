@@ -1140,7 +1140,7 @@ class MainActivity : Activity(), UiListener {
         btBtn.setTextColor(BG)
         btBtn.background = bg(ORANGE, 16)
         btBtn.visibility = View.GONE
-        btBtn.setOnClickListener { if (ensurePermissions()) askEnableBt { send("auto") } }
+        btBtn.setOnClickListener { if (ensurePermissions()) askEnableBt { } }
         modeWrap.addView(btBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         modeWrap.addView(reconnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
         scanBtn = Button(this)

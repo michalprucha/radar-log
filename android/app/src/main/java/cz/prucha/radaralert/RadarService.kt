@@ -111,6 +111,34 @@ class RadarService : Service() {
     private var linked = false
     private var scanGen = 0
     private var scanRetry = 0
+    private var lastConnectMs = 0L
+
+    // Bluetooth zapnutý/vypnutý kdykoli (i v systému): uklidí staré spojení a po zapnutí se samo připojí
+    private val btRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            val st = i?.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1) ?: return
+            if (st == android.bluetooth.BluetoothAdapter.STATE_OFF) {
+                log("Bluetooth vypnut")
+                main.removeCallbacks(batTick)
+                stopWatch()
+                setAlert(false)
+                linked = false
+                started = false
+                c02 = null
+                c03 = null
+                try { gatt?.close() } catch (e: Exception) {}
+                gatt = null
+                setStatus("Zapni Bluetooth")
+            } else if (st == android.bluetooth.BluetoothAdapter.STATE_ON) {
+                val mac = prefs.getString("mac", null)
+                if (mac != null && !userDisconnected) {
+                    log("Bluetooth zapnut, připojuji")
+                    setStatus("Bluetooth zapnut, připojuji…")
+                    main.postDelayed({ if (!linked && !userDisconnected && gatt == null) connect(mac) }, 1500)
+                }
+            }
+        }
+    }
     private var userDisconnected = false
 
     private var scanner: BluetoothLeScanner? = null
@@ -212,6 +240,7 @@ class RadarService : Service() {
         instance = this
         Trip.dir = filesDir
         Trip.load(prefs)
+        try { registerReceiver(btRx, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) } catch (e: Exception) {}
         startFg()
         updateGps()
     }
@@ -239,6 +268,7 @@ class RadarService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(btRx) } catch (e: Exception) {}
         stopGps()
         instance = null
         stopScan()
@@ -615,6 +645,8 @@ class RadarService : Service() {
 
     // ---------- connection ----------
     private fun connect(mac: String) {
+        if (gatt != null && System.currentTimeMillis() - lastConnectMs < 4000) return
+        lastConnectMs = System.currentTimeMillis()
         stopScan()
         userDisconnected = false
         prefs.edit().putString("mac", mac).apply()
@@ -671,7 +703,7 @@ class RadarService : Service() {
 
     private fun reconnectLater(dev: BluetoothDevice, delay: Long) {
         main.postDelayed({
-            if (!userDisconnected) {
+            if (!userDisconnected && adapter()?.isEnabled == true) {
                 try {
                     gatt = dev.connectGatt(this, true, cb, BluetoothDevice.TRANSPORT_LE)
                 } catch (e: Exception) {
