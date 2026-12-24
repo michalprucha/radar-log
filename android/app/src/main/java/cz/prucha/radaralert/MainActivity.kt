@@ -591,7 +591,8 @@ class MainActivity : Activity(), UiListener {
         val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null)
         val names = listOf("Gravel", "Silnice", "Trek")
         var prof = 0
-        var wp: List<DoubleArray>? = null
+        var base: List<DoubleArray>? = null
+        var loop = false
         var res: BRouter.Result? = null
         var seq = 0
         val panel = LinearLayout(this)
@@ -601,7 +602,7 @@ class MainActivity : Activity(), UiListener {
         val pills = LinearLayout(this)
         pills.orientation = LinearLayout.HORIZONTAL
         val pillViews = ArrayList<TextView>()
-        val status = tv("Klepni do mapy: nejdřív start (zelená), potom cíl (oranžová). Body jde přetáhnout.", 13f, MUTED)
+        val status = tv("Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vrátí trasu do startu.", 13f, MUTED)
         val stats = tv("", 18f, TXT, true)
         val surfBar = LinearLayout(this)
         surfBar.orientation = LinearLayout.HORIZONTAL
@@ -628,7 +629,7 @@ class MainActivity : Activity(), UiListener {
             val loc = java.util.Locale("cs")
             val min = Math.round(r.timeS / 60.0).toInt()
             stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
-            status.text = if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof] + " · trasa z brouter.de"
+            status.text = (if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
             val tot = r.surface.sum().coerceAtLeast(1.0)
             val cols = intArrayOf(Color.rgb(107, 122, 153), Color.rgb(224, 164, 88), Color.rgb(138, 106, 63), Color.rgb(58, 69, 96))
             val lab = arrayOf("Asfalt", "Štěrk", "Terén", "Neznámé")
@@ -643,7 +644,8 @@ class MainActivity : Activity(), UiListener {
             styleSave()
         }
         fun compute() {
-            val pts = wp ?: return
+            val b0 = base ?: return
+            val pts = if (loop) b0 + b0[0] else b0
             val my = ++seq
             status.text = "Počítám trasu…"
             Thread {
@@ -668,10 +670,19 @@ class MainActivity : Activity(), UiListener {
         for (i in names.indices) {
             val p = tv(names[i], 14f, MUTED, true)
             p.setPadding(dp(16), dp(8), dp(16), dp(8))
-            p.setOnClickListener { prof = i; stylePills(); if (wp != null) compute() }
+            p.setOnClickListener { prof = i; stylePills(); if (base != null) compute() }
             pillViews.add(p)
             pills.addView(p, LinearLayout.LayoutParams(-2, -2).also { it.rightMargin = dp(8) })
         }
+        val loopPill = tv("↺ Okruh", 14f, MUTED, true)
+        loopPill.setPadding(dp(16), dp(8), dp(16), dp(8))
+        fun styleLoop() {
+            loopPill.setTextColor(if (loop) GREEN else MUTED)
+            loopPill.background = if (loop) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+        }
+        loopPill.setOnClickListener { loop = !loop; styleLoop(); if (base != null) compute() }
+        pills.addView(loopPill, LinearLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(8) })
+        styleLoop()
         stylePills()
         styleSave()
         class PH {
@@ -688,7 +699,10 @@ class MainActivity : Activity(), UiListener {
                 runOnUiThread {
                     try {
                         val a = org.json.JSONArray(s)
-                        wp = listOf(doubleArrayOf(a.getDouble(0), a.getDouble(1)), doubleArrayOf(a.getDouble(2), a.getDouble(3)))
+                        val l = ArrayList<DoubleArray>()
+                        var i = 0
+                        while (i + 1 < a.length()) { l.add(doubleArrayOf(a.getDouble(i), a.getDouble(i + 1))); i += 2 }
+                        base = l
                         compute()
                     } catch (e: Exception) { status.text = "Špatné body trasy" }
                 }
@@ -712,13 +726,13 @@ class MainActivity : Activity(), UiListener {
         bar.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
         bar.addView(pillBtn("Smazat body", MUTED) {
             seq++
-            wp = null
+            base = null
             res = null
             w.evaluateJavascript("X()", null)
             stats.text = ""
             surfBar.removeAllViews()
             surfTxt.text = ""
-            status.text = "Klepni do mapy: nejdřív start (zelená), potom cíl (oranžová). Body jde přetáhnout."
+            status.text = "Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vrátí trasu do startu."
             styleSave()
         })
         fl.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))

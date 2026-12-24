@@ -54,15 +54,17 @@ function R(a){
   L.circleMarker(ll[ll.length-1],{radius:8,color:'#0E1420',weight:3,fillColor:'#FF9F43',fillOpacity:1}).addTo(map);
   map.fitBounds(routeLine.getBounds(),{padding:[40,110]});
 }
-var plan=location.search.indexOf('plan')>=0,pins=[null,null],pline=null,pfit=true;
-function pinIc(c){return L.divIcon({className:'',iconSize:[28,28],iconAnchor:[14,14],html:'<div style="width:28px;height:28px;border-radius:50%;background:'+c+';border:4px solid #0E1420;box-sizing:border-box"></div>'})}
-function planRep(){if(pins[0]&&pins[1]&&window.Host){var a=pins[0].getLatLng(),b=pins[1].getLatLng();Host.plan(JSON.stringify([a.lat,a.lng,b.lat,b.lng]))}}
-function setPin(i,ll,rep){
-  if(pins[i]){pins[i].setLatLng(ll)}
-  else{var m=L.marker(ll,{draggable:true,icon:pinIc(i?'#FF9F43':'#3DDC97')}).addTo(map);m.on('dragend',function(){pfit=false;planRep()});pins[i]=m}
-  if(rep)planRep();
+var plan=location.search.indexOf('plan')>=0,W=[],pline=null,pfit=true;
+function pinIc(c,sz){return L.divIcon({className:'',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2],html:'<div style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:'+c+';border:4px solid #0E1420;box-sizing:border-box"></div>'})}
+function planRep(){if(W.length>=2&&window.Host){var a=[];W.forEach(function(m){var l=m.getLatLng();a.push(l.lat,l.lng)});Host.plan(JSON.stringify(a))}}
+function recolor(){W.forEach(function(m,i){var last=i==W.length-1&&W.length>1;m.setIcon(i==0?pinIc('#3DDC97',28):last?pinIc('#FF9F43',28):pinIc('#4DA3FF',22))})}
+function addPin(i,ll){
+  var m=L.marker(ll,{draggable:true,icon:pinIc('#4DA3FF',22)}).addTo(map);
+  m.on('dragend',function(){pfit=false;planRep()});
+  m.on('click',function(e){L.DomEvent.stopPropagation(e);var k=W.indexOf(m);if(k>0&&k<W.length-1){map.removeLayer(m);W.splice(k,1);recolor();pfit=false;planRep()}});
+  W.splice(i,0,m);recolor();
 }
-function S(lat,lon){setPin(0,[lat,lon],true)}
+function S(lat,lon){if(W.length)W[0].setLatLng([lat,lon]);else addPin(0,[lat,lon]);planRep()}
 function V(lat,lon,z){map.setView([lat,lon],z)}
 function Y(){if(pline){map.removeLayer(pline);pline=null}}
 function Z(a){
@@ -71,7 +73,22 @@ function Z(a){
   pline=L.polyline(ll,{color:'#4DA3FF',weight:6,opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(map);
   if(pfit){map.fitBounds(pline.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
 }
-function X(){Y();for(var i=0;i<2;i++){if(pins[i]){map.removeLayer(pins[i]);pins[i]=null}}pfit=true}
-if(plan)map.on('click',function(e){pfit=true;if(!pins[0])setPin(0,e.latlng,true);else setPin(1,e.latlng,true)});
+function X(){Y();W.forEach(function(m){map.removeLayer(m)});W=[];pfit=true}
+function addVia(ll){
+  var best=1,bc=1e18;
+  for(var k=1;k<W.length;k++){
+    var a=W[k-1].getLatLng(),b=W[k].getLatLng();
+    var c=a.distanceTo(ll)+ll.distanceTo(b)-a.distanceTo(b);
+    if(c<bc){bc=c;best=k}
+  }
+  addPin(best,ll);
+}
+if(plan)map.on('click',function(e){
+  pfit=true;
+  if(W.length==0)addPin(0,e.latlng);
+  else if(W.length==1)addPin(1,e.latlng);
+  else addVia(e.latlng);
+  planRep();
+});
 if(window.Host){var q=location.search;if(q.indexOf('plan')>=0)Host.planReady();else if(q.indexOf('route')>=0)Host.routeReady();else Host.ready();}
 </script></body></html>
