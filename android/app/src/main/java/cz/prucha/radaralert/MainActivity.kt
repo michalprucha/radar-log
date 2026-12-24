@@ -974,9 +974,10 @@ class MainActivity : Activity(), UiListener {
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
         st.userAgentString = st.userAgentString + " RadarAlert/1.44"
-        val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null)
-        val names = listOf("Gravel", "Silnice", "Trek")
-        var prof = when (edit?.profile) { "fastbike" -> 1; "trekking" -> 2; else -> 0 }
+        val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null,
+            "fastbike-lowtraffic" to "trekking", "fastbike-verylowtraffic" to "trekking", "safety" to "trekking")
+        val names = listOf("Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné")
+        var prof = Math.max(0, profs.indexOfFirst { it.first == edit?.profile })
         var base: List<DoubleArray>? = null
         var loop = ed?.second ?: false
         var destName = ""
@@ -1186,7 +1187,10 @@ class MainActivity : Activity(), UiListener {
         sRow.addView(sBtn, LinearLayout.LayoutParams(-2, -1).also { it.leftMargin = dp(8) })
         top.addView(sRow)
         fl.addView(top, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        panel.addView(pills)
+        val pillsScroll = android.widget.HorizontalScrollView(this)
+        pillsScroll.isHorizontalScrollBarEnabled = false
+        pillsScroll.addView(pills)
+        panel.addView(pillsScroll)
         panel.addView(stats, lp(10))
         panel.addView(surfBar, LinearLayout.LayoutParams(-1, dp(10)).also { it.topMargin = dp(8) })
         panel.addView(surfTxt, lp(6))
