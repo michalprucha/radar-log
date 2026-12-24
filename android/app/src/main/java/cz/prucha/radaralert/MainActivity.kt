@@ -577,6 +577,192 @@ class MainActivity : Activity(), UiListener {
         dlg.show()
     }
 
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun showPlanner() {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val fl = android.widget.FrameLayout(this)
+        fl.setBackgroundColor(BG)
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.44"
+        val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null)
+        val names = listOf("Gravel", "Silnice", "Trek")
+        var prof = 0
+        var wp: List<DoubleArray>? = null
+        var res: BRouter.Result? = null
+        var seq = 0
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(16), dp(14), dp(16), dp(16))
+        panel.background = bg(Color.rgb(23, 32, 51), 20, BORDER)
+        val pills = LinearLayout(this)
+        pills.orientation = LinearLayout.HORIZONTAL
+        val pillViews = ArrayList<TextView>()
+        val status = tv("Klepni do mapy: nejdřív start (zelená), potom cíl (oranžová). Body jde přetáhnout.", 13f, MUTED)
+        val stats = tv("", 18f, TXT, true)
+        val surfBar = LinearLayout(this)
+        surfBar.orientation = LinearLayout.HORIZONTAL
+        surfBar.background = bg(Color.rgb(14, 20, 32), 5)
+        val surfTxt = tv("", 12f, MUTED)
+        val saveBtn = tv("Uložit GPX", 15f, BG, true)
+        saveBtn.gravity = Gravity.CENTER
+        fun styleSave() {
+            saveBtn.background = bg(GREEN, 14)
+            saveBtn.alpha = if (res != null) 1f else 0.35f
+        }
+        fun stylePills() {
+            for ((i, p) in pillViews.withIndex()) {
+                p.setTextColor(if (i == prof) GREEN else MUTED)
+                p.background = if (i == prof) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+            }
+        }
+        fun show(r: BRouter.Result) {
+            res = r
+            val sb = StringBuilder("Z([")
+            for ((i, p) in r.pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
+            sb.append("])")
+            w.evaluateJavascript(sb.toString(), null)
+            val loc = java.util.Locale("cs")
+            val min = Math.round(r.timeS / 60.0).toInt()
+            stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
+            status.text = if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof] + " · trasa z brouter.de"
+            val tot = r.surface.sum().coerceAtLeast(1.0)
+            val cols = intArrayOf(Color.rgb(107, 122, 153), Color.rgb(224, 164, 88), Color.rgb(138, 106, 63), Color.rgb(58, 69, 96))
+            val lab = arrayOf("Asfalt", "Štěrk", "Terén", "Neznámé")
+            surfBar.removeAllViews()
+            val parts = ArrayList<String>()
+            for (i in 0..3) {
+                val f = r.surface[i] / tot
+                if (f > 0.004) surfBar.addView(android.view.View(this).also { it.setBackgroundColor(cols[i]) }, LinearLayout.LayoutParams(0, -1, f.toFloat()))
+                if (f >= 0.01) parts.add(lab[i] + " " + Math.round(f * 100) + " %")
+            }
+            surfTxt.text = parts.joinToString(" · ")
+            styleSave()
+        }
+        fun compute() {
+            val pts = wp ?: return
+            val my = ++seq
+            status.text = "Počítám trasu…"
+            Thread {
+                try {
+                    val r = BRouter.route(pts, profs[prof].first, profs[prof].second)
+                    runOnUiThread { if (my == seq && dlg.isShowing) show(r) }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (my == seq && dlg.isShowing) {
+                            res = null
+                            styleSave()
+                            stats.text = ""
+                            surfBar.removeAllViews()
+                            surfTxt.text = ""
+                            w.evaluateJavascript("Y()", null)
+                            status.text = "Trasu se nepodařilo spočítat: " + (e.message ?: e.javaClass.simpleName)
+                        }
+                    }
+                }
+            }.start()
+        }
+        for (i in names.indices) {
+            val p = tv(names[i], 14f, MUTED, true)
+            p.setPadding(dp(16), dp(8), dp(16), dp(8))
+            p.setOnClickListener { prof = i; stylePills(); if (wp != null) compute() }
+            pillViews.add(p)
+            pills.addView(p, LinearLayout.LayoutParams(-2, -2).also { it.rightMargin = dp(8) })
+        }
+        stylePills()
+        styleSave()
+        class PH {
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+            @android.webkit.JavascriptInterface fun planReady() {
+                runOnUiThread {
+                    if (!Trip.lat.isNaN()) {
+                        w.evaluateJavascript("V(${Trip.lat},${Trip.lon},14);S(${Trip.lat},${Trip.lon})", null)
+                    }
+                }
+            }
+            @android.webkit.JavascriptInterface fun plan(s: String) {
+                runOnUiThread {
+                    try {
+                        val a = org.json.JSONArray(s)
+                        wp = listOf(doubleArrayOf(a.getDouble(0), a.getDouble(1)), doubleArrayOf(a.getDouble(2), a.getDouble(3)))
+                        compute()
+                    } catch (e: Exception) { status.text = "Špatné body trasy" }
+                }
+            }
+        }
+        w.addJavascriptInterface(PH(), "Host")
+        w.webViewClient = android.webkit.WebViewClient()
+        w.loadUrl("file:///android_asset/map.html?plan")
+        fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setPadding(dp(12), dp(36), dp(12), 0)
+        fun pillBtn(txt: String, col: Int, fn: () -> Unit): TextView {
+            val b = tv(txt, 14f, col, true)
+            b.setPadding(dp(16), dp(10), dp(16), dp(10))
+            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.setOnClickListener { fn() }
+            return b
+        }
+        bar.addView(pillBtn("Zavřít", TXT) { dlg.dismiss() })
+        bar.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(pillBtn("Smazat body", MUTED) {
+            seq++
+            wp = null
+            res = null
+            w.evaluateJavascript("X()", null)
+            stats.text = ""
+            surfBar.removeAllViews()
+            surfTxt.text = ""
+            status.text = "Klepni do mapy: nejdřív start (zelená), potom cíl (oranžová). Body jde přetáhnout."
+            styleSave()
+        })
+        fl.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        panel.addView(pills)
+        panel.addView(stats, lp(10))
+        panel.addView(surfBar, LinearLayout.LayoutParams(-1, dp(10)).also { it.topMargin = dp(8) })
+        panel.addView(surfTxt, lp(6))
+        panel.addView(status, lp(8))
+        saveBtn.setOnClickListener {
+            val r = res
+            if (r == null) {
+                android.widget.Toast.makeText(this, "Nejdřív naplánuj trasu", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(java.util.Date())
+                val nm = "trasa_" + names[prof].lowercase() + "_" + Math.round(r.lengthM / 1000.0) + "km_" + stamp
+                saveGpxData(nm + ".gpx", BRouter.gpx("Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.pts))
+            }
+        }
+        panel.addView(saveBtn, LinearLayout.LayoutParams(-1, dp(50)).also { it.topMargin = dp(12) })
+        fl.addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        dlg.setContentView(fl)
+        dlg.setOnDismissListener { seq++; w.destroy() }
+        dlg.show()
+    }
+
+    private fun saveGpxData(name: String, data: String) {
+        try {
+            val cv = android.content.ContentValues()
+            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/gpx+xml")
+            cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download")
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+            if (uri == null) throw Exception("uri")
+            contentResolver.openOutputStream(uri)?.use { it.write(data.toByteArray()) }
+            android.widget.Toast.makeText(this, "Uloženo do Stažené: $name", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            val i = Intent(Intent.ACTION_SEND)
+            i.type = "text/plain"
+            i.putExtra(Intent.EXTRA_SUBJECT, name)
+            i.putExtra(Intent.EXTRA_TEXT, data)
+            startActivity(Intent.createChooser(i, "Exportovat trasu (GPX)"))
+        }
+    }
+
     private fun saveGpx(t: Long) {
         val name = "jizda_" + java.text.SimpleDateFormat("yyyy-MM-dd_HHmm", java.util.Locale.US).format(java.util.Date(t)) + ".gpx"
         val data = Trip.gpx(t)
@@ -1039,6 +1225,15 @@ class MainActivity : Activity(), UiListener {
         mapTripBtn.setTypeface(null, Typeface.BOLD)
         mapTripBtn.setOnClickListener { onTripButton() }
         mapBox.addView(mapTripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(10) })
+        val planBtn = Button(this)
+        planBtn.isAllCaps = false
+        planBtn.textSize = 15f
+        planBtn.setTypeface(null, Typeface.BOLD)
+        planBtn.text = "Naplánovat trasu"
+        planBtn.setTextColor(TXT)
+        planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
+        planBtn.setOnClickListener { showPlanner() }
+        mapBox.addView(planBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
         root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
