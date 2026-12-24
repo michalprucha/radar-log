@@ -197,6 +197,7 @@ struct ContentView: View {
     @State private var plannerEdit: Plan? = nil
     @State private var showRoutes = false
     @State private var navMsg: String? = nil
+    @State private var navFull = true
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
@@ -340,8 +341,22 @@ struct ContentView: View {
         }
     }
 
+    private var tripMapView: some View {
+        TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following, navPts: nav.pts, navCls: nav.cls, navVersion: nav.version)
+    }
+
+    private var fullNav: Bool { mode == 3 && nav.active && navFull }
+
     @ViewBuilder private var navBanner: some View {
         VStack(spacing: 4) {
+            navBannerCard
+            Text("Navigace · zbývá \(nav.distText(max(0, nav.totalM - nav.progressM)))" + (navMsg.map { " · " + $0 } ?? ""))
+                .font(.system(size: 12)).foregroundColor(mutedColor)
+        }
+    }
+
+    @ViewBuilder private var navBannerCard: some View {
+        Group {
             if nav.off {
                 Button { reroute() } label: {
                     HStack {
@@ -373,8 +388,79 @@ struct ContentView: View {
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 20 / 255, green: 110 / 255, blue: 75 / 255)))
             }
-            Text("Navigace · zbývá \(nav.distText(max(0, nav.totalM - nav.progressM)))" + (navMsg.map { " · " + $0 } ?? ""))
-                .font(.system(size: 12)).foregroundColor(mutedColor)
+        }
+    }
+
+    private func fullChip(_ big: String, _ sub: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(big).font(.system(size: 19, weight: .bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.7)
+            Text(sub).font(.system(size: 11)).foregroundColor(mutedColor)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(surfColor))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
+    }
+
+    private func roundBtn(_ sym: String, _ fn: @escaping () -> Void) -> some View {
+        Button(action: fn) {
+            Image(systemName: sym).font(.system(size: 19)).foregroundColor(textColor)
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(bgColor.opacity(0.92)))
+                .overlay(Circle().stroke(borderColor, lineWidth: 1))
+        }
+    }
+
+    /// Navigace na celou obrazovku: mapa, banner nahoře, údaje a tlačítka dole.
+    @ViewBuilder private var navFullView: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let has = trip.hasFix
+            ZStack {
+                tripMapView.ignoresSafeArea()
+                VStack(spacing: 0) {
+                    navBannerCard.padding(.horizontal, 10).padding(.top, 6)
+                    HStack {
+                        Spacer()
+                        VStack(spacing: 10) {
+                            roundBtn("location.fill") { recenter += 1; following = true }.opacity(following ? 0.55 : 1)
+                            roundBtn(nav.voiceOn ? "speaker.wave.2" : "speaker.slash") { nav.voiceOn.toggle() }
+                            roundBtn("arrow.down.right.and.arrow.up.left") { navFull = false }
+                        }
+                        .padding(.trailing, 10).padding(.top, 12)
+                    }
+                    Spacer()
+                    if radar.alert && radar.carCount > 0 {
+                        HStack {
+                            Text(radar.carCount > 1 ? "Auta za tebou (\(radar.carCount))" : "Auto za tebou" + (radar.carDist >= 0 ? ", \(radar.carDist) m" : ""))
+                                .font(.system(size: 15, weight: .bold)).foregroundColor(.white)
+                                .padding(.horizontal, 14).padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 14).fill(alertColor))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10).padding(.bottom, 8)
+                    }
+                    VStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            fullChip(has ? "\(Int(trip.speed.rounded()))" : "–", "km/h", has ? speedZoneColor(trip.speed) : textColor)
+                            fullChip(nav.distText(max(0, nav.totalM - nav.progressM)), "zbývá", textColor)
+                            fullChip("\(trip.kmText) km", "ujeto", textColor)
+                        }
+                        Text(trip.active ? "Jízda běží · \(trip.timeText) · \(trip.kmText) km" : (trip.coord != nil ? "Jízda neběží · GPS jen pro mapu" : "Hledám GPS signál…"))
+                            .font(.system(size: 13)).foregroundColor(trip.active ? greenColor : mutedColor)
+                        if let m = navMsg { Text(m).font(.system(size: 12)).foregroundColor(warnColor) }
+                        HStack(spacing: 10) {
+                            Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
+                                .buttonStyle(TripButtonStyle(active: trip.active))
+                            Button("Ukončit navigaci") { nav.stop() }
+                                .buttonStyle(OutlineStyle(color: warnColor, border: warnColor))
+                        }
+                    }
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 24).fill(bgColor.opacity(0.95)))
+                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(borderColor, lineWidth: 1))
+                    .padding(.horizontal, 8).padding(.bottom, 4)
+                }
+            }
         }
     }
 
@@ -391,7 +477,7 @@ struct ContentView: View {
                         .buttonStyle(OutlineStyle(color: textColor, border: borderColor))
                 }
                 ZStack {
-                    TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following, navPts: nav.pts, navCls: nav.cls, navVersion: nav.version)
+                    tripMapView
                     VStack {
                         HStack(alignment: .top, spacing: 8) {
                             mapChip(has ? "\(Int(trip.speed.rounded()))" : "–", "km/h", has ? speedZoneColor(trip.speed) : textColor)
@@ -427,6 +513,10 @@ struct ContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(borderColor, lineWidth: 1))
                 if nav.active { navBanner }
+                if nav.active && !navFull {
+                    Button("Navigace na celou obrazovku") { navFull = true }
+                        .buttonStyle(OutlineStyle(color: greenColor, border: borderColor))
+                }
                 Text(trip.active ? "Jízda běží · \(trip.timeText) · \(trip.kmText) km" : (trip.coord != nil ? "Jízda neběží · GPS jen pro mapu" : "Hledám GPS signál…"))
                     .font(.system(size: 13)).foregroundColor(trip.active ? greenColor : mut)
                 Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
@@ -713,6 +803,8 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             (radar.alert ? alertColor : bgColor).ignoresSafeArea()
+            if fullNav { navFullView }
+            else {
             ScrollView {
                 VStack(spacing: 0) {
                     HStack(alignment: .center) {
@@ -802,7 +894,9 @@ struct ContentView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
             }
+            }
         }
+        .onChange(of: nav.active) { a in if a { navFull = true } }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             if trip.startView == 1 && trip.hasPerm { mode = 1 }
