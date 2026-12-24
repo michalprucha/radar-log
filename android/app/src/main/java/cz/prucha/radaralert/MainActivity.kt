@@ -602,7 +602,7 @@ class MainActivity : Activity(), UiListener {
         val pills = LinearLayout(this)
         pills.orientation = LinearLayout.HORIZONTAL
         val pillViews = ArrayList<TextView>()
-        val status = tv("Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vrátí trasu do startu.", 13f, MUTED)
+        val status = tv("Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vede zpět do startu jinou cestou, kde to jde.", 13f, MUTED)
         val stats = tv("", 18f, TXT, true)
         val surfBar = LinearLayout(this)
         surfBar.orientation = LinearLayout.HORIZONTAL
@@ -629,7 +629,7 @@ class MainActivity : Activity(), UiListener {
             val loc = java.util.Locale("cs")
             val min = Math.round(r.timeS / 60.0).toInt()
             stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
-            status.text = (if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
+            status.text = (if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" + (if (r.overlap >= 0) ", zpět se shoduje z " + Math.round(r.overlap * 100) + " %" else "") else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
             val tot = r.surface.sum().coerceAtLeast(1.0)
             val cols = intArrayOf(Color.rgb(107, 122, 153), Color.rgb(224, 164, 88), Color.rgb(138, 106, 63), Color.rgb(58, 69, 96))
             val lab = arrayOf("Asfalt", "Štěrk", "Terén", "Neznámé")
@@ -645,12 +645,11 @@ class MainActivity : Activity(), UiListener {
         }
         fun compute() {
             val b0 = base ?: return
-            val pts = if (loop) b0 + b0[0] else b0
             val my = ++seq
             status.text = "Počítám trasu…"
             Thread {
                 try {
-                    val r = BRouter.route(pts, profs[prof].first, profs[prof].second)
+                    val r = if (loop) BRouter.loop(b0, profs[prof].first, profs[prof].second) else BRouter.route(b0, profs[prof].first, profs[prof].second)
                     runOnUiThread { if (my == seq && dlg.isShowing) show(r) }
                 } catch (e: Exception) {
                     runOnUiThread {

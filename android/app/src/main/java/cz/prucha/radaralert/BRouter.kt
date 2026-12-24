@@ -16,22 +16,23 @@ object BRouter {
         val timeS: Double,
         val surface: DoubleArray,        // metry: asfalt, štěrk, terén, neznámé
         val profile: String,
-        val fellBack: Boolean
+        val fellBack: Boolean,
+        val overlap: Double = -1.0       // podíl cesty zpět, který kopíruje cestu tam (jen okruh)
     )
 
     /** wp: lat, lon dvojice (start, případně body mezi, cíl). */
     fun route(wp: List<DoubleArray>, profile: String, fallback: String?): Result {
         try {
-            return call(wp, profile, false)
+            return call(wp, profile, false, null)
         } catch (e: java.io.IOException) {
             if (fallback == null || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) throw e
-            return call(wp, fallback, true)
+            return call(wp, fallback, true, null)
         }
     }
 
-    private fun call(wp: List<DoubleArray>, profile: String, fb: Boolean): Result {
+    private fun call(wp: List<DoubleArray>, profile: String, fb: Boolean, nogos: String?): Result {
         val ll = wp.joinToString("|") { String.format(Locale.US, "%.6f,%.6f", it[1], it[0]) }
-        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson")
+        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson" + (if (nogos != null) "&nogos=$nogos" else ""))
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 45000
@@ -98,5 +99,60 @@ object BRouter {
         for (p in pts) sb.append(String.format(Locale.US, "<trkpt lat=\"%.6f\" lon=\"%.6f\"><ele>%.0f</ele></trkpt>\n", p[0], p[1], p[2]))
         sb.append("</trkseg></trk></gpx>\n")
         return sb.toString()
+    }
+
+    private fun distM(a: DoubleArray, b: DoubleArray): Double {
+        val dy = (a[0] - b[0]) * 111320.0
+        val dx = (a[1] - b[1]) * 111320.0 * Math.cos(Math.toRadians((a[0] + b[0]) / 2))
+        return Math.sqrt(dx * dx + dy * dy)
+    }
+
+    /** Kruhy kolem cesty tam, aby cesta zpět šla jinudy. Okolí startu a cíle se vynechává. */
+    private fun nogosAlong(pts: List<DoubleArray>): String? {
+        if (pts.size < 4) return null
+        var total = 0.0
+        for (i in 1 until pts.size) total += distM(pts[i - 1], pts[i])
+        val step = Math.max(150.0, total / 120.0)
+        val sb = StringBuilder()
+        var acc = step
+        for (i in 1 until pts.size) {
+            acc += distM(pts[i - 1], pts[i])
+            if (acc < step) continue
+            acc = 0.0
+            val p = pts[i]
+            if (distM(p, pts[0]) < 350 || distM(p, pts[pts.size - 1]) < 350) continue
+            if (sb.isNotEmpty()) sb.append('|')
+            sb.append(String.format(Locale.US, "%.6f,%.6f,30", p[1], p[0]))
+        }
+        return if (sb.isEmpty()) null else sb.toString()
+    }
+
+    private fun overlapShare(back: List<DoubleArray>, out: List<DoubleArray>): Double {
+        if (back.isEmpty()) return 0.0
+        val o = ArrayList<DoubleArray>()
+        var i = 0
+        while (i < out.size) { o.add(out[i]); i += 2 }
+        var near = 0
+        for (b in back) {
+            for (q in o) { if (distM(b, q) < 30.0) { near++; break } }
+        }
+        return near.toDouble() / back.size
+    }
+
+    /** Cesta tam podle bodů a zpět do startu jinudy (kde to jde). */
+    fun loop(base: List<DoubleArray>, profile: String, fallback: String?): Result {
+        val a = route(base, profile, fallback)
+        val back = listOf(base[base.size - 1], base[0])
+        var b: Result? = null
+        val ng = nogosAlong(a.pts)
+        if (ng != null) {
+            try { b = call(back, a.profile, a.fellBack, ng) } catch (e: java.io.IOException) { b = null }
+            if (b != null && b.lengthM > a.lengthM * 2.5 + 3000) b = null
+        }
+        if (b == null) b = call(back, a.profile, a.fellBack, null)
+        val sf = DoubleArray(4) { a.surface[it] + b.surface[it] }
+        val pts = ArrayList<DoubleArray>(a.pts)
+        pts.addAll(b.pts.drop(1))
+        return Result(pts, a.lengthM + b.lengthM, a.ascentM + b.ascentM, a.timeS + b.timeS, sf, a.profile, a.fellBack, overlapShare(b.pts, a.pts))
     }
 }
