@@ -9,11 +9,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.app.AlertDialog
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.os.Build
@@ -21,241 +17,120 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-class SpeedView(c: Context) : View(c) {
-    private var shown = 0f
-    private var anim: android.animation.ValueAnimator? = null
-    var speed = 0f
-        set(v) {
-            if (v == field) return
-            field = v
-            anim?.cancel()
-            val a = android.animation.ValueAnimator.ofFloat(shown, v)
-            a.duration = 900
-            a.interpolator = android.view.animation.DecelerateInterpolator()
-            a.addUpdateListener { shown = it.animatedValue as Float; invalidate() }
-            anim = a
-            a.start()
-        }
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    companion object {
-        private val STOPS = floatArrayOf(0f, 22f, 36f, 48f, 60f)
-        private val COLS = intArrayOf(
-            Color.rgb(61, 220, 151), Color.rgb(163, 230, 53), Color.rgb(255, 212, 59),
-            Color.rgb(255, 159, 67), Color.rgb(255, 77, 77)
-        )
-
-        // barva zóny podle rychlosti: zelená, limetková, žlutá, oranžová, červená
-        fun zone(v: Float): Int {
-            val x = v.coerceIn(0f, 60f)
-            for (i in 0 until STOPS.size - 1) {
-                if (x <= STOPS[i + 1]) {
-                    val t = (x - STOPS[i]) / (STOPS[i + 1] - STOPS[i])
-                    val a = COLS[i]
-                    val b = COLS[i + 1]
-                    return Color.rgb(
-                        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
-                        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-                        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
-                    )
-                }
-            }
-            return COLS.last()
-        }
-    }
-
-    override fun onDraw(cv: Canvas) {
-        val size = minOf(width, height).toFloat()
-        val k = size / 300f
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = 124f * k
-        val rect = RectF(cx - r, cy - r, cx + r, cy + r)
-        val sp = shown.coerceIn(0f, 60f)
-        p.style = Paint.Style.STROKE
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = 12f * k
-        p.color = Color.rgb(38, 51, 77)
-        cv.drawArc(rect, 135f, 270f, false, p)
-        if (sp > 0f) {
-            // oblouk se vybarvuje po malých úsecích podle rychlosti
-            p.strokeCap = Paint.Cap.BUTT
-            var v = 0f
-            while (v < sp) {
-                val e = minOf(sp, v + 0.95f)
-                p.color = zone((v + e) / 2f)
-                cv.drawArc(rect, 135f + 270f * v / 60f, 270f * (e - v) / 60f, false, p)
-                v += 0.8f
-            }
-            p.style = Paint.Style.FILL
-            for (vv in floatArrayOf(0f, sp)) {
-                val a0 = Math.toRadians(135.0 + 270.0 * vv / 60.0)
-                p.color = zone(vv)
-                cv.drawCircle((cx + r * Math.cos(a0)).toFloat(), (cy + r * Math.sin(a0)).toFloat(), 6f * k, p)
-            }
-        }
-        p.strokeCap = Paint.Cap.ROUND
-        p.textAlign = Paint.Align.CENTER
-        for (i in 0..60 step 5) {
-            val a = Math.toRadians(135.0 + 270.0 * i / 60.0)
-            val big = i % 10 == 0
-            val on = i <= sp
-            val r0 = r - 12f * k
-            val r1 = r - (if (big) 26f else 21f) * k
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = (if (big) 2.5f else 1.2f) * k
-            p.color = zone(i.toFloat())
-            p.alpha = if (on) (if (big) 255 else 170) else (if (big) 115 else 60)
-            cv.drawLine((cx + r0 * Math.cos(a)).toFloat(), (cy + r0 * Math.sin(a)).toFloat(),
-                (cx + r1 * Math.cos(a)).toFloat(), (cy + r1 * Math.sin(a)).toFloat(), p)
-            if (big) {
-                val rt = r - 42f * k
-                p.style = Paint.Style.FILL
-                p.textSize = 12f * k * 1.1f
-                p.isFakeBoldText = true
-                p.color = zone(i.toFloat())
-                p.alpha = if (on) 255 else 140
-                cv.drawText(i.toString(), (cx + rt * Math.cos(a)).toFloat(), (cy + rt * Math.sin(a)).toFloat() + 4f * k, p)
-                p.isFakeBoldText = false
-            }
-        }
-        p.alpha = 255
-        val a = Math.toRadians(135.0 + 270.0 * sp / 60.0)
-        val rn = r - 6f * k
-        val nx = (cx + rn * Math.cos(a)).toFloat()
-        val ny = (cy + rn * Math.sin(a)).toFloat()
-        p.style = Paint.Style.STROKE
-        p.strokeCap = Paint.Cap.ROUND
-        val zc = zone(sp)
-        // záře kolem ručičky
-        p.strokeWidth = 12f * k
-        p.color = zc
-        p.alpha = 60
-        cv.drawLine(cx, cy, nx, ny, p)
-        p.alpha = 255
-        p.strokeWidth = 5f * k
-        cv.drawLine(cx, cy, nx, ny, p)
-        p.style = Paint.Style.FILL
-        p.color = Color.rgb(14, 20, 32)
-        cv.drawCircle(cx, cy, 64f * k, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2f * k
-        p.color = Color.rgb(38, 51, 77)
-        cv.drawCircle(cx, cy, 64f * k, p)
-    }
-}
-
-class RadarView(c: Context) : View(c) {
-    var mode = 0 // 0 nepřipojeno, 1 čisto, 2 poplach
-        set(v) { field = v; invalidate() }
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun onDraw(cv: Canvas) {
-        val d = resources.displayMetrics.density
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = minOf(width, height) / 2f - 4 * d
-        val col = when (mode) { 1 -> Color.rgb(61, 220, 151); 2 -> Color.WHITE; else -> Color.rgb(90, 162, 255) }
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2 * d
-        p.color = col
-        p.alpha = 40; cv.drawCircle(cx, cy, r, p)
-        p.alpha = 80; cv.drawCircle(cx, cy, r * 0.74f, p)
-        p.alpha = 130; cv.drawCircle(cx, cy, r * 0.5f, p)
-        p.alpha = 255
-        p.style = Paint.Style.FILL
-        val u = r * 0.32f
-        if (mode == 0) {
-            cv.drawCircle(cx, cy, u * 0.4f, p)
-            return
-        }
-        cv.drawCircle(cx, cy, u, p)
-        val dark = if (mode == 1) Color.rgb(14, 20, 32) else Color.rgb(200, 32, 14)
-        if (mode == 1) {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = u * 0.16f
-            p.strokeCap = Paint.Cap.ROUND
-            p.strokeJoin = Paint.Join.ROUND
-            p.color = dark
-            val path = Path()
-            path.moveTo(cx - 0.4f * u, cy + 0.02f * u)
-            path.lineTo(cx - 0.1f * u, cy + 0.32f * u)
-            path.lineTo(cx + 0.45f * u, cy - 0.3f * u)
-            cv.drawPath(path, p)
-        } else {
-            p.color = dark
-            val cabin = Path()
-            cabin.moveTo(cx - 0.62f * u, cy + 0.05f * u)
-            cabin.lineTo(cx - 0.4f * u, cy - 0.45f * u)
-            cabin.lineTo(cx + 0.4f * u, cy - 0.45f * u)
-            cabin.lineTo(cx + 0.62f * u, cy + 0.05f * u)
-            cabin.close()
-            cv.drawPath(cabin, p)
-            cv.drawRoundRect(RectF(cx - 0.8f * u, cy + 0.02f * u, cx + 0.8f * u, cy + 0.58f * u), u * 0.12f, u * 0.12f, p)
-            p.color = Color.WHITE
-            cv.drawCircle(cx - 0.45f * u, cy + 0.28f * u, u * 0.09f, p)
-            cv.drawCircle(cx + 0.45f * u, cy + 0.28f * u, u * 0.09f, p)
-        }
-        p.strokeCap = Paint.Cap.BUTT
-    }
-}
-
 class MainActivity : Activity(), UiListener {
 
-    private val BG = Color.rgb(14, 20, 32)
-    private val SURF = Color.rgb(23, 32, 51)
-    private val TXT = Color.rgb(238, 242, 248)
-    private val MUTED = Color.rgb(154, 167, 189)
-    private val GREEN = Color.rgb(61, 220, 151)
-    private val RED = Color.rgb(200, 32, 14)
-    private val ORANGE = Color.rgb(255, 159, 67)
-    private val BORDER = Color.rgb(51, 66, 95)
+    private lateinit var P: Pal
+    private val BG get() = P.bg
+    private val TXT get() = P.t
+    private val MUTED get() = P.s
+    private val GREEN get() = P.p
+    private val BORDER get() = P.ol
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var root: LinearLayout
-    private lateinit var titleTv: TextView
-    private lateinit var statusTv: TextView
-    private lateinit var chipTv: TextView
-    private lateinit var heroView: RadarView
+    private lateinit var frame: android.widget.FrameLayout
+    private lateinit var shell: LinearLayout
+    private lateinit var navBar: LinearLayout
+    private class Tab(val m: Int, val box: LinearLayout, val pill: android.widget.FrameLayout, val iv: android.widget.ImageView, val tx: TextView)
+    private val tabs = ArrayList<Tab>()
+
+    // Radar
+    private lateinit var radarSv: ScrollView
+    private lateinit var heroCard: LinearLayout
+    private lateinit var heroView: HeroView
     private lateinit var bigTv: TextView
     private lateinit var subTv: TextView
+    private lateinit var statusTv: TextView
+    private lateinit var radarGroup: LinearLayout
+    private lateinit var nameTv: TextView
+    private lateinit var linkTv: TextView
+    private lateinit var lightTv: TextView
+    private lateinit var modeSubTv: TextView
+    private lateinit var batteryTv: TextView
+    private lateinit var btHint: TextView
+    private lateinit var btBtn: MBtn
+    private lateinit var reconnBtn: MBtn
+    private lateinit var lastRadarTv: TextView
+    private lateinit var scanBtn: MBtn
+    private lateinit var foundBox: LinearLayout
+    private lateinit var updateBtn: MBtn
+    private lateinit var fsBtn: MBtn
+    private val unlockBtns = ArrayList<MBtn>()
+    private val banners = ArrayList<Pair<LinearLayout, TextView>>()
+    private var modeDlg: AlertDialog? = null
+
+    // Auto za tebou
+    private lateinit var alertPage: LinearLayout
+    private lateinit var alertSub: TextView
+    private lateinit var road: RoadView
     private lateinit var carRow: LinearLayout
     private lateinit var carNote: TextView
     private val carLabels = ArrayList<TextView>()
     private val carVals = ArrayList<TextView>()
     private val carBoxes = ArrayList<LinearLayout>()
-    private lateinit var packetsTv: TextView
-    private lateinit var lightTv: TextView
-    private lateinit var modeSubTv: TextView
-    private lateinit var modeArrow: TextView
-    private lateinit var modeWrap: LinearLayout
-    private lateinit var modeCardV: LinearLayout
-    private lateinit var scanBtn: Button
-    private lateinit var reconnBtn: Button
-    private lateinit var lastRadarTv: TextView
-    private lateinit var radarTv: TextView
-    private var radarRowTv: TextView? = null
-    private var modePopup: android.widget.PopupWindow? = null
-    private var modeOpen = false
-    private var noData = false
-    private lateinit var lastTv: TextView
-    private lateinit var batteryTv: TextView
-    private lateinit var versionTv: TextView
+
+    // Tacho
+    private lateinit var tachoSv: ScrollView
+    private lateinit var speedView: SpeedView
+    private lateinit var speedNote: TextView
+    private lateinit var kmTv: TextView
+    private lateinit var timeTv: TextView
+    private lateinit var avgTv: TextView
+    private lateinit var altTv: TextView
+    private lateinit var tripBtn: MBtn
+
+    // Mapa
+    private lateinit var mapPage: android.widget.FrameLayout
+    private var mapWeb: android.webkit.WebView? = null
+    private var mapReady = false
+    private var mapSent = 0
+    private var mapFollow = true
+    private var navSent = -1
+    private var rerouting = false
+    private var navFull = true
+    private var lastNavActive = false
+    private lateinit var navCard: LinearLayout
+    private lateinit var navIv: android.widget.ImageView
+    private lateinit var navBig: TextView
+    private lateinit var navSub: TextView
+    private lateinit var offMapBtn: android.widget.ImageView
+    private lateinit var mapCenter: android.widget.ImageView
+    private lateinit var navVoiceBtn: android.widget.ImageView
+    private lateinit var navFullBtn: android.widget.ImageView
+    private lateinit var fab: MBtn
+    private lateinit var carCard: LinearLayout
+    private lateinit var carTv: TextView
+    private lateinit var carDistTv: TextView
+    private lateinit var sheet: LinearLayout
+    private lateinit var freeBox: LinearLayout
+    private lateinit var navBox: LinearLayout
+    private lateinit var mapTitle: TextView
+    private lateinit var mapSpeedTv: TextView
+    private lateinit var mapNote: TextView
+    private lateinit var navNote: TextView
+    private val navStats = ArrayList<TextView>()
+    private lateinit var mapTripBtn: MBtn
+    private lateinit var planBtn: MBtn
+
+    // Jízdy
+    private lateinit var tripsSv: ScrollView
+    private lateinit var tripsBox: LinearLayout
+    private var tripsKey = ""
+
+    // Nastavení a záznam
+    private lateinit var settingsSv: ScrollView
+    private lateinit var logSv: ScrollView
     private lateinit var logTv: TextView
-    private lateinit var foundBox: LinearLayout
-    private lateinit var updateBtn: Button
-    private lateinit var fsBtn: Button
+    private lateinit var logCountTv: TextView
+    private lateinit var updRowTv: TextView
+    private var radarRowTv: TextView? = null
+
     private var updateChecked = false
     private var updateInfo: Updater.Info? = null
-    private val cards = ArrayList<View>()
-    private val outlineBtns = ArrayList<Button>()
-    private val mutedTvs = ArrayList<TextView>()
-    private val soundLabels = HashMap<String, TextView>()
+    private var noData = false
     private var alertOn = false
     private var statusStr = "Nepřipojeno"
 
@@ -278,16 +153,6 @@ class MainActivity : Activity(), UiListener {
         return g
     }
 
-    private fun btn(text: String, onClick: () -> Unit): Button {
-        val b = Button(this)
-        b.text = text
-        b.isAllCaps = false
-        b.textSize = 15f
-        b.setTypeface(null, Typeface.BOLD)
-        b.setOnClickListener { onClick() }
-        outlineBtns.add(b)
-        return b
-    }
 
     private fun lp(top: Int = 0): LinearLayout.LayoutParams {
         val l = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -337,12 +202,6 @@ class MainActivity : Activity(), UiListener {
     private fun buildCode(pi: android.content.pm.PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
 
-    private fun card(): LinearLayout {
-        val c = LinearLayout(this)
-        c.setPadding(dp(16), dp(12), dp(16), dp(12))
-        cards.add(c)
-        return c
-    }
 
     private fun hasLocPerm(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -364,273 +223,13 @@ class MainActivity : Activity(), UiListener {
         applyMode()
     }
 
-    private fun applyMode() {
-        RadarService.displayWanted = started && (mode == 1 || mode == 3)
-        RadarService.instance?.updateGps()
-        val on = Color.rgb(61, 220, 151)
-        for ((t, m) in listOf(segRadar to 0, segSpeed to 1, segMap to 3, segTrips to 2)) {
-            t.setTextColor(if (mode == m) on else MUTED)
-            t.background = if (mode == m) bg(Color.rgb(19, 38, 31), 11, Color.rgb(30, 90, 67)) else bg(Color.TRANSPARENT, 11)
-        }
-        val showSpeed = mode == 1 && !alertOn
-        val showTrips = mode == 2 && !alertOn
-        val showMap = mode == 3
-        val showHero = (alertOn && !showMap) || mode == 0
-        heroBox.visibility = if (showHero) View.VISIBLE else View.GONE
-        speedBox.visibility = if (showSpeed) View.VISIBLE else View.GONE
-        tripsBox.visibility = if (showTrips) View.VISIBLE else View.GONE
-        mapBox.visibility = if (showMap) View.VISIBLE else View.GONE
-        if (showMap) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
-        statsRow.visibility = if (showHero) View.VISIBLE else View.GONE
-        modeWrap.visibility = statsRow.visibility
-        if (showTrips) refreshTrips()
-        segRow.visibility = if (alertOn && !showMap) View.GONE else View.VISIBLE
-        tripBanner.visibility = if (mode != 1 && mode != 3 && Trip.active && !alertOn) View.VISIBLE else View.GONE
-        updateSpeed()
-        applyNavFull()
-    }
 
-    private fun updateSpeed() {
-        if (!::speedTv.isInitialized) return
-        val has = Trip.hasFix()
-        speedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
-        speedTv.setTextColor(if (has) SpeedView.zone(Trip.speed) else TXT)
-        speedView.speed = if (has) Trip.speed else 0f
-        kmTv.text = Trip.kmText() + " km"
-        kmTv.setTextColor(if (Trip.active) GREEN else TXT)
-        altTv.text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString() + " m"
-        speedNote.text = when {
-            Trip.active -> "Jízda běží · " + Trip.timeText() + (if (prefs.getBoolean("tripBg", true)) " · GPS běží i na pozadí" else "")
-            has -> "Jízda neběží · GPS jen pro rychloměr"
-            else -> "Hledám GPS signál…"
-        }
-        tripBtn.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
-        tripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
-        tripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
-        bannerTv.text = Trip.kmText() + " km · " + Trip.timeText()
-        if (mode != 1 && mode != 3 && Trip.active && !alertOn) tripBanner.visibility = View.VISIBLE else tripBanner.visibility = View.GONE
-        updateMap()
-    }
 
-    inner class MapHost {
-        @android.webkit.JavascriptInterface
-        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; updateMap() } }
-        @android.webkit.JavascriptInterface
-        fun follow(v: Boolean) { runOnUiThread { mapFollow = v; mapCenter.alpha = if (v) 0.55f else 1f } }
-    }
 
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun ensureMapWeb() {
-        if (mapWeb != null) return
-        val w = android.webkit.WebView(this)
-        w.setBackgroundColor(Color.rgb(16, 24, 38))
-        val st = w.settings
-        st.javaScriptEnabled = true
-        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.52"
-        st.domStorageEnabled = true
-        w.addJavascriptInterface(MapHost(), "Host")
-        w.webViewClient = OfflineClient()
-        w.loadUrl("file:///android_asset/map.html" + vq("?"))
-        mapFrame.addView(w, 0, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
-        mapWeb = w
-    }
 
-    /** Při navigaci zabere mapa celou obrazovku, tlačítka zůstanou dole. */
-    private fun applyNavFull() {
-        if (!::mapBox.isInitialized) return
-        if (Nav.active && !lastNavActive) navFull = true
-        lastNavActive = Nav.active
-        val full = mode == 3 && Nav.active && navFull
-        val vis = if (full) View.GONE else View.VISIBLE
-        headView?.visibility = vis
-        statusTv.visibility = vis
-        if (mode == 3) segRow.visibility = vis
-        routesBtnV?.visibility = vis
-        offBtnV?.visibility = vis
-        navFullBtn.visibility = if (mode == 3 && Nav.active) View.VISIBLE else View.GONE
-        navFullBtn.text = if (navFull) "Zmenšit" else "Celá obrazovka"
-        mapRemBox.visibility = if (Nav.active) View.VISIBLE else View.GONE
-        mapRemTv.text = Nav.distText(Math.max(0.0, Nav.totalM - Nav.progressM))
-    }
 
-    private fun updateMap() {
-        if (!::mapBox.isInitialized) return
-        applyNavFull()
-        if (mode != 3) return
-        val has = Trip.hasFix()
-        val pos = !Trip.lat.isNaN()
-        mapSpeedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
-        mapSpeedTv.setTextColor(if (has) SpeedView.zone(Trip.speed) else TXT)
-        mapKmTv.text = Trip.kmText() + " km"
-        mapNote.text = when {
-            Trip.active -> "Jízda běží · " + Trip.timeText() + " · " + Trip.kmText() + " km"
-            pos -> "Jízda neběží · GPS jen pro mapu"
-            else -> "Hledám GPS signál…"
-        }
-        if (Nav.active) {
-            mapNote.text = "Navigace · zbývá " + Nav.distText(Math.max(0.0, Nav.totalM - Nav.progressM)) + " · " + mapNote.text
-            navBanner.visibility = View.VISIBLE
-            navVoiceBtn.visibility = View.VISIBLE
-            navVoiceBtn.text = if (prefs.getBoolean("navVoice", true)) "🔊" else "🔇"
-            if (Nav.off) {
-                navBanner.text = "⚠ Jsi mimo trasu · " + Math.round(Nav.offM) + " m\nKlepni pro přepočet z místa, kde jsi"
-                navBanner.textSize = 16f
-                navBanner.setTextColor(Color.rgb(14, 20, 32))
-                navBanner.background = bg(Color.rgb(255, 176, 32), 16)
-            } else {
-                navBanner.text = Nav.turnArrow(Nav.nextTurnType) + "  " + Nav.distText(Nav.nextTurnM) + "\n" + (if (Nav.finished) "Jsi v cíli" else Nav.turnText(Nav.nextTurnType))
-                navBanner.textSize = 22f
-                navBanner.setTextColor(Color.rgb(14, 20, 32))
-                navBanner.background = bg(GREEN, 16)
-            }
-            planBtn.text = "Ukončit navigaci"
-            planBtn.setTextColor(Color.rgb(255, 143, 126))
-            planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(255, 143, 126))
-        } else {
-            navBanner.visibility = View.GONE
-            navVoiceBtn.visibility = View.GONE
-            planBtn.text = "Naplánovat trasu"
-            planBtn.setTextColor(TXT)
-            planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
-        }
-        mapNote.setTextColor(if (Trip.active) GREEN else MUTED)
-        mapTripBtn.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
-        mapTripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
-        mapTripBtn.background = if (Trip.active) bg(Color.argb(20, 255, 143, 126), 16, Color.rgb(255, 143, 126)) else bg(GREEN, 16)
-        val n = RadarService.carCount
-        if (alertOn && n > 0) {
-            mapBanner.visibility = View.VISIBLE
-            mapBanner.text = if (n > 1) "Auta za tebou ($n)" else "Auto za tebou" + (if (RadarService.carDist >= 0) ", ${RadarService.carDist} m" else "")
-        } else mapBanner.visibility = View.GONE
-        val w = mapWeb
-        if (w == null || !mapReady) return
-        if (navSent != Nav.version) {
-            navSent = Nav.version
-            if (Nav.active) {
-                val r = BRouter.Result(Nav.pts, 0.0, 0.0, 0.0, DoubleArray(4), "", false, -1.0, Nav.cls)
-                w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true)", null)
-            } else w.evaluateJavascript("Y()", null)
-        }
-        if (pos) w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
-        val t = Trip.trail
-        if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
-        if (t.size > mapSent) {
-            val sb = StringBuilder("T([")
-            for (i in mapSent until t.size) { if (i > mapSent) sb.append(','); sb.append(t[i][0]).append(',').append(t[i][1]) }
-            sb.append("])")
-            w.evaluateJavascript(sb.toString(), null)
-            mapSent = t.size
-        }
-        if (alertOn && n == 1 && RadarService.carDist >= 0 && pos && Trip.bearing >= 0f) {
-            val br = Math.toRadians(Trip.bearing + 180.0)
-            val d = RadarService.carDist.toDouble()
-            val la = Trip.lat + d * Math.cos(br) / 111320.0
-            val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
-            w.evaluateJavascript("C($la,$lo)", null)
-        } else w.evaluateJavascript("C()", null)
-    }
 
-    private fun refreshTrips() {
-        tripsBox.removeAllViews()
-        val list = Trip.history(prefs)
-        if (list.isEmpty()) {
-            val e = tv("Zatím žádné jízdy.\nPo ukončení jízdy se tu objeví souhrn.", 14f, MUTED)
-            e.gravity = Gravity.CENTER
-            tripsBox.addView(e, lp(40))
-            return
-        }
-        val total = list.sumOf { it.getDouble("km") }
-        tripsBox.addView(tv(list.size.toString() + " jízd · " + String.format(java.util.Locale("cs"), "%.1f", total) + " km celkem", 13f, MUTED), lp())
-        for (o in list) {
-            val c = LinearLayout(this)
-            c.orientation = LinearLayout.VERTICAL
-            c.setPadding(dp(16), dp(12), dp(16), dp(12))
-            c.background = bg(SURF, 16)
-            c.addView(tv(Trip.dateText(o.getLong("t")), 12f, MUTED))
-            val km = String.format(java.util.Locale("cs"), "%.1f", o.getDouble("km"))
-            c.addView(tv("$km km", 24f, GREEN, true))
-            val avg = String.format(java.util.Locale("cs"), "%.1f", Trip.avgOf(o))
-            c.addView(tv(Trip.timeText(o.getLong("mov")) + " · Ø $avg km/h · max " + Math.round(o.getDouble("max")) + " km/h", 13f, TXT))
-            c.addView(tv("Nastoupáno " + Math.round(o.getDouble("up")) + " m · varování " + o.getInt("w") + "×", 13f, MUTED))
-            val acts = LinearLayout(this)
-            acts.orientation = LinearLayout.HORIZONTAL
-            if (Trip.hasRoute(o.getLong("t"))) {
-                val rt = tv("Zobrazit trasu", 13f, GREEN, true)
-                rt.setPadding(0, dp(6), dp(24), 0)
-                rt.setOnClickListener { showRoute(o.getLong("t")) }
-                acts.addView(rt)
-            }
-            val del = tv("Smazat", 13f, Color.rgb(255, 143, 126), true)
-            del.setPadding(0, dp(6), 0, 0)
-            del.setOnClickListener {
-                AlertDialog.Builder(this).setTitle("Smazat jízdu?")
-                    .setPositiveButton("Smazat") { _, _ -> Trip.deleteHistory(prefs, o.getLong("t")); refreshTrips() }
-                    .setNegativeButton("Zrušit", null).show()
-            }
-            acts.addView(del)
-            c.addView(acts)
-            tripsBox.addView(c, lp(8))
-        }
-        val ex = btn("Exportovat (CSV)") {
-            val i = Intent(Intent.ACTION_SEND)
-            i.type = "text/plain"
-            i.putExtra(Intent.EXTRA_SUBJECT, "Jízdy z radaru")
-            i.putExtra(Intent.EXTRA_TEXT, Trip.csv(prefs))
-            startActivity(Intent.createChooser(i, "Exportovat jízdy"))
-        }
-        tripsBox.addView(ex, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(12) })
-    }
 
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun showRoute(t: Long) {
-        val pts = Trip.readRoute(Trip.routeFile(t))
-        if (pts.size < 2) return
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
-        val fl = android.widget.FrameLayout(this)
-        fl.setBackgroundColor(BG)
-        val w = android.webkit.WebView(this)
-        w.setBackgroundColor(Color.rgb(16, 24, 38))
-        val st = w.settings
-        st.javaScriptEnabled = true
-        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.33"
-        val sb = StringBuilder("R([")
-        for ((i, p) in pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
-        sb.append("])")
-        class RH {
-            @android.webkit.JavascriptInterface fun routeReady() { runOnUiThread { w.evaluateJavascript(sb.toString(), null) } }
-            @android.webkit.JavascriptInterface fun ready() {}
-            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
-        }
-        w.addJavascriptInterface(RH(), "Host")
-        w.webViewClient = OfflineClient()
-        w.loadUrl("file:///android_asset/map.html?route" + vq("&"))
-        fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
-        val bar = LinearLayout(this)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.setPadding(dp(12), dp(36), dp(12), 0)
-        fun pillBtn(txt: String, col: Int, fn: () -> Unit): TextView {
-            val b = tv(txt, 14f, col, true)
-            b.setPadding(dp(16), dp(10), dp(16), dp(10))
-            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
-            b.setOnClickListener { fn() }
-            return b
-        }
-        bar.addView(pillBtn("Zavřít", TXT) { dlg.dismiss() })
-        val sp = android.view.View(this)
-        bar.addView(sp, LinearLayout.LayoutParams(0, 1, 1f))
-        bar.addView(pillBtn("Uložit GPX", GREEN) { saveGpx(t) })
-        fl.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        val info = tv(Trip.dateText(t) + " · " + String.format(java.util.Locale("cs"), "%.1f", Trip.history(prefs).firstOrNull { it.getLong("t") == t }?.getDouble("km") ?: 0.0) + " km", 13f, TXT, true)
-        info.setPadding(dp(14), dp(10), dp(14), dp(10))
-        info.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
-        fl.addView(info, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).also { it.leftMargin = dp(12); it.bottomMargin = dp(28) })
-        dlg.setContentView(fl)
-        dlg.setOnDismissListener { w.destroy() }
-        dlg.show()
-    }
 
     private fun reroute() {
         if (rerouting || !Nav.active || Trip.lat.isNaN()) return
@@ -671,21 +270,26 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun vecOn(): Boolean = getSharedPreferences("radar", 0).getBoolean("vecMap", true)
-    private fun vq(sep: String): String = if (vecOn()) sep + "vec" else ""
+    private fun vq(sep: String): String {
+        val v = if (vecOn()) "vec" else ""
+        val l = if (!P.dark) "light" else ""
+        val j = listOf(v, l).filter { it.isNotEmpty() }.joinToString("&")
+        return if (j.isEmpty()) "" else sep + j
+    }
 
     private fun mb(b: Long): String = String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
 
     private fun showOffline() {
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dlg = fullDialog()
         val fl = android.widget.FrameLayout(this)
         fl.setBackgroundColor(BG)
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(14), dp(36), dp(14), dp(20))
+        col.setPadding(dp(14), dp(12), dp(14), dp(20))
         fun pillBtn(txt: String, c: Int, fn: () -> Unit): TextView {
             val b = tv(txt, 14f, c, true)
             b.setPadding(dp(16), dp(10), dp(16), dp(10))
-            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.background = bg(P.bg, 20, BORDER)
             b.setOnClickListener { fn() }
             return b
         }
@@ -696,7 +300,7 @@ class MainActivity : Activity(), UiListener {
         head.addView(pillBtn("Stáhnout další oblast", GREEN) { dlg.dismiss(); showPicker() })
         col.addView(head)
         col.addView(tv("Offline mapy", 24f, TXT, true), lp(14))
-        val sum = tv("", 14f, Color.rgb(150, 165, 190))
+        val sum = tv("", 14f, MUTED)
         col.addView(sum, lp(4))
         val list = LinearLayout(this)
         list.orientation = LinearLayout.VERTICAL
@@ -704,7 +308,7 @@ class MainActivity : Activity(), UiListener {
         sc.addView(list)
         col.addView(sc, LinearLayout.LayoutParams(-1, 0, 1f).also { it.topMargin = dp(10) })
         val vecBtn = pillBtn("", TXT) {}
-        val clrBtn = pillBtn("", Color.rgb(255, 143, 126)) {}
+        val clrBtn = pillBtn("", P.e) {}
         fun fill() {
             list.removeAllViews()
             val a = OfflineMaps.areas()
@@ -715,10 +319,10 @@ class MainActivity : Activity(), UiListener {
                 val card = LinearLayout(this)
                 card.orientation = LinearLayout.VERTICAL
                 card.setPadding(dp(14), dp(12), dp(14), dp(12))
-                card.background = bg(Color.rgb(22, 31, 48), 16, BORDER)
+                card.background = bg(P.c, 20)
                 card.addView(tv(x.name, 17f, TXT, true))
-                card.addView(tv(x.tiles.toString() + " dlaždic · " + mb(x.bytes) + " · detail do přiblížení " + x.maxZ, 13f, Color.rgb(150, 165, 190)), lp(2))
-                val del = pillBtn("Smazat", Color.rgb(255, 143, 126)) {
+                card.addView(tv(x.tiles.toString() + " dlaždic · " + mb(x.bytes) + " · detail do přiblížení " + x.maxZ, 13f, MUTED), lp(2))
+                val del = pillBtn("Smazat", P.e) {
                     AlertDialog.Builder(this).setTitle("Smazat oblast?").setMessage(x.name)
                         .setPositiveButton("Smazat") { _, _ ->
                             Thread { OfflineMaps.delete(x); runOnUiThread { fill() } }.start()
@@ -746,13 +350,13 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun showPicker() {
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dlg = fullDialog()
         dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val fl = android.widget.FrameLayout(this)
         fl.setBackgroundColor(BG)
         val dens = resources.displayMetrics.density
         val w = android.webkit.WebView(this)
-        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        w.setBackgroundColor(P.bg)
         val st = w.settings
         st.javaScriptEnabled = true
         st.domStorageEnabled = true
@@ -761,9 +365,9 @@ class MainActivity : Activity(), UiListener {
         var selZ = -1
         var busy = false
         val info = tv("Posuň a přibliž mapu tak, aby oblast byla v rámečku.", 14f, TXT)
-        val goBtn = tv("Stáhnout", 16f, BG, true)
+        val goBtn = tv("Stáhnout", 16f, P.op, true)
         val routeBtn = tv("Kolem trasy", 14f, TXT, true)
-        val padL = 24; val padT = 110; val padB = 230
+        val padL = 24; val padT = 72; val padB = 230
         fun rect(): String {
             val r = w.width / dens - padL
             val b = w.height / dens - padB
@@ -794,7 +398,7 @@ class MainActivity : Activity(), UiListener {
                 runOnUiThread {
                     val la = if (Trip.hasFix()) Trip.lat else 50.08
                     val lo = if (Trip.hasFix()) Trip.lon else 14.42
-                    w.evaluateJavascript("GO(" + la + "," + lo + ",11)", null)
+                    w.evaluateJavascript("PB(118);GO(" + la + "," + lo + ",11)", null)
                     w.postDelayed({ refresh() }, 500)
                 }
             }
@@ -804,7 +408,7 @@ class MainActivity : Activity(), UiListener {
         }
         w.addJavascriptInterface(PK(), "Host")
         w.webViewClient = OfflineClient()
-        w.loadUrl("file:///android_asset/map.html?pick&vec")
+        w.loadUrl("file:///android_asset/map.html?pick&vec" + (if (P.dark) "" else "&light"))
         fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
 
         val frame = android.view.View(this)
@@ -820,21 +424,21 @@ class MainActivity : Activity(), UiListener {
 
         val top = tv("Zavřít", 14f, TXT, true)
         top.setPadding(dp(16), dp(10), dp(16), dp(10))
-        top.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
-        fl.addView(top, android.widget.FrameLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(14); it.topMargin = dp(40) })
+        top.background = bg(P.bg, 20, BORDER)
+        fl.addView(top, android.widget.FrameLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(14); it.topMargin = dp(12) })
         top.setOnClickListener { dlg.dismiss() }
 
         val sheet = LinearLayout(this)
         sheet.orientation = LinearLayout.VERTICAL
         sheet.setPadding(dp(14), dp(12), dp(14), dp(16))
-        sheet.background = bg(Color.argb(240, 14, 20, 32), 18, BORDER)
+        sheet.background = bg(P.bg, 28)
         sheet.addView(info)
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         goBtn.gravity = android.view.Gravity.CENTER
-        goBtn.background = bg(GREEN, 14)
+        goBtn.background = bg(P.p, 25)
         routeBtn.gravity = android.view.Gravity.CENTER
-        routeBtn.background = bg(Color.TRANSPARENT, 14, BORDER)
+        routeBtn.background = bg(P.sc, 25)
         row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 1.5f))
         if (Nav.active && Nav.pts.size > 1) row.addView(routeBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.leftMargin = dp(8) })
         sheet.addView(row, lp(10))
@@ -893,18 +497,18 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun showRoutes() {
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dlg = fullDialog()
         val fl = android.widget.FrameLayout(this)
         fl.setBackgroundColor(BG)
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(14), dp(36), dp(14), dp(20))
+        col.setPadding(dp(14), dp(12), dp(14), dp(20))
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
         fun pillBtn(txt: String, c: Int, fn: () -> Unit): TextView {
             val b = tv(txt, 14f, c, true)
             b.setPadding(dp(16), dp(10), dp(16), dp(10))
-            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.background = bg(P.bg, 20, BORDER)
             b.setOnClickListener { fn() }
             return b
         }
@@ -937,22 +541,22 @@ class MainActivity : Activity(), UiListener {
                 val card = LinearLayout(this)
                 card.orientation = LinearLayout.VERTICAL
                 card.setPadding(dp(14), dp(12), dp(14), dp(12))
-                card.background = bg(Color.rgb(23, 32, 51), 16, BORDER)
+                card.background = bg(P.c, 20)
                 card.addView(tv(p.name, 16f, TXT, true))
                 card.addView(tv(String.format(java.util.Locale("cs"), "%.1f km · ↑ %d m · %s", p.lengthM / 1000.0, Math.round(p.ascentM), df.format(java.util.Date(p.ts))), 13f, MUTED))
                 val br = LinearLayout(this)
                 br.orientation = LinearLayout.HORIZONTAL
                 fun small(t: String, c: Int, filled: Boolean, fn: () -> Unit): TextView {
-                    val b = tv(t, 14f, if (filled) BG else c, true)
+                    val b = tv(t, 14f, if (filled) P.op else c, true)
                     b.gravity = Gravity.CENTER
                     b.setPadding(dp(12), dp(10), dp(12), dp(10))
-                    b.background = if (filled) bg(GREEN, 12) else bg(Color.TRANSPARENT, 12, Color.rgb(51, 66, 95))
+                    b.background = if (filled) bg(P.p, 20) else bg(P.sc, 20)
                     b.setOnClickListener { fn() }
                     return b
                 }
                 val br2 = LinearLayout(this)
                 br2.orientation = LinearLayout.HORIZONTAL
-                br.addView(small("Navigovat", BG, true) {
+                br.addView(small("Navigovat", P.op, true) {
                     val r = Plans.load(p)
                     if (r == null) android.widget.Toast.makeText(this, "Trasu se nepodařilo načíst", android.widget.Toast.LENGTH_SHORT).show()
                     else { dlg.dismiss(); startRoute(r, p.name, p.profile, p.fallback) }
@@ -965,7 +569,7 @@ class MainActivity : Activity(), UiListener {
                     val r = Plans.load(p)
                     if (r != null) saveGpxData(p.name.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().replace(' ', '_').ifEmpty { "trasa" } + ".gpx", BRouter.gpx(p.name, r.pts))
                 }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
-                br2.addView(small("Smazat", Color.rgb(255, 143, 126), false) {
+                br2.addView(small("Smazat", P.e, false) {
                     AlertDialog.Builder(this).setTitle("Smazat trasu?").setMessage(p.name)
                         .setPositiveButton("Smazat") { _, _ -> Plans.delete(p); fill() }
                         .setNegativeButton("Zrušit", null).show()
@@ -986,11 +590,11 @@ class MainActivity : Activity(), UiListener {
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun showPlanner(edit: Plans.Plan? = null) {
         val ed = edit?.let { Plans.waypoints(it) }
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val dlg = fullDialog()
         val fl = android.widget.FrameLayout(this)
         fl.setBackgroundColor(BG)
         val w = android.webkit.WebView(this)
-        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        w.setBackgroundColor(P.bg)
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
@@ -1008,7 +612,7 @@ class MainActivity : Activity(), UiListener {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(16), dp(14), dp(16), dp(16))
-        panel.background = bg(Color.rgb(23, 32, 51), 20, BORDER)
+        panel.background = shape(P.bg, 28, 28, 0, 0)
         val pills = LinearLayout(this)
         pills.orientation = LinearLayout.HORIZONTAL
         val pillViews = ArrayList<TextView>()
@@ -1016,15 +620,15 @@ class MainActivity : Activity(), UiListener {
         val stats = tv("", 18f, TXT, true)
         val surfBar = LinearLayout(this)
         surfBar.orientation = LinearLayout.HORIZONTAL
-        surfBar.background = bg(Color.rgb(14, 20, 32), 5)
+        surfBar.background = bg(P.h, 5)
         val surfTxt = tv("", 12f, MUTED)
-        val saveBtn = tv("Uložit GPX", 15f, BG, true)
+        val saveBtn = tv("Uložit GPX", 15f, P.op, true)
         saveBtn.gravity = Gravity.CENTER
         fun styleSave() {}
         fun stylePills() {
             for ((i, p) in pillViews.withIndex()) {
-                p.setTextColor(if (i == prof) GREEN else MUTED)
-                p.background = if (i == prof) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+                p.setTextColor(if (i == prof) P.opc else MUTED)
+                p.background = if (i == prof) bg(P.pc, 18) else bg(P.bg, 18, BORDER)
             }
         }
         fun show(r: BRouter.Result) {
@@ -1094,14 +698,14 @@ class MainActivity : Activity(), UiListener {
         val loopPill = tv("↺ Okruh", 14f, MUTED, true)
         loopPill.setPadding(dp(16), dp(8), dp(16), dp(8))
         fun styleLoop() {
-            loopPill.setTextColor(if (loop) GREEN else MUTED)
-            loopPill.background = if (loop) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+            loopPill.setTextColor(if (loop) P.opc else MUTED)
+            loopPill.background = if (loop) bg(P.pc, 18) else bg(P.bg, 18, BORDER)
         }
         val revPill = tv("⇄ Otočit", 14f, MUTED, true)
         revPill.setPadding(dp(16), dp(8), dp(16), dp(8))
         fun styleRev() {
-            revPill.setTextColor(if (loop && rev) GREEN else MUTED)
-            revPill.background = if (loop && rev) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+            revPill.setTextColor(if (loop && rev) P.opc else MUTED)
+            revPill.background = if (loop && rev) bg(P.pc, 18) else bg(P.bg, 18, BORDER)
         }
         loopPill.setOnClickListener { loop = !loop; if (!loop) rev = false; styleLoop(); styleRev(); if (base != null) compute() }
         revPill.setOnClickListener {
@@ -1120,6 +724,7 @@ class MainActivity : Activity(), UiListener {
             @android.webkit.JavascriptInterface fun manual() { runOnUiThread { destName = "" } }
             @android.webkit.JavascriptInterface fun planReady() {
                 runOnUiThread {
+                    w.evaluateJavascript("PB(" + (panel.height / resources.displayMetrics.density).toInt() + ")", null)
                     if (ed != null) {
                         val sb = StringBuilder("E([")
                         for ((i, q) in ed.first.withIndex()) { if (i > 0) sb.append(','); sb.append(q[0]).append(',').append(q[1]) }
@@ -1145,15 +750,16 @@ class MainActivity : Activity(), UiListener {
         }
         w.addJavascriptInterface(PH(), "Host")
         w.webViewClient = OfflineClient()
+        panel.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> w.evaluateJavascript("if(window.PB)PB(" + (v.height / resources.displayMetrics.density).toInt() + ")", null) }
         w.loadUrl("file:///android_asset/map.html?plan" + vq("&"))
         fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
-        bar.setPadding(dp(12), dp(36), dp(12), 0)
+        bar.setPadding(dp(12), dp(12), dp(12), 0)
         fun pillBtn(txt: String, col: Int, fn: () -> Unit): TextView {
             val b = tv(txt, 14f, col, true)
             b.setPadding(dp(16), dp(10), dp(16), dp(10))
-            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.background = bg(P.bg, 20, BORDER)
             b.setOnClickListener { fn() }
             return b
         }
@@ -1177,14 +783,14 @@ class MainActivity : Activity(), UiListener {
         sRow.orientation = LinearLayout.HORIZONTAL
         sRow.setPadding(dp(12), dp(8), dp(12), 0)
         val sEdit = android.widget.EditText(this)
-        sEdit.hint = "Hledat cíl (místo, město, adresa)"
+        sEdit.hint = "Hledat cíl"
         sEdit.setHintTextColor(MUTED)
         sEdit.setTextColor(TXT)
         sEdit.textSize = 15f
         sEdit.isSingleLine = true
         sEdit.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         sEdit.setPadding(dp(14), dp(10), dp(14), dp(10))
-        sEdit.background = bg(Color.argb(235, 14, 20, 32), 14, BORDER)
+        sEdit.background = bg(P.bg, 24, BORDER)
         fun doSearch() {
             val q = sEdit.text.toString().trim()
             if (q.isEmpty()) return
@@ -1213,10 +819,10 @@ class MainActivity : Activity(), UiListener {
             }.start()
         }
         sEdit.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { doSearch(); true } else false }
-        val sBtn = tv("Hledat", 14f, BG, true)
+        val sBtn = tv("Hledat", 14f, P.op, true)
         sBtn.gravity = Gravity.CENTER
         sBtn.setPadding(dp(16), 0, dp(16), 0)
-        sBtn.background = bg(GREEN, 14)
+        sBtn.background = bg(P.p, 25)
         sBtn.setOnClickListener { doSearch() }
         sRow.addView(sEdit, LinearLayout.LayoutParams(0, -2, 1f))
         sRow.addView(sBtn, LinearLayout.LayoutParams(-2, -1).also { it.leftMargin = dp(8) })
@@ -1240,9 +846,9 @@ class MainActivity : Activity(), UiListener {
                 saveGpxData(nm + ".gpx", BRouter.gpx("Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.pts))
             }
         }
-        val goBtn = tv("Jet podle trasy", 15f, BG, true)
+        val goBtn = tv("Jet podle trasy", 15f, P.op, true)
         goBtn.gravity = Gravity.CENTER
-        goBtn.background = bg(GREEN, 14)
+        goBtn.background = bg(P.p, 25)
         goBtn.setOnClickListener {
             val r = res
             if (r == null) {
@@ -1258,12 +864,12 @@ class MainActivity : Activity(), UiListener {
         }
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        saveBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(51, 66, 95))
+        saveBtn.background = bg(P.sc, 25)
         saveBtn.setTextColor(TXT)
         saveBtn.alpha = 1f
         val keepBtn = tv("Uložit", 15f, TXT, true)
         keepBtn.gravity = Gravity.CENTER
-        keepBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(51, 66, 95))
+        keepBtn.background = bg(P.sc, 25)
         keepBtn.setOnClickListener {
             val r = res
             if (r == null) {
@@ -1366,74 +972,9 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
-    private fun toneRow(label: String, key: String, def: Int): LinearLayout {
-        val row = card()
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        val l = tv(label, 11f, MUTED, true)
-        mutedTvs.add(l)
-        col.addView(l)
-        val name = tv(Tones.names[prefs.getInt(key, def)], 16f, TXT, true)
-        soundLabels[key] = name
-        col.addView(name)
-        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(btn("Vyzkoušet") {
-            send("test") { it.putExtra("tone", prefs.getInt(key, def)) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
-        row.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle(label)
-                .setSingleChoiceItems(Tones.names.toTypedArray(), prefs.getInt(key, def)) { d, w ->
-                    prefs.edit().putInt(key, w).apply()
-                    name.text = Tones.names[w]
-                    d.dismiss()
-                    send("test") { it.putExtra("tone", w) }
-                }
-                .setNegativeButton("Zavřít", null)
-                .show()
-        }
-        return row
-    }
 
-    private lateinit var gearTv: TextView
-    private lateinit var heroBox: LinearLayout
-    private lateinit var statsRow: LinearLayout
-    private lateinit var segRow: LinearLayout
-    private lateinit var segRadar: TextView
-    private lateinit var segSpeed: TextView
-    private lateinit var segTrips: TextView
-    private lateinit var segMap: TextView
-    private lateinit var mapBox: LinearLayout
-    private lateinit var mapFrame: android.widget.FrameLayout
-    private var mapWeb: android.webkit.WebView? = null
-    private var mapReady = false
-    private var mapSent = 0
-    private var mapFollow = true
-    private lateinit var mapSpeedTv: TextView
-    private lateinit var mapKmTv: TextView
-    private lateinit var mapNote: TextView
-    private lateinit var mapBanner: TextView
-    private lateinit var planBtn: Button
-    private lateinit var navBanner: TextView
-    private lateinit var navVoiceBtn: TextView
-    private lateinit var navFullBtn: TextView
-    private lateinit var mapRemBox: LinearLayout
-    private lateinit var mapRemTv: TextView
-    private var headView: View? = null
-    private var routesBtnV: View? = null
-    private var offBtnV: View? = null
-    private var navFull = true
-    private var lastNavActive = false
-    private var navSent = -1
-    private var rerouting = false
-    private lateinit var mapCenter: TextView
-    private lateinit var mapTripBtn: Button
     private var pendingMode = -1
     private var pendingScan = false
-    private lateinit var btBtn: Button
-    private lateinit var btHint: TextView
     private val btReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { refresh() }
     }
@@ -1501,16 +1042,6 @@ class MainActivity : Activity(), UiListener {
             refresh()
         }
     }
-    private lateinit var tripsBox: LinearLayout
-    private lateinit var tripBanner: LinearLayout
-    private lateinit var bannerTv: TextView
-    private lateinit var speedBox: LinearLayout
-    private lateinit var speedView: SpeedView
-    private lateinit var speedTv: TextView
-    private lateinit var speedNote: TextView
-    private lateinit var kmTv: TextView
-    private lateinit var altTv: TextView
-    private lateinit var tripBtn: Button
     private var mode = 0
     private var started = false
     private val tick = object : Runnable {
@@ -1520,24 +1051,1073 @@ class MainActivity : Activity(), UiListener {
         }
     }
     private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private lateinit var tripStartRow: TextView
-    private lateinit var unlockBtn: Button
-    private lateinit var mainSv: ScrollView
-    private lateinit var settingsSv: ScrollView
-    private lateinit var logSv: ScrollView
-    private lateinit var frame: android.widget.FrameLayout
-    private lateinit var logCountTv: TextView
-    private lateinit var updRowTv: TextView
     private var screen = 0
+
+    private val MW = LinearLayout.LayoutParams.MATCH_PARENT
+    private val WC = LinearLayout.LayoutParams.WRAP_CONTENT
+    private val MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var sbar = 0
+
+    /** Okno přes celou obrazovku v barvách aplikace. */
+    private fun fullDialog() = android.app.Dialog(this, if (P.dark) R.style.RadarDark else R.style.RadarLight)
+
+    private fun med(text: String, size: Float, color: Int): TextView = tv(text, size, color).also { it.typeface = MEDIUM }
+
+    private fun wantDark(): Boolean = when (prefs.getInt("look", 0)) {
+        0 -> true
+        1 -> false
+        else -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun vbox(): LinearLayout = LinearLayout(this).also { it.orientation = LinearLayout.VERTICAL }
+    private fun hbox(): LinearLayout = LinearLayout(this).also { it.orientation = LinearLayout.HORIZONTAL; it.gravity = Gravity.CENTER_VERTICAL }
+
+    /** Kulatá ikona na barevném podkladu. */
+    private fun dot(res: Int): View {
+        val v = icon(res, P.opc)
+        v.setPadding(dp(9), dp(9), dp(9), dp(9))
+        v.background = bg(P.pc, 20)
+        return v
+    }
+
+    private class Row(val box: LinearLayout, val title: TextView, val sub: TextView)
+
+    /** Řádek seznamu: ikona, nadpis, popis a něco vpravo. */
+    private fun row(ic: Int, title: String, sub: String, right: View? = null, click: (() -> Unit)? = null): Row {
+        val b = hbox()
+        b.minimumHeight = dp(68)
+        b.setPadding(dp(16), dp(10), dp(16), dp(10))
+        if (ic != 0) b.addView(dot(ic), LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = dp(16) })
+        val c = vbox()
+        val t = med(title, 16f, TXT)
+        val s = tv(sub, 14f, MUTED)
+        s.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        c.addView(t)
+        c.addView(s)
+        b.addView(c, LinearLayout.LayoutParams(0, WC, 1f))
+        if (right != null) b.addView(right, LinearLayout.LayoutParams(WC, WC).also { it.leftMargin = dp(12) })
+        if (click != null) b.setOnClickListener { click() }
+        return Row(b, t, s)
+    }
+
+    /** Skupina řádků s velkými rohy jen na okrajích. */
+    private fun group(vararg rows: Row): LinearLayout {
+        val g = vbox()
+        for ((i, r) in rows.withIndex()) {
+            val a = if (i == 0) 20 else 4
+            val z = if (i == rows.size - 1) 20 else 4
+            r.box.background = if (r.box.isClickable) ripple(shape(P.c, a, a, z, z), TXT) else shape(P.c, a, a, z, z)
+            g.addView(r.box, LinearLayout.LayoutParams(MW, WC).also { if (i > 0) it.topMargin = dp(2) })
+        }
+        return g
+    }
+
+    private fun iconBtn(res: Int, desc: String, color: Int, click: () -> Unit): android.widget.ImageView {
+        val v = icon(res, color)
+        v.setPadding(dp(12), dp(12), dp(12), dp(12))
+        v.contentDescription = desc
+        v.background = ripple(shape(Color.TRANSPARENT, 24), TXT)
+        v.setOnClickListener { click() }
+        return v
+    }
+
+    private fun mapBtn(res: Int, desc: String, color: Int, click: () -> Unit): android.widget.ImageView {
+        val v = iconBtn(res, desc, color, click)
+        v.background = ripple(shape(P.bg, 16), TXT)
+        v.elevation = dp(4).toFloat()
+        return v
+    }
+
+    private fun head(title: String, ic: Int, desc: String, click: () -> Unit): LinearLayout {
+        val h = hbox()
+        h.setPadding(dp(4), 0, 0, 0)
+        h.addView(med(title, 28f, TXT), LinearLayout.LayoutParams(0, WC, 1f))
+        if (ic != 0) h.addView(iconBtn(ic, desc, MUTED, click), LinearLayout.LayoutParams(dp(48), dp(48)))
+        return h
+    }
+
+    private fun subHeader(title: String, back: () -> Unit): LinearLayout {
+        val h = hbox()
+        h.addView(iconBtn(R.drawable.i_back, "Zpět", TXT, back), LinearLayout.LayoutParams(dp(48), dp(48)).also { it.leftMargin = -dp(10) })
+        h.addView(med(title, 24f, TXT), LinearLayout.LayoutParams(0, WC, 1f).also { it.leftMargin = dp(8) })
+        return h
+    }
+
+    /** Rolovací stránka, obsah má na tabletu omezenou šířku. */
+    private fun page(col: LinearLayout): ScrollView {
+        val sv = ScrollView(this)
+        sv.isFillViewport = true
+        sv.setBackgroundColor(BG)
+        sv.setPadding(0, sbar, 0, 0)
+        col.setPadding(dp(16), dp(8), dp(16), dp(20))
+        sv.addView(col, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.CENTER_HORIZONTAL))
+        return sv
+    }
+
+    private fun banner(): LinearLayout {
+        val b = hbox()
+        b.setPadding(dp(20), dp(14), dp(20), dp(14))
+        b.background = ripple(shape(P.pc, 20), P.opc)
+        b.addView(med("Jízda běží", 16f, P.opc), LinearLayout.LayoutParams(0, WC, 1f))
+        val t = med("", 16f, P.opc)
+        b.addView(t)
+        b.setOnClickListener { setMode(1) }
+        b.visibility = View.GONE
+        banners.add(Pair(b, t))
+        return b
+    }
+
+    private fun section(t: String): TextView = med(t, 14f, P.p).also { it.setPadding(dp(16), dp(18), dp(16), dp(8)) }
+
+    private fun hms(min: Int): String = String.format("%d:%02d", min / 60, min % 60)
+    private fun num1(v: Double): String = String.format(java.util.Locale("cs"), "%.1f", v)
 
     private fun showScreen(n: Int) {
         screen = n
-        mainSv.visibility = if (n == 0) View.VISIBLE else View.GONE
+        shell.visibility = if (n == 0) View.VISIBLE else View.GONE
         settingsSv.visibility = if (n == 1) View.VISIBLE else View.GONE
         logSv.visibility = if (n == 2) View.VISIBLE else View.GONE
         if (n == 2) onLog(RadarService.logLines.takeLast(30))
         if (n == 1) logCountTv.text = "${RadarService.logLines.size} řádků"
+        applyBars()
     }
+
+    /** Barvy systémových lišt. */
+    @Suppress("DEPRECATION")
+    private fun applyBars() {
+        val red = alertOn && mode != 3 && screen == 0
+        val tabsOn = screen == 0 && navBar.visibility == View.VISIBLE
+        val light = !P.dark && !red
+        var f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        if (light) f = f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        // nad mapou je světlý podklad i v tmavém vzhledu (vektorová mapa je světlá)
+        else if (mode == 3 && screen == 0 && vecOn()) f = f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        if (window.decorView.systemUiVisibility != f) window.decorView.systemUiVisibility = f
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = if (red) P.alertNav else if (tabsOn) P.c else P.bg
+    }
+
+    private fun applyMode() {
+        RadarService.displayWanted = started && (mode == 1 || mode == 3)
+        RadarService.instance?.updateGps()
+        if (Nav.active && !lastNavActive) navFull = true
+        lastNavActive = Nav.active
+        val red = alertOn && mode != 3
+        radarSv.visibility = if (mode == 0 && !red) View.VISIBLE else View.GONE
+        tachoSv.visibility = if (mode == 1 && !red) View.VISIBLE else View.GONE
+        tripsSv.visibility = if (mode == 2 && !red) View.VISIBLE else View.GONE
+        mapPage.visibility = if (mode == 3) View.VISIBLE else View.GONE
+        alertPage.visibility = if (red) View.VISIBLE else View.GONE
+        if (mode == 3) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
+        navBar.visibility = if (mode == 3 && Nav.active && navFull) View.GONE else View.VISIBLE
+        navBar.setBackgroundColor(if (red) P.alertNav else P.c)
+        for (t in tabs) {
+            val on = t.m == mode
+            val c = if (red) Color.WHITE else if (on) P.osc else P.s
+            t.iv.imageTintList = android.content.res.ColorStateList.valueOf(c)
+            t.tx.setTextColor(c)
+            t.tx.setTypeface(null, if (on) Typeface.BOLD else Typeface.NORMAL)
+            t.pill.background = if (!on) null else bg(if (red) Color.argb(64, 255, 255, 255) else P.sc, 16)
+            t.box.isSelected = on
+        }
+        if (mode == 2) refreshTrips()
+        applyBars()
+        updateSpeed()
+    }
+
+    private fun updateSpeed() {
+        if (!::speedView.isInitialized) return
+        val has = Trip.hasFix()
+        speedView.speed = if (has) Trip.speed else 0f
+        speedView.label = if (has) Math.round(Trip.speed).toString() else "–"
+        kmTv.text = Trip.kmText() + " km"
+        timeTv.text = Trip.timeText()
+        avgTv.text = if (Trip.avgKmh() > 0) num1(Trip.avgKmh()) + " km/h" else "–"
+        altTv.text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString() + " m"
+        speedNote.text = when {
+            Trip.active -> "Jízda běží" + (if (prefs.getBoolean("tripBg", true)) " · GPS běží i na pozadí" else "")
+            has -> "Jízda neběží · GPS jen pro rychloměr"
+            else -> "Hledám GPS signál…"
+        }
+        speedNote.setTextColor(if (Trip.active) P.g else MUTED)
+        styleTrip(tripBtn, false)
+        for ((b, t) in banners) {
+            b.visibility = if (Trip.active) View.VISIBLE else View.GONE
+            t.text = Trip.kmText() + " km · " + Trip.timeText()
+        }
+        updateMap()
+    }
+
+    private fun styleTrip(b: MBtn, quiet: Boolean) {
+        b.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
+        if (quiet) b.style(P.sc, P.osc, if (Trip.active) R.drawable.i_stop else R.drawable.i_play)
+        else if (Trip.active) b.style(P.e, P.oe, R.drawable.i_stop)
+        else b.style(P.p, P.op, R.drawable.i_play)
+    }
+
+    inner class MapHost {
+        @android.webkit.JavascriptInterface
+        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; mapWeb?.evaluateJavascript("PB(28)", null); updateMap() } }
+        @android.webkit.JavascriptInterface
+        fun follow(v: Boolean) { runOnUiThread { setFollow(v) } }
+    }
+
+    private fun setFollow(v: Boolean) {
+        mapFollow = v
+        mapCenter.imageTintList = android.content.res.ColorStateList.valueOf(if (v) P.p else P.t)
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun ensureMapWeb() {
+        if (mapWeb != null) return
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(BG)
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.60"
+        st.domStorageEnabled = true
+        w.addJavascriptInterface(MapHost(), "Host")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html" + vq("?"))
+        mapPage.addView(w, 0, android.widget.FrameLayout.LayoutParams(MW, MW).also { it.bottomMargin = maxOf(0, sheet.height - dp(28)) })
+        mapWeb = w
+    }
+
+    private fun updateMap() {
+        if (!::sheet.isInitialized) return
+        val fullNow = mode == 3 && Nav.active && navFull
+        if (Nav.active != lastNavActive || fullNow != (navBar.visibility == View.GONE)) { applyMode(); return }
+        if (mode != 3) return
+        val has = Trip.hasFix()
+        val pos = !Trip.lat.isNaN()
+        val sp = if (has) Math.round(Trip.speed).toString() else "–"
+        val note = when {
+            Trip.active -> "Jízda běží · " + Trip.timeText() + " · " + Trip.kmText() + " km"
+            pos -> "Jízda neběží, GPS jen pro mapu"
+            else -> "Hledám GPS signál…"
+        }
+        val nv = Nav.active
+        freeBox.visibility = if (nv) View.GONE else View.VISIBLE
+        navBox.visibility = if (nv) View.VISIBLE else View.GONE
+        fab.visibility = if (nv) View.GONE else View.VISIBLE
+        offMapBtn.visibility = if (nv) View.GONE else View.VISIBLE
+        navCard.visibility = if (nv) View.VISIBLE else View.GONE
+        navVoiceBtn.visibility = navCard.visibility
+        navFullBtn.visibility = navCard.visibility
+        val col = if (Trip.active) P.g else MUTED
+        mapNote.text = note
+        mapNote.setTextColor(col)
+        navNote.text = note
+        navNote.setTextColor(col)
+        mapSpeedTv.text = sp
+        mapTitle.text = if (Trip.active) Trip.kmText() + " km" else "Volná jízda"
+        styleTrip(mapTripBtn, nv)
+        if (nv) {
+            planBtn.text = "Ukončit navigaci"
+            planBtn.style(P.e, P.oe, R.drawable.i_x)
+            navVoiceBtn.setImageResource(if (prefs.getBoolean("navVoice", true)) R.drawable.i_vol else R.drawable.i_mute)
+            navFullBtn.setImageResource(if (navFull) R.drawable.i_shrink else R.drawable.i_grow)
+            navFullBtn.contentDescription = if (navFull) "Zmenšit" else "Celá obrazovka"
+            val left = Math.max(0.0, Nav.totalM - Nav.progressM)
+            navStats[0].text = sp
+            navStats[1].text = num1(left / 1000.0)
+            // odhad z průměru jízdy, na začátku z 18 km/h
+            val v = if (Trip.active && Trip.movingMs > 300000 && Trip.avgKmh() > 5) Trip.avgKmh() else 18.0
+            navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
+            navStats[3].text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString()
+            navIv.scaleX = 1f
+            if (Nav.off) {
+                navCard.background = shape(0xFF8A4A00.toInt(), 28)
+                navIv.setImageResource(R.drawable.i_warn)
+                navBig.text = "Mimo trasu"
+                navSub.text = Math.round(Nav.offM).toString() + " m od trasy. " + (if (rerouting) "Počítám…" else "Klepni pro přepočet.")
+            } else if (Nav.finished) {
+                navCard.background = shape(0xFF1B6B36.toInt(), 28)
+                navIv.setImageResource(R.drawable.i_flag)
+                navBig.text = "Jsi v cíli"
+                navSub.text = "Navigaci ukončíš dole"
+            } else {
+                navCard.background = shape(P.nav, 28)
+                val t = Nav.nextTurnType
+                navIv.setImageResource(if (t == 0) R.drawable.i_flag else if (t > 0) R.drawable.i_right else R.drawable.i_left)
+                navBig.text = Nav.distText(Nav.nextTurnM)
+                navSub.text = Nav.turnText(t)
+            }
+        } else {
+            planBtn.text = "Moje trasy"
+            planBtn.style(P.sc, P.osc, R.drawable.i_book)
+        }
+        val n = RadarService.carCount
+        if (alertOn && n > 0) {
+            carCard.visibility = View.VISIBLE
+            carTv.text = if (n > 1) "Auta za tebou ($n)" else "Auto za tebou"
+            carDistTv.text = if (n == 1 && RadarService.carDist >= 0) RadarService.carDist.toString() + " m" else ""
+        } else carCard.visibility = View.GONE
+        val w = mapWeb
+        if (w == null || !mapReady) return
+        if (navSent != Nav.version) {
+            navSent = Nav.version
+            if (Nav.active) {
+                val r = BRouter.Result(Nav.pts, 0.0, 0.0, 0.0, DoubleArray(4), "", false, -1.0, Nav.cls)
+                w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true)", null)
+            } else w.evaluateJavascript("Y()", null)
+        }
+        if (pos) w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
+        val t = Trip.trail
+        if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
+        if (t.size > mapSent) {
+            val sb = StringBuilder("T([")
+            for (i in mapSent until t.size) { if (i > mapSent) sb.append(','); sb.append(t[i][0]).append(',').append(t[i][1]) }
+            sb.append("])")
+            w.evaluateJavascript(sb.toString(), null)
+            mapSent = t.size
+        }
+        if (alertOn && n == 1 && RadarService.carDist >= 0 && pos && Trip.bearing >= 0f) {
+            val br = Math.toRadians(Trip.bearing + 180.0)
+            val d = RadarService.carDist.toDouble()
+            val la = Trip.lat + d * Math.cos(br) / 111320.0
+            val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
+            w.evaluateJavascript("C($la,$lo)", null)
+        } else w.evaluateJavascript("C()", null)
+    }
+
+    private fun cz(f: String, t: Long): String =
+        java.text.SimpleDateFormat(f, java.util.Locale("cs")).format(java.util.Date(t)).replaceFirstChar { it.uppercase() }
+
+    private fun dayText(t: Long): String {
+        val a = java.util.Calendar.getInstance()
+        val b = java.util.Calendar.getInstance().also { it.timeInMillis = t }
+        fun same() = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+        if (same()) return "Dnes, " + cz("H:mm", t)
+        a.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        if (same()) return "Včera, " + cz("H:mm", t)
+        return cz("EEEE d. M., H:mm", t)
+    }
+
+    private fun refreshTrips() {
+        val key = prefs.getString("trip_hist", "") + cz("d.M.", System.currentTimeMillis())
+        if (key == tripsKey && tripsBox.childCount > 0) return
+        tripsKey = key
+        tripsBox.removeAllViews()
+        val list = Trip.history(prefs)
+        if (list.isEmpty()) {
+            val e = tv("Zatím žádné jízdy.\nPo ukončení jízdy se tu objeví souhrn.", 16f, MUTED)
+            e.gravity = Gravity.CENTER
+            tripsBox.addView(e, lp(60))
+            return
+        }
+        val sum = hbox()
+        sum.background = bg(P.pc, 28)
+        sum.setPadding(dp(8), dp(18), dp(8), dp(18))
+        for ((v, n) in listOf(list.size.toString() to "jízd", num1(list.sumOf { it.getDouble("km") }) to "km celkem", list.sumOf { it.getInt("w") }.toString() to "varování")) {
+            val c = vbox()
+            c.addView(tv(v, 28f, P.opc, true).also { it.gravity = Gravity.CENTER }, lp())
+            c.addView(tv(n, 14f, P.opc).also { it.gravity = Gravity.CENTER }, lp())
+            sum.addView(c, LinearLayout.LayoutParams(0, WC, 1f))
+        }
+        tripsBox.addView(sum, lp(8))
+        val year = cz("yyyy", System.currentTimeMillis())
+        val groups = LinkedHashMap<String, ArrayList<org.json.JSONObject>>()
+        for (o in list) {
+            val t = o.getLong("t")
+            val k = if (cz("yyyy", t) == year) cz("LLLL", t) else cz("LLLL yyyy", t)
+            groups.getOrPut(k) { ArrayList() }.add(o)
+        }
+        for ((k, l) in groups) {
+            tripsBox.addView(section(k))
+            val rows = l.map { o ->
+                val t = o.getLong("t")
+                val r = row(0, num1(o.getDouble("km")) + " km",
+                    dayText(t) + "\n" + Trip.timeText(o.getLong("mov")) + " · Ø " + num1(Trip.avgOf(o)) + " km/h · " + o.getInt("w") + "× varování") { showTrip(o) }
+                r.title.textSize = 18f
+                r.box.addView(ThumbView(this, P, t), 0, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.rightMargin = dp(16) })
+                r
+            }
+            tripsBox.addView(group(*rows.toTypedArray()), lp())
+        }
+    }
+
+    private fun shareTrips() {
+        if (Trip.history(prefs).isEmpty()) {
+            android.widget.Toast.makeText(this, "Zatím žádné jízdy", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val i = Intent(Intent.ACTION_SEND)
+        i.type = "text/plain"
+        i.putExtra(Intent.EXTRA_SUBJECT, "Jízdy z radaru")
+        i.putExtra(Intent.EXTRA_TEXT, Trip.csv(prefs))
+        startActivity(Intent.createChooser(i, "Exportovat jízdy"))
+    }
+
+    private fun askDeleteTrip(t: Long, after: () -> Unit) {
+        AlertDialog.Builder(this).setTitle("Smazat jízdu?").setMessage(dayText(t))
+            .setPositiveButton("Smazat") { _, _ -> Trip.deleteHistory(prefs, t); refreshTrips(); after() }
+            .setNegativeButton("Zrušit", null).show()
+    }
+
+    /** Podrobnosti jízdy, s mapou pokud je uložená trasa. */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun showTrip(o: org.json.JSONObject) {
+        val t = o.getLong("t")
+        val txt = "Čas v pohybu: " + Trip.timeText(o.getLong("mov")) + "\nPrůměrná rychlost: " + num1(Trip.avgOf(o)) + " km/h\nMaximální rychlost: " + Math.round(o.getDouble("max")) +
+            " km/h\nNastoupáno: " + Math.round(o.getDouble("up")) + " m\nVarování před autem: " + o.getInt("w") + "×"
+        val pts = if (Trip.hasRoute(t)) Trip.readRoute(Trip.routeFile(t)) else emptyList()
+        if (pts.size < 2) {
+            AlertDialog.Builder(this).setTitle(num1(o.getDouble("km")) + " km").setMessage(dayText(t) + "\n\n" + txt)
+                .setPositiveButton("Zavřít", null)
+                .setNegativeButton("Smazat") { _, _ -> askDeleteTrip(t) {} }.show()
+            return
+        }
+        val dlg = fullDialog()
+        val col = vbox()
+        col.setBackgroundColor(BG)
+        val fl = android.widget.FrameLayout(this)
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(BG)
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.60"
+        val sb = StringBuilder("R([")
+        for ((i, p) in pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
+        sb.append("])")
+        class RH {
+            @android.webkit.JavascriptInterface fun routeReady() { runOnUiThread { w.evaluateJavascript(sb.toString(), null) } }
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+        }
+        w.addJavascriptInterface(RH(), "Host")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html?route" + vq("&"))
+        fl.addView(w, android.widget.FrameLayout.LayoutParams(MW, MW))
+        fl.addView(mapBtn(R.drawable.i_back, "Zavřít", TXT) { dlg.dismiss() }, android.widget.FrameLayout.LayoutParams(dp(48), dp(48)).also { it.leftMargin = dp(16); it.topMargin = dp(12) })
+        col.addView(fl, LinearLayout.LayoutParams(MW, 0, 1f))
+        val inf = MaxCol(this)
+        inf.setPadding(dp(20), dp(18), dp(20), dp(20))
+        inf.addView(tv(num1(o.getDouble("km")) + " km", 28f, TXT, true))
+        inf.addView(tv(dayText(t), 16f, MUTED), lp(2))
+        inf.addView(tv(txt, 16f, TXT).also { it.setLineSpacing(dp(4).toFloat(), 1f) }, lp(12))
+        val r = hbox()
+        r.addView(MBtn(this).style(P.p, P.op, R.drawable.i_down).also { it.text = "Uložit GPX"; it.setOnClickListener { saveGpx(t) } }, LinearLayout.LayoutParams(0, dp(56), 1f))
+        r.addView(MBtn(this).style(P.ec, P.oec, R.drawable.i_trash).also { it.text = "Smazat"; it.setOnClickListener { askDeleteTrip(t) { dlg.dismiss() } } }, LinearLayout.LayoutParams(0, dp(56), 1f).also { it.leftMargin = dp(8) })
+        inf.addView(r, lp(16))
+        col.addView(inf, LinearLayout.LayoutParams(MW, WC).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+        dlg.setContentView(col)
+        dlg.setOnDismissListener { w.destroy() }
+        dlg.show()
+    }
+
+    private fun heroSize() {
+        val h = resources.configuration.screenHeightDp
+        heroCard.layoutParams = heroCard.layoutParams.also { it.height = dp((h * 0.34).toInt().coerceIn(260, 460)) }
+    }
+
+    private fun quit() {
+        send("quit")
+        finishAndRemoveTask()
+    }
+
+    private fun buildRadar(): ScrollView {
+        val c = MaxCol(this)
+        val sv = page(c)
+        c.addView(head("Radar", R.drawable.i_gear, "Nastavení") { showScreen(1) }, LinearLayout.LayoutParams(MW, dp(56)))
+        c.addView(banner(), lp(8))
+        heroCard = vbox()
+        heroCard.gravity = Gravity.CENTER
+        heroCard.setPadding(dp(16), dp(30), dp(16), dp(22))
+        heroView = HeroView(this)
+        heroCard.addView(heroView, LinearLayout.LayoutParams(MW, 0, 1f))
+        bigTv = tv("Nehlídá", 56f, TXT, true)
+        bigTv.gravity = Gravity.CENTER
+        bigTv.maxLines = 1
+        heroCard.addView(bigTv, lp())
+        subTv = tv("", 16f, TXT)
+        subTv.gravity = Gravity.CENTER
+        heroCard.addView(subTv, lp())
+        c.addView(heroCard, LinearLayout.LayoutParams(MW, dp(300)).also { it.topMargin = dp(8) })
+        statusTv = tv("Nepřipojeno", 14f, MUTED)
+        statusTv.gravity = Gravity.CENTER
+        c.addView(statusTv, lp(8))
+
+        val off = MBtn(this).style(Color.TRANSPARENT, P.p, 0, 20, P.ol)
+        off.text = "Odpojit"
+        off.minimumHeight = dp(44)
+        off.setOnClickListener { send("disconnect") }
+        val nr = row(R.drawable.i_radar, "Magene L508", "Připojeno", off)
+        nameTv = nr.title
+        linkTv = nr.sub
+        val mr = row(R.drawable.i_light, "Režim světla", "–", icon(R.drawable.i_drop, MUTED)) { onModeCard() }
+        lightTv = mr.title
+        modeSubTv = mr.sub
+        batteryTv = med("–", 16f, MUTED)
+        radarGroup = group(nr, mr, row(R.drawable.i_bat, "Baterie radaru", "", batteryTv))
+        c.addView(radarGroup, lp(12))
+
+        btHint = med("Bluetooth je vypnutý, radar se bez něj nepřipojí.", 15f, P.o)
+        btHint.gravity = Gravity.CENTER
+        c.addView(btHint, lp(12))
+        fun big(t: String, top: Int, click: () -> Unit): MBtn {
+            val b = MBtn(this)
+            b.text = t
+            b.setOnClickListener { click() }
+            c.addView(b, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(top) })
+            return b
+        }
+        btBtn = big("Zapnout Bluetooth", 10) { if (ensurePermissions()) askEnableBt { } }.style(P.o, P.bg)
+        reconnBtn = big("Připojit radar", 12) {
+            val mac = Radars.mac(prefs)
+            if (mac.isNotEmpty() && ensurePermissions()) {
+                if (btOn()) send("connect") { it.putExtra("mac", mac) }
+                else askEnableBt { send("connect") { it.putExtra("mac", mac) } }
+            }
+        }.style(P.p, P.op, R.drawable.i_link)
+        scanBtn = big("Hledat radar", 8) {
+            pendingScan = true
+            if (ensurePermissions()) {
+                pendingScan = false
+                if (btOn()) send("scan") else askEnableBt { send("scan") }
+            }
+        }
+        lastRadarTv = tv("", 14f, MUTED)
+        lastRadarTv.gravity = Gravity.CENTER
+        c.addView(lastRadarTv, lp(8))
+        foundBox = vbox()
+        c.addView(foundBox, lp(8))
+
+        updateBtn = big("Aktualizovat", 12) { doUpdate() }.style(P.gc, P.ogc, R.drawable.i_down)
+        updateBtn.visibility = View.GONE
+        fsBtn = big("Povolit poplach přes celou obrazovku", 8) { openFsSettings() }.style(P.ec, P.oec, R.drawable.i_bell)
+        fsBtn.visibility = View.GONE
+        unlockBtns.add(big("Odemknout telefon", 8) { unlock() }.style(P.sc, P.osc))
+        big("Ukončit aplikaci", 12) { quit() }.style(Color.TRANSPARENT, P.e, R.drawable.i_off, 28, P.ol)
+        return sv
+    }
+
+    private fun buildAlert(): LinearLayout {
+        val a = vbox()
+        a.setBackgroundColor(P.alert)
+        a.gravity = Gravity.CENTER_HORIZONTAL
+        a.setPadding(dp(16), sbar + dp(12), dp(16), dp(16))
+        val t = tv("AUTO!", 76f, Color.WHITE)
+        t.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        t.gravity = Gravity.CENTER
+        t.includeFontPadding = false
+        a.addView(t, lp())
+        alertSub = med("Vzadu se blíží vozidlo", 20f, Color.WHITE)
+        alertSub.gravity = Gravity.CENTER
+        a.addView(alertSub, lp(6))
+        road = RoadView(this, P.alert)
+        a.addView(road, LinearLayout.LayoutParams(MW, 0, 1f).also { it.topMargin = dp(14); it.bottomMargin = dp(14) })
+        val m = MaxCol(this)
+        carRow = LinearLayout(this)
+        for (i in 0..2) {
+            val b = vbox()
+            b.setPadding(dp(4), dp(14), dp(4), dp(14))
+            val l = med("", 14f, Color.WHITE)
+            l.gravity = Gravity.CENTER
+            val v = tv("–", 30f, Color.WHITE, true)
+            v.gravity = Gravity.CENTER
+            v.maxLines = 1
+            v.setAutoSizeTextTypeUniformWithConfiguration(16, 34, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            b.addView(l, lp())
+            b.addView(v, LinearLayout.LayoutParams(MW, dp(44)))
+            carLabels.add(l)
+            carVals.add(v)
+            carBoxes.add(b)
+            carRow.addView(b, LinearLayout.LayoutParams(0, WC, 1f).also { if (i > 0) it.leftMargin = dp(4) })
+        }
+        m.addView(carRow, lp())
+        carNote = tv("Vzdálenost se u více aut nezobrazuje", 14f, Color.WHITE)
+        carNote.gravity = Gravity.CENTER
+        m.addView(carNote, lp(8))
+        val u = MBtn(this).style(Color.argb(56, 255, 255, 255), Color.WHITE)
+        u.text = "Odemknout telefon"
+        u.visibility = View.GONE
+        u.setOnClickListener { unlock() }
+        unlockBtns.add(u)
+        m.addView(u, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(12) })
+        a.addView(m, lp())
+        a.setOnClickListener {
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (km.isKeyguardLocked) unlock()
+        }
+        return a
+    }
+
+    private fun buildTacho(): ScrollView {
+        val c = MaxCol(this)
+        val sv = page(c)
+        c.addView(head("Tacho", R.drawable.i_gear, "Nastavení") { showScreen(1) }, LinearLayout.LayoutParams(MW, dp(56)))
+        val g = vbox()
+        g.background = bg(P.c, 28)
+        g.setPadding(dp(8), dp(12), dp(8), dp(14))
+        speedView = SpeedView(this, P)
+        g.addView(speedView, LinearLayout.LayoutParams(MW, dp((resources.configuration.screenHeightDp * 0.32).toInt().coerceIn(240, 380))))
+        speedNote = med("", 14f, MUTED)
+        speedNote.gravity = Gravity.CENTER
+        g.addView(speedNote, lp(4))
+        c.addView(g, lp(8))
+        fun tile(ic: Int, n: String): Pair<LinearLayout, TextView> {
+            val b = vbox()
+            b.background = bg(P.c, 20)
+            b.setPadding(dp(16), dp(12), dp(16), dp(12))
+            val h = hbox()
+            h.addView(icon(ic, MUTED), LinearLayout.LayoutParams(dp(20), dp(20)).also { it.rightMargin = dp(8) })
+            h.addView(med(n, 14f, MUTED))
+            b.addView(h)
+            val v = tv("–", 28f, TXT, true)
+            v.maxLines = 1
+            v.setAutoSizeTextTypeUniformWithConfiguration(14, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            b.addView(v, LinearLayout.LayoutParams(MW, dp(40)))
+            return Pair(b, v)
+        }
+        val t = listOf(tile(R.drawable.i_list, "Vzdálenost"), tile(R.drawable.i_clock, "Čas jízdy"), tile(R.drawable.i_tacho, "Průměr"), tile(R.drawable.i_up, "Výška"))
+        kmTv = t[0].second; timeTv = t[1].second; avgTv = t[2].second; altTv = t[3].second
+        for (i in 0..1) {
+            val r = LinearLayout(this)
+            r.addView(t[2 * i].first, LinearLayout.LayoutParams(0, WC, 1f))
+            r.addView(t[2 * i + 1].first, LinearLayout.LayoutParams(0, WC, 1f).also { it.leftMargin = dp(8) })
+            c.addView(r, lp(8))
+        }
+        tripBtn = MBtn(this)
+        tripBtn.setOnClickListener { onTripButton() }
+        c.addView(tripBtn, LinearLayout.LayoutParams(MW, dp(64)).also { it.topMargin = dp(16) })
+        return sv
+    }
+
+    private fun buildMap(): android.widget.FrameLayout {
+        val m = android.widget.FrameLayout(this)
+        // nahoře: pokyn a tlačítka vpravo
+        val top = MaxCol(this)
+        top.setPadding(dp(12), sbar + dp(8), dp(12), 0)
+        navCard = hbox()
+        navCard.setPadding(dp(18), dp(14), dp(18), dp(14))
+        navCard.elevation = dp(4).toFloat()
+        navIv = icon(R.drawable.i_right, Color.WHITE)
+        navCard.addView(navIv, LinearLayout.LayoutParams(dp(52), dp(52)).also { it.rightMargin = dp(18) })
+        val nt = vbox()
+        navBig = tv("", 34f, Color.WHITE, true)
+        navBig.includeFontPadding = false
+        nt.addView(navBig)
+        navSub = tv("", 17f, Color.WHITE)
+        nt.addView(navSub, lp(2))
+        navCard.addView(nt, LinearLayout.LayoutParams(0, WC, 1f))
+        navCard.setOnClickListener { if (Nav.active && Nav.off) { reroute(); updateMap() } }
+        top.addView(navCard, lp())
+        m.addView(top, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        // dole: tlačítko plánování, auto za tebou, panel
+        val bot = vbox()
+        val side = vbox()
+        offMapBtn = mapBtn(R.drawable.i_down, "Offline mapy", TXT) { showOffline() }
+        navFullBtn = mapBtn(R.drawable.i_shrink, "Zmenšit", TXT) { navFull = !navFull; applyMode() }
+        navVoiceBtn = mapBtn(R.drawable.i_vol, "Hlasové pokyny", TXT) {
+            val on = !prefs.getBoolean("navVoice", true)
+            prefs.edit().putBoolean("navVoice", on).apply()
+            if (on) RadarService.instance?.speak("Hlasové pokyny zapnuty")
+            updateMap()
+        }
+        mapCenter = mapBtn(R.drawable.i_loc, "Moje poloha", P.p) {
+            setFollow(true)
+            mapWeb?.evaluateJavascript("F()", null)
+        }
+        for (b in listOf(offMapBtn, navFullBtn, navVoiceBtn, mapCenter))
+            side.addView(b, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(10) })
+        bot.addView(side, LinearLayout.LayoutParams(WC, WC).also { it.gravity = Gravity.END; it.rightMargin = dp(16) })
+        fab = MBtn(this).style(P.pc, P.opc, R.drawable.i_plan, 18)
+        fab.text = "Naplánovat"
+        fab.elevation = dp(4).toFloat()
+        fab.setPadding(dp(16), 0, dp(20), 0)
+        fab.setOnClickListener { showPlanner() }
+        bot.addView(fab, LinearLayout.LayoutParams(WC, dp(56)).also { it.gravity = Gravity.END; it.rightMargin = dp(16); it.topMargin = dp(12) })
+        carCard = hbox()
+        carCard.background = bg(P.alert, 24)
+        carCard.elevation = dp(4).toFloat()
+        carCard.setPadding(dp(18), dp(14), dp(20), dp(14))
+        carCard.addView(icon(R.drawable.i_car, Color.WHITE), LinearLayout.LayoutParams(dp(30), dp(30)).also { it.rightMargin = dp(14) })
+        carTv = tv("", 22f, Color.WHITE, true)
+        carCard.addView(carTv, LinearLayout.LayoutParams(0, WC, 1f))
+        carDistTv = tv("", 30f, Color.WHITE, true)
+        carCard.addView(carDistTv)
+        carCard.visibility = View.GONE
+        bot.addView(carCard, LinearLayout.LayoutParams(MW, WC).also { it.leftMargin = dp(12); it.rightMargin = dp(12); it.topMargin = dp(12) })
+
+        sheet = vbox()
+        sheet.background = shape(P.bg, 28, 28, 0, 0)
+        sheet.isClickable = true
+        sheet.elevation = dp(6).toFloat()
+        sheet.gravity = Gravity.CENTER_HORIZONTAL
+        val inn = MaxCol(this)
+        inn.setPadding(dp(16), dp(20), dp(16), dp(16))
+        freeBox = hbox()
+        val ft = vbox()
+        mapTitle = med("Volná jízda", 22f, TXT)
+        mapNote = tv("", 14f, MUTED)
+        ft.addView(mapTitle)
+        ft.addView(mapNote, lp(2))
+        freeBox.addView(ft, LinearLayout.LayoutParams(0, WC, 1f).also { it.leftMargin = dp(4) })
+        mapSpeedTv = tv("–", 32f, TXT, true)
+        freeBox.addView(mapSpeedTv)
+        freeBox.addView(med(" km/h", 14f, MUTED), LinearLayout.LayoutParams(WC, WC).also { it.topMargin = dp(10) })
+        inn.addView(freeBox, lp())
+        navBox = vbox()
+        val sr = LinearLayout(this)
+        for (n in listOf("km/h", "km zbývá", "do cíle", "m n. m.")) {
+            val b = vbox()
+            val v = tv("–", 26f, TXT, true)
+            v.gravity = Gravity.CENTER
+            v.maxLines = 1
+            navStats.add(v)
+            b.addView(v, lp())
+            b.addView(tv(n, 14f, MUTED).also { it.gravity = Gravity.CENTER; it.maxLines = 1 }, lp())
+            sr.addView(b, LinearLayout.LayoutParams(0, WC, 1f))
+        }
+        navBox.addView(sr, lp())
+        navNote = tv("", 14f, MUTED)
+        navNote.gravity = Gravity.CENTER
+        navBox.addView(navNote, lp(8))
+        inn.addView(navBox, lp())
+        val br = LinearLayout(this)
+        mapTripBtn = MBtn(this)
+        mapTripBtn.setOnClickListener { onTripButton() }
+        planBtn = MBtn(this)
+        planBtn.setOnClickListener { if (Nav.active) { Nav.stop(); updateMap() } else showRoutes() }
+        br.addView(mapTripBtn, LinearLayout.LayoutParams(0, dp(56), 1f))
+        br.addView(planBtn, LinearLayout.LayoutParams(0, dp(56), 1.15f).also { it.leftMargin = dp(8) })
+        inn.addView(br, lp(16))
+        sheet.addView(inn, lp())
+        // mapa končí pod horním okrajem panelu, ať je vidět poloha i zdroj mapy
+        sheet.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val w = mapWeb ?: return@addOnLayoutChangeListener
+            val l = w.layoutParams as android.widget.FrameLayout.LayoutParams
+            val b = maxOf(0, v.height - dp(28))
+            if (l.bottomMargin != b) { l.bottomMargin = b; w.post { w.requestLayout() } }
+        }
+        bot.addView(sheet, LinearLayout.LayoutParams(MW, WC).also { it.topMargin = dp(44) })
+        m.addView(bot, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.BOTTOM))
+        return m
+    }
+
+    private fun buildTrips(): ScrollView {
+        val c = MaxCol(this)
+        val sv = page(c)
+        c.addView(head("Jízdy", R.drawable.i_share, "Exportovat jízdy (CSV)") { shareTrips() }, LinearLayout.LayoutParams(MW, dp(56)))
+        c.addView(banner(), lp(8))
+        tripsBox = vbox()
+        c.addView(tripsBox, lp())
+        return sv
+    }
+
+    private fun choice(title: String, items: Array<String>, cur: () -> Int, set: (Int) -> Unit) {
+        AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(items, cur()) { d, w -> d.dismiss(); set(w) }
+            .setNegativeButton("Zavřít", null).show()
+    }
+
+    private fun pickRow(ic: Int, title: String, items: Array<String>, cur: () -> Int, set: (Int) -> Unit, right: View? = null): Row {
+        lateinit var r: Row
+        r = row(ic, title, items[cur()], right) { choice(title, items, cur) { set(it); r.sub.text = items[cur()] } }
+        return r
+    }
+
+    private fun toneRow(ic: Int, label: String, key: String, def: Int): Row {
+        val names = Tones.names.toTypedArray()
+        val cur = { prefs.getInt(key, def).coerceIn(0, names.size - 1) }
+        val play = { send("test") { it.putExtra("tone", cur()) } }
+        return pickRow(ic, label, names, cur, { prefs.edit().putInt(key, it).apply(); play() }, iconBtn(R.drawable.i_play, "Vyzkoušet zvuk $label", P.p) { play() })
+    }
+
+    private fun switchRow(ic: Int, title: String, sub: String, key: String, after: () -> Unit = {}): Row {
+        val s = MSwitch(this, P)
+        s.on = prefs.getBoolean(key, true)
+        val r = row(ic, title, sub, s) {}
+        fun say() { r.box.contentDescription = title + ", " + if (s.on) "zapnuto" else "vypnuto" }
+        say()
+        r.box.setOnClickListener {
+            s.on = !s.on
+            prefs.edit().putBoolean(key, s.on).apply()
+            say()
+            after()
+        }
+        return r
+    }
+
+    private fun buildSettings(): ScrollView {
+        val c = MaxCol(this)
+        val sv = page(c)
+        c.addView(subHeader("Nastavení") { showScreen(0) }, LinearLayout.LayoutParams(MW, dp(56)))
+        val holdVals = intArrayOf(5, 10, 20, 30)
+        c.addView(section("Poplach"))
+        c.addView(group(
+            toneRow(R.drawable.i_bell, "Auto za tebou", "tone", 0),
+            pickRow(R.drawable.i_rep, "Opakování zvuku", arrayOf("Jen první auto", "Jen nové auto", "Průběžně"), { prefs.getInt("repeatMode", 1).coerceIn(0, 2) }, { prefs.edit().putInt("repeatMode", it).apply() }),
+            pickRow(R.drawable.i_clock, "Délka poplachu", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
+            toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
+            toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
+            row(R.drawable.i_bell, "Poplach přes celou obrazovku", "Oprávnění v systému") { openFsSettings() }
+        ), lp())
+        c.addView(section("Jízda"))
+        c.addView(group(
+            switchRow(R.drawable.i_loc, "Trasa na pozadí", "Počítá i při zhasnutém displeji", "tripBg") { RadarService.instance?.updateGps() },
+            switchRow(R.drawable.i_pause, "Automatická pauza", "Zastaví čas, když stojíš", "autoPause"),
+            pickRow(R.drawable.i_home, "Po spuštění zobrazit", arrayOf("Radar", "Tacho"), { prefs.getInt("startView", 0).coerceIn(0, 1) }, { prefs.edit().putInt("startView", it).apply() })
+        ), lp())
+        c.addView(section("Zobrazení a mapa"))
+        c.addView(group(
+            pickRow(R.drawable.i_sun, "Vzhled", arrayOf("Tmavý", "Světlý", "Podle telefonu"), { prefs.getInt("look", 0).coerceIn(0, 2) }, {
+                prefs.edit().putInt("look", it).apply()
+                if (wantDark() != P.dark) recreate()
+            }),
+            row(R.drawable.i_down, "Offline mapy", "Stažené oblasti") { showOffline() }
+        ), lp())
+        c.addView(section("Radar"))
+        val nameRow = row(R.drawable.i_radar, "Název radaru", Radars.ownName(prefs).ifEmpty { "Magene L508" }) { editRadarName() }
+        radarRowTv = nameRow.sub
+        c.addView(group(
+            nameRow,
+            row(R.drawable.i_link, "Hledat radar", "") { if (ensurePermissions()) { send("scan"); setMode(0); showScreen(0) } },
+            row(R.drawable.i_rep, "Spustit radar znovu", "") { send("restart"); setMode(0); showScreen(0) },
+            row(R.drawable.i_light, "Načíst režimy z radaru", "") {
+                if (RadarService.lightMode >= 0) { setMode(0); showScreen(0); RadarService.instance?.requestModes() }
+                else android.widget.Toast.makeText(this, "Nejdřív připoj radar", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        ), lp())
+        c.addView(section("Aplikace"))
+        val upd = row(R.drawable.i_down, "Aktualizace", "Kontroluji…") { if (updateInfo != null) doUpdate() }
+        updRowTv = upd.sub
+        val log = row(R.drawable.i_doc, "Záznam z radaru", "0 řádků") { showScreen(2) }
+        logCountTv = log.sub
+        c.addView(group(upd, log, row(R.drawable.i_copy, "Kopírovat záznam", "") { copyLog() }), lp())
+        c.addView(tv(versionText(), 14f, MUTED).also { it.gravity = Gravity.CENTER }, lp(20))
+        return sv
+    }
+
+    private fun buildLog(): ScrollView {
+        val c = MaxCol(this)
+        val sv = page(c)
+        c.addView(subHeader("Záznam z radaru") { showScreen(1) }, LinearLayout.LayoutParams(MW, dp(56)))
+        c.addView(tv("Čistí se při každém novém připojení. Pošli ho po jízdě, ať ho můžu rozebrat.", 14f, MUTED), lp(8))
+        val cp = MBtn(this).style(P.p, P.op, R.drawable.i_copy)
+        cp.text = "Kopírovat záznam"
+        cp.setOnClickListener { copyLog() }
+        c.addView(cp, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(12) })
+        logTv = tv("", 11f, MUTED)
+        logTv.typeface = Typeface.MONOSPACE
+        logTv.setTextIsSelectable(true)
+        logTv.setPadding(dp(16), dp(14), dp(16), dp(14))
+        logTv.background = bg(P.c, 20)
+        c.addView(logTv, lp(12))
+        return sv
+    }
+
+    private fun buildNav(): LinearLayout {
+        val n = LinearLayout(this)
+        n.gravity = Gravity.CENTER_HORIZONTAL
+        n.setPadding(0, dp(10), 0, dp(10))
+        for ((m, ic, t) in listOf(Triple(0, R.drawable.i_radar, "Radar"), Triple(1, R.drawable.i_tacho, "Tacho"), Triple(3, R.drawable.i_map, "Mapa"), Triple(2, R.drawable.i_list, "Jízdy"))) {
+            val b = vbox()
+            b.gravity = Gravity.CENTER_HORIZONTAL
+            val pill = android.widget.FrameLayout(this)
+            val iv = icon(ic, MUTED)
+            pill.addView(iv, android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            b.addView(pill, LinearLayout.LayoutParams(dp(64), dp(32)))
+            val tx = tv(t, 13f, MUTED)
+            tx.gravity = Gravity.CENTER
+            b.addView(tx, lp(3))
+            b.setOnClickListener { setMode(m) }
+            n.addView(b, LinearLayout.LayoutParams(0, WC, 1f))
+            tabs.add(Tab(m, b, pill, iv, tx))
+        }
+        return n
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
+        P = Pal(wantDark())
+        setTheme(if (P.dark) R.style.RadarDark else R.style.RadarLight)
+        super.onCreate(savedInstanceState)
+        Trip.dir = filesDir
+        OfflineMaps.dir = java.io.File(filesDir, "offline")
+        Nav.load()
+        Trip.load(prefs)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        applyLockMode(intent)
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        sbar = if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+        mode = savedInstanceState?.getInt("mode") ?: prefs.getInt("startView", 0)
+        if ((mode == 1 || mode == 3) && !hasLocPerm()) mode = 0
+
+        radarSv = buildRadar()
+        tachoSv = buildTacho()
+        tripsSv = buildTrips()
+        mapPage = buildMap()
+        alertPage = buildAlert()
+        navBar = buildNav()
+        settingsSv = buildSettings()
+        logSv = buildLog()
+        val content = android.widget.FrameLayout(this)
+        for (v in listOf(radarSv, tachoSv, tripsSv, mapPage, alertPage)) content.addView(v, android.widget.FrameLayout.LayoutParams(MW, MW))
+        shell = vbox()
+        shell.addView(content, LinearLayout.LayoutParams(MW, 0, 1f))
+        shell.addView(navBar, LinearLayout.LayoutParams(MW, WC))
+        frame = android.widget.FrameLayout(this)
+        frame.setBackgroundColor(BG)
+        frame.addView(shell)
+        frame.addView(settingsSv)
+        frame.addView(logSv)
+        setContentView(frame)
+        heroSize()
+        showScreen(savedInstanceState?.getInt("screen") ?: 0)
+        refresh()
+
+        if (missingPermissions().isEmpty()) {
+            send("auto")
+        } else {
+            requestPermissions(missingPermissions().toTypedArray(), 1)
+        }
+    }
+
+    private fun doUpdate() {
+        val info = updateInfo ?: return
+        fun say(s: String) { statusTv.text = s; updRowTv.text = s }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            say("Povol instalaci z této aplikace a klepni znovu")
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:$packageName")))
+            return
+        }
+        say("Stahuji aktualizaci…")
+        Updater.install(this, info.url) { say(it) }
+    }
+
+    private fun refresh() {
+        val conn = isConnected(statusStr)
+        val warn = statusStr.startsWith("Radar odpojen")
+        fun vis(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
+        val known = Radars.mac(prefs).isNotEmpty()
+        val btOff = !conn && !btOn()
+        vis(foundBox, !conn)
+        vis(btBtn, btOff)
+        vis(btHint, btOff)
+        vis(scanBtn, !conn && !btOff)
+        vis(reconnBtn, !conn && !btOff && known)
+        vis(lastRadarTv, !conn && !btOff && known)
+        vis(radarGroup, conn)
+        vis(statusTv, !conn || statusStr != "Radar běží")
+        scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else if (known) "Hledat jiný radar" else "Hledat radar"
+        if (known) {
+            lastRadarTv.text = "Naposledy připojený radar: " + Radars.line(prefs)
+            reconnBtn.text = if (statusStr.startsWith("Připojuji")) "Připojuji…" else "Připojit " + Radars.shortName(prefs)
+            scanBtn.style(P.sc, P.osc, R.drawable.i_radar)
+        } else scanBtn.style(P.p, P.op, R.drawable.i_radar)
+        nameTv.text = Radars.line(prefs)
+        linkTv.text = if (noData) "Bez dat" else if (Radars.diff) "Jiný radar, není „" + Radars.custom(prefs) + "“" else "Připojeno"
+        linkTv.setTextColor(if (noData || Radars.diff) P.o else P.g)
+        if (alertOn && screen != 0) showScreen(0)
+        if (alertOn) modeDlg?.dismiss()
+        val lost = conn && noData
+        val cont = if (lost) P.oc else if (conn) P.gc else if (warn) P.ec else P.c
+        val fg = if (lost) P.ooc else if (conn) P.ogc else if (warn) P.oec else P.t
+        heroCard.background = bg(cont, 28)
+        heroView.set(if (lost) P.o else if (conn) P.g else if (warn) P.e else P.s, cont, conn && !lost)
+        bigTv.text = if (lost) "Bez spojení" else if (conn) "OK" else "Nehlídá"
+        bigTv.textSize = if (lost) 42f else 56f
+        subTv.text = if (lost) "Radar nehlídá, zkouším obnovit" else if (conn) "Za tebou nic nejede" else if (warn) "Radar se odpojil" else "Radar není připojen"
+        bigTv.setTextColor(fg)
+        subTv.setTextColor(fg)
+        updateCars()
+        updateModeCard()
+        applyMode()
+    }
+
+    private fun updateCars() {
+        val n = RadarService.carCount
+        alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
+        road.dist(RadarService.carDist, n != 1)
+        val show = alertOn && n > 0
+        carRow.visibility = if (show) View.VISIBLE else View.GONE
+        carNote.visibility = if (show && n > 1) View.VISIBLE else View.GONE
+        if (!show) return
+        val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
+        if (n == 1) {
+            carLabels[0].text = "Vzdálenost"
+            carVals[0].text = if (RadarService.carDist < 0) "–" else RadarService.carDist.toString() + " m"
+            carLabels[1].text = "Rychlost"
+            carVals[1].text = sp
+            carLabels[2].text = "Dorazí za"
+            carVals[2].text = if (RadarService.carEta < 0) "–" else RadarService.carEta.toString() + " s"
+            carBoxes[2].visibility = View.VISIBLE
+        } else {
+            carLabels[0].text = "Aut v dohledu"
+            carVals[0].text = n.toString()
+            carLabels[1].text = "Nejbližší jede"
+            carVals[1].text = sp
+            carBoxes[2].visibility = View.GONE
+        }
+        val w = Color.argb(44, 255, 255, 255)
+        carBoxes[0].background = shape(w, 24, 6, 6, 24)
+        carBoxes[1].background = if (n == 1) shape(w, 6) else shape(w, 6, 24, 24, 6)
+        carBoxes[2].background = shape(w, 6, 24, 24, 6)
+    }
+
+    override fun onCars() {
+        updateCars()
+        updateMap()
+    }
+
+    override fun onFound(list: List<Pair<String, String>>) {
+        foundBox.removeAllViews()
+        if (list.isNotEmpty()) {
+            val rows = list.map { p -> row(R.drawable.i_radar, p.second, "Klepnutím připojíš") { send("connect") { it.putExtra("mac", p.first) } } }
+            foundBox.addView(group(*rows.toTypedArray()), lp())
+        }
+        refresh()
+    }
+
+    override fun onLight(m: Int) {
+        updateModeCard()
+    }
+
+    private fun updateModeCard() {
+        val busy = RadarService.modeBusy
+        val st = RadarService.modeSteps
+        lightTv.text = "Režim světla"
+        modeSubTv.text = when {
+            busy.isNotEmpty() && st > 0 -> busy + ", krok " + RadarService.modeStep + " z " + st
+            busy.isNotEmpty() -> busy
+            !modeConnected() -> "–"
+            else -> RadarService.lightName(RadarService.lightMode)
+        }
+        if (busy.isNotEmpty() || !modeConnected()) modeDlg?.dismiss()
+    }
+
+    private fun onModeCard() {
+        if (!modeConnected() || RadarService.modeBusy.isNotEmpty()) return
+        val svc = RadarService.instance ?: return
+        if (!svc.modesKnown()) {
+            svc.requestModes()
+            android.widget.Toast.makeText(this, "Načítám režimy z radaru, zkus to za chvíli", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val l = RadarService.modeList.toList()
+        modeDlg = AlertDialog.Builder(this).setTitle("Režim světla")
+            .setSingleChoiceItems(l.map { RadarService.lightName(it) }.toTypedArray(), l.indexOf(RadarService.lightMode)) { d, w ->
+                d.dismiss()
+                if (l[w] != RadarService.lightMode) RadarService.instance?.selectMode(l[w])
+                updateModeCard()
+            }
+            .setNegativeButton("Zavřít", null)
+            .setOnDismissListener { modeDlg = null }
+            .show()
+    }
+
+    override fun onBattery(p: Int) {
+        batteryTv.text = if (p < 0) "–" else "$p %"
+    }
+
+
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
@@ -1560,605 +2140,9 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
-    private fun section(t: String): TextView = tv(t, 12f, MUTED, true)
-
-    private fun subHeader(title: String, back: () -> Unit): LinearLayout {
-        val h = LinearLayout(this)
-        h.orientation = LinearLayout.HORIZONTAL
-        h.gravity = Gravity.CENTER_VERTICAL
-        val b = tv("←", 24f, TXT)
-        b.gravity = Gravity.CENTER
-        b.background = bg(SURF, 23, BORDER)
-        b.setOnClickListener { back() }
-        h.addView(b, LinearLayout.LayoutParams(dp(46), dp(46)))
-        h.addView(tv(title, 22f, TXT, true), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(14) })
-        return h
-    }
-
-    private fun setRow(label: String, value: String): Pair<LinearLayout, TextView> {
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(16), dp(14), dp(16), dp(14))
-        row.background = bg(SURF, 16)
-        row.addView(tv(label, 16f, TXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val v = tv(value, 14f, MUTED)
-        row.addView(v)
-        row.addView(tv("  ›", 18f, MUTED))
-        return Pair(row, v)
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
-        Trip.dir = filesDir
-        OfflineMaps.dir = java.io.File(filesDir, "offline")
-        Nav.load()
-        Trip.load(prefs)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyLockMode(intent)
-
-        root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(20), dp(24), dp(20), dp(20))
-        titleTv = tv("Radar", 26f, TXT, true)
-
-        // horní řádek: stav + ozubené kolo
-        val head = LinearLayout(this)
-        head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.CENTER_VERTICAL
-        chipTv = tv("Nepřipojeno", 14f, MUTED, true)
-        chipTv.setPadding(dp(16), dp(9), dp(16), dp(9))
-        head.addView(chipTv)
-        head.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        gearTv = tv("⚙", 22f, TXT)
-        gearTv.gravity = Gravity.CENTER
-        gearTv.setOnClickListener { showScreen(1) }
-        head.addView(gearTv, LinearLayout.LayoutParams(dp(46), dp(46)))
-        headView = head
-        root.addView(head, lp())
-        statusTv = tv("Nepřipojeno", 12f, MUTED)
-        statusTv.gravity = Gravity.CENTER
-        mutedTvs.add(statusTv)
-        root.addView(statusTv, lp(6))
-        radarTv = tv("", 13f, MUTED)
-        radarTv.gravity = Gravity.CENTER
-        mutedTvs.add(radarTv)
-        root.addView(radarTv, lp(2))
-        mode = prefs.getInt("startView", 0)
-        if (mode == 1 && !hasLocPerm()) mode = 0
-        segRow = LinearLayout(this)
-        segRow.orientation = LinearLayout.HORIZONTAL
-        segRow.setPadding(dp(4), dp(4), dp(4), dp(4))
-        segRow.background = bg(SURF, 15, BORDER)
-        segRadar = tv("Radar", 14f, MUTED, true)
-        segSpeed = tv("Tacho", 14f, MUTED, true)
-        segMap = tv("Mapa", 14f, MUTED, true)
-        segTrips = tv("Jízdy", 14f, MUTED, true)
-        for (t in listOf(segRadar, segSpeed, segMap, segTrips)) {
-            t.gravity = Gravity.CENTER
-            segRow.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f).also { it.leftMargin = dp(2); it.rightMargin = dp(2) })
-        }
-        segRadar.setOnClickListener { setMode(0) }
-        segSpeed.setOnClickListener { setMode(1) }
-        segMap.setOnClickListener { setMode(3) }
-        segTrips.setOnClickListener { setMode(2) }
-        root.addView(segRow, lp(12))
-
-        tripBanner = LinearLayout(this)
-        tripBanner.orientation = LinearLayout.HORIZONTAL
-        tripBanner.gravity = Gravity.CENTER_VERTICAL
-        tripBanner.setPadding(dp(16), dp(12), dp(16), dp(12))
-        tripBanner.background = bg(Color.rgb(19, 38, 31), 16, Color.rgb(30, 90, 67))
-        tripBanner.addView(tv("Jízda běží", 14f, GREEN, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bannerTv = tv("", 14f, TXT, true)
-        tripBanner.addView(bannerTv)
-        tripBanner.setOnClickListener { setMode(1) }
-        tripBanner.visibility = View.GONE
-        root.addView(tripBanner, lp(10))
 
 
-        // střed
-        heroBox = LinearLayout(this)
-        val hero = heroBox
-        hero.orientation = LinearLayout.VERTICAL
-        hero.gravity = Gravity.CENTER
-        heroView = RadarView(this)
-        hero.addView(heroView, LinearLayout.LayoutParams(dp(280), dp(280)))
-        bigTv = tv("Nehlídá", 56f, MUTED, true)
-        bigTv.gravity = Gravity.CENTER
-        hero.addView(bigTv)
-        subTv = tv("Radar není připojen", 16f, MUTED)
-        subTv.gravity = Gravity.CENTER
-        hero.addView(subTv)
-        carRow = LinearLayout(this)
-        carRow.orientation = LinearLayout.HORIZONTAL
-        carRow.visibility = View.GONE
-        for (i in 0..2) {
-            val c = card()
-            c.orientation = LinearLayout.VERTICAL
-            c.gravity = Gravity.CENTER_HORIZONTAL
-            val l = tv("", 12f, Color.WHITE)
-            val v = tv("–", 22f, Color.WHITE, true)
-            v.setSingleLine(true)
-            c.addView(l)
-            c.addView(v)
-            carLabels.add(l)
-            carVals.add(v)
-            carBoxes.add(c)
-            carRow.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
-                it.leftMargin = dp(5)
-                it.rightMargin = dp(5)
-            })
-        }
-        hero.addView(carRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
-        carNote = tv("Vzdálenost se u více aut nezobrazuje", 12f, Color.WHITE)
-        carNote.gravity = Gravity.CENTER
-        carNote.visibility = View.GONE
-        hero.addView(carNote, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(8) })
-        root.addView(hero, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
-        // rychloměr
-        speedBox = LinearLayout(this)
-        speedBox.orientation = LinearLayout.VERTICAL
-        speedBox.gravity = Gravity.CENTER
-        val gf = android.widget.FrameLayout(this)
-        speedView = SpeedView(this)
-        gf.addView(speedView, android.widget.FrameLayout.LayoutParams(dp(300), dp(300)))
-        val nb = LinearLayout(this)
-        nb.orientation = LinearLayout.VERTICAL
-        nb.gravity = Gravity.CENTER
-        speedTv = tv("–", 76f, TXT, true)
-        speedTv.gravity = Gravity.CENTER
-        nb.addView(speedTv, LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT))
-        val kmhTv = tv("km/h", 14f, MUTED)
-        kmhTv.gravity = Gravity.CENTER
-        nb.addView(kmhTv, LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT))
-        gf.addView(nb, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        speedBox.addView(gf, LinearLayout.LayoutParams(dp(300), dp(300)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
-        speedNote = tv("", 13f, MUTED)
-        speedNote.gravity = Gravity.CENTER
-        speedBox.addView(speedNote, lp(10))
-        val cr = LinearLayout(this)
-        cr.orientation = LinearLayout.HORIZONTAL
-        for (i in 0..1) {
-            val c = card()
-            c.orientation = LinearLayout.VERTICAL
-            val l = tv(if (i == 0) "Ujeto" else "Nadmořská výška", 12f, MUTED)
-            mutedTvs.add(l)
-            c.addView(l)
-            val v = tv("–", 26f, TXT, true)
-            c.addView(v)
-            if (i == 0) kmTv = v else altTv = v
-            cr.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).also {
-                it.leftMargin = dp(6); it.rightMargin = dp(6)
-            })
-        }
-        speedBox.addView(cr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
-        tripBtn = Button(this)
-        tripBtn.isAllCaps = false
-        tripBtn.textSize = 16f
-        tripBtn.setTypeface(null, Typeface.BOLD)
-        tripBtn.setOnClickListener { onTripButton() }
-        speedBox.addView(tripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(12) })
-        root.addView(speedBox, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
-
-        // mapa
-        mapBox = LinearLayout(this)
-        mapBox.orientation = LinearLayout.VERTICAL
-        mapBox.visibility = View.GONE
-        mapFrame = android.widget.FrameLayout(this)
-        mapFrame.background = bg(Color.rgb(16, 24, 38), 20, BORDER)
-        mapFrame.clipToOutline = true
-        mapFrame.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-        val chips = LinearLayout(this)
-        chips.orientation = LinearLayout.HORIZONTAL
-        fun chip(big: TextView, sub: String): LinearLayout {
-            val c = LinearLayout(this)
-            c.orientation = LinearLayout.VERTICAL
-            c.setPadding(dp(12), dp(7), dp(12), dp(7))
-            c.background = bg(Color.argb(224, 14, 20, 32), 14, BORDER)
-            c.addView(big)
-            c.addView(tv(sub, 11f, MUTED))
-            return c
-        }
-        mapSpeedTv = tv("–", 24f, TXT, true)
-        mapKmTv = tv("0,0 km", 24f, TXT, true)
-        chips.addView(chip(mapSpeedTv, "km/h"))
-        chips.addView(chip(mapKmTv, "ujeto"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
-        mapRemTv = tv("–", 24f, TXT, true)
-        mapRemBox = chip(mapRemTv, "zbývá")
-        mapRemBox.visibility = View.GONE
-        chips.addView(mapRemBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
-        mapFrame.addView(chips, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT).also {
-            it.leftMargin = dp(10); it.topMargin = dp(10) })
-        mapCenter = tv("◎", 22f, TXT, true)
-        mapCenter.gravity = Gravity.CENTER
-        mapCenter.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
-        mapCenter.alpha = 0.55f
-        mapCenter.setOnClickListener {
-            mapFollow = true
-            mapCenter.alpha = 0.55f
-            mapWeb?.evaluateJavascript("F()", null)
-        }
-        mapFrame.addView(mapCenter, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also {
-            it.rightMargin = dp(10); it.topMargin = dp(10) })
-        mapBanner = tv("", 15f, Color.WHITE, true)
-        mapBanner.setPadding(dp(14), dp(12), dp(14), dp(12))
-        mapBanner.background = bg(RED, 14)
-        mapBanner.visibility = View.GONE
-        mapFrame.addView(mapBanner, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
-            it.leftMargin = dp(10); it.bottomMargin = dp(26) })
-        mapBox.addView(mapFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        navBanner = tv("", 22f, BG, true)
-        navBanner.setPadding(dp(16), dp(12), dp(16), dp(12))
-        navBanner.background = bg(GREEN, 16)
-        navBanner.visibility = View.GONE
-        navBanner.setOnClickListener { if (Nav.active && Nav.off) reroute() }
-        mapFrame.addView(navBanner, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).also {
-            it.leftMargin = dp(10); it.rightMargin = dp(10); it.topMargin = dp(80) })
-        navVoiceBtn = tv("🔊", 18f, TXT, true)
-        navVoiceBtn.gravity = Gravity.CENTER
-        navVoiceBtn.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
-        navVoiceBtn.visibility = View.GONE
-        navVoiceBtn.setOnClickListener {
-            val on = !prefs.getBoolean("navVoice", true)
-            prefs.edit().putBoolean("navVoice", on).apply()
-            navVoiceBtn.text = if (on) "🔊" else "🔇"
-            if (on) RadarService.instance?.speak("Hlasové pokyny zapnuty")
-        }
-        mapFrame.addView(navVoiceBtn, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also {
-            it.rightMargin = dp(10); it.topMargin = dp(164) })
-        navFullBtn = tv("Zmenšit", 13f, TXT, true)
-        navFullBtn.gravity = Gravity.CENTER
-        navFullBtn.setPadding(dp(14), 0, dp(14), 0)
-        navFullBtn.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
-        navFullBtn.visibility = View.GONE
-        navFullBtn.setOnClickListener { navFull = !navFull; applyNavFull(); updateMap() }
-        mapFrame.addView(navFullBtn, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP or Gravity.END).also {
-            it.rightMargin = dp(10); it.topMargin = dp(216) })
-        mapNote = tv("", 13f, MUTED)
-        mapNote.gravity = Gravity.CENTER
-        mapBox.addView(mapNote, lp(10))
-        mapTripBtn = Button(this)
-        mapTripBtn.isAllCaps = false
-        mapTripBtn.textSize = 16f
-        mapTripBtn.setTypeface(null, Typeface.BOLD)
-        mapTripBtn.setOnClickListener { onTripButton() }
-        mapBox.addView(mapTripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(10) })
-        planBtn = Button(this)
-        planBtn.isAllCaps = false
-        planBtn.textSize = 15f
-        planBtn.setTypeface(null, Typeface.BOLD)
-        planBtn.text = "Naplánovat trasu"
-        planBtn.setTextColor(TXT)
-        planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
-        planBtn.setOnClickListener {
-            if (Nav.active) { Nav.stop(); updateMap() } else showPlanner()
-        }
-        val routesBtn = Button(this)
-        routesBtn.isAllCaps = false
-        routesBtn.textSize = 15f
-        routesBtn.setTypeface(null, Typeface.BOLD)
-        routesBtn.text = "Moje trasy"
-        routesBtn.setTextColor(TXT)
-        routesBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
-        routesBtn.setOnClickListener { showRoutes() }
-        routesBtnV = routesBtn
-        val planRow = LinearLayout(this)
-        planRow.orientation = LinearLayout.HORIZONTAL
-        planRow.addView(planBtn, LinearLayout.LayoutParams(0, dp(50), 1.3f).also { it.rightMargin = dp(8) })
-        planRow.addView(routesBtn, LinearLayout.LayoutParams(0, dp(50), 1f))
-        mapBox.addView(planRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(8) })
-        val offBtn = Button(this)
-        offBtn.isAllCaps = false
-        offBtn.textSize = 15f
-        offBtn.setTypeface(null, Typeface.BOLD)
-        offBtn.text = "Offline mapy"
-        offBtn.setTextColor(TXT)
-        offBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
-        offBtn.setOnClickListener { showOffline() }
-        offBtnV = offBtn
-        mapBox.addView(offBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
-        root.addView(mapBox, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
-
-        tripsBox = LinearLayout(this)
-        tripsBox.orientation = LinearLayout.VERTICAL
-        tripsBox.visibility = View.GONE
-        root.addView(tripsBox, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(12) })
-
-        // aktualizace
-        updateBtn = Button(this)
-        updateBtn.isAllCaps = false
-        updateBtn.textSize = 15f
-        updateBtn.setTypeface(null, Typeface.BOLD)
-        updateBtn.setTextColor(BG)
-        updateBtn.background = bg(GREEN, 14)
-        updateBtn.visibility = View.GONE
-        updateBtn.setOnClickListener { doUpdate() }
-        root.addView(updateBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
-
-        // oprávnění pro poplach přes celou obrazovku
-        fsBtn = Button(this)
-        fsBtn.isAllCaps = false
-        fsBtn.textSize = 14f
-        fsBtn.setTypeface(null, Typeface.BOLD)
-        fsBtn.text = "Povolit poplach přes celou obrazovku"
-        fsBtn.setTextColor(Color.rgb(255, 143, 126))
-        fsBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
-        fsBtn.visibility = View.GONE
-        fsBtn.setOnClickListener { openFsSettings() }
-        root.addView(fsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
-
-        // nalezená zařízení
-        foundBox = LinearLayout(this)
-        foundBox.orientation = LinearLayout.VERTICAL
-        root.addView(foundBox, lp(8))
-
-        // pilulky: baterie, spojení, světlo
-        val stats = LinearLayout(this)
-        statsRow = stats
-        stats.orientation = LinearLayout.HORIZONTAL
-        fun pill(label: String, w: Float): TextView {
-            val c = card()
-            c.orientation = LinearLayout.VERTICAL
-            c.gravity = Gravity.CENTER_HORIZONTAL
-            val l = tv(label, 11f, MUTED)
-            mutedTvs.add(l)
-            c.addView(l)
-            val v = tv("–", 15f, TXT, true)
-            v.setSingleLine(true)
-            v.gravity = Gravity.CENTER
-            c.addView(v)
-            stats.addView(c, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, w).also {
-                it.leftMargin = dp(3); it.rightMargin = dp(3)
-            })
-            return v
-        }
-        batteryTv = pill("Baterie", 0.8f)
-        packetsTv = pill("Spojení", 1f)
-        lastTv = tv("–", 11f, MUTED)
-        root.addView(stats, lp(12))
-
-        // karta Režim radaru s výklopkou
-        modeWrap = LinearLayout(this)
-        modeWrap.orientation = LinearLayout.VERTICAL
-        val mc = card()
-        mc.orientation = LinearLayout.HORIZONTAL
-        mc.gravity = Gravity.CENTER_VERTICAL
-        val mcl = LinearLayout(this)
-        mcl.orientation = LinearLayout.VERTICAL
-        val mcLabel = tv("Režim radaru", 12f, MUTED)
-        mutedTvs.add(mcLabel)
-        mcl.addView(mcLabel)
-        lightTv = tv("–", 19f, TXT, true)
-        mcl.addView(lightTv)
-        modeSubTv = tv("", 12f, MUTED)
-        mutedTvs.add(modeSubTv)
-        mcl.addView(modeSubTv)
-        mc.addView(mcl, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        modeArrow = tv("▾", 22f, GREEN, true)
-        mc.addView(modeArrow)
-        modeCardV = mc
-        mc.setOnClickListener { onModeCard() }
-        modeWrap.addView(mc, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        lastRadarTv = tv("", 13f, MUTED)
-        lastRadarTv.gravity = Gravity.CENTER
-        mutedTvs.add(lastRadarTv)
-        modeWrap.addView(lastRadarTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(8) })
-        reconnBtn = Button(this)
-        reconnBtn.isAllCaps = false
-        reconnBtn.textSize = 17f
-        reconnBtn.setTypeface(null, Typeface.BOLD)
-        reconnBtn.setTextColor(BG)
-        reconnBtn.background = bg(GREEN, 16)
-        reconnBtn.setOnClickListener {
-            val mac = Radars.mac(prefs)
-            if (mac.isNotEmpty() && ensurePermissions()) {
-                if (btOn()) send("connect") { it.putExtra("mac", mac) }
-                else askEnableBt { send("connect") { it.putExtra("mac", mac) } }
-            }
-        }
-        btHint = tv("Bluetooth je vypnutý, radar se bez něj nepřipojí.", 14f, ORANGE, true)
-        btHint.gravity = Gravity.CENTER
-        btHint.visibility = View.GONE
-        modeWrap.addView(btHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
-        btBtn = Button(this)
-        btBtn.isAllCaps = false
-        btBtn.textSize = 17f
-        btBtn.setTypeface(null, Typeface.BOLD)
-        btBtn.text = "Zapnout Bluetooth"
-        btBtn.setTextColor(BG)
-        btBtn.background = bg(ORANGE, 16)
-        btBtn.visibility = View.GONE
-        btBtn.setOnClickListener { if (ensurePermissions()) askEnableBt { } }
-        modeWrap.addView(btBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
-        modeWrap.addView(reconnBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.bottomMargin = dp(10) })
-        scanBtn = Button(this)
-        scanBtn.isAllCaps = false
-        scanBtn.textSize = 17f
-        scanBtn.setTypeface(null, Typeface.BOLD)
-        scanBtn.text = "Hledat radar"
-        scanBtn.setTextColor(BG)
-        scanBtn.background = bg(GREEN, 16)
-        scanBtn.setOnClickListener {
-            pendingScan = true
-            if (ensurePermissions()) {
-                pendingScan = false
-                if (btOn()) send("scan") else askEnableBt { send("scan") }
-            }
-        }
-        modeWrap.addView(scanBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)))
-        modeCardV = mc
-        root.addView(modeWrap, lp(8))
-
-        // tlačítka
-        val r1 = LinearLayout(this)
-        r1.orientation = LinearLayout.HORIZONTAL
-        r1.addView(btn("Odpojit") { send("disconnect") },
-            LinearLayout.LayoutParams(0, dp(52), 1f).also { it.rightMargin = dp(6) })
-        val quit = btn("Ukončit aplikaci") {
-            send("quit")
-            finishAndRemoveTask()
-        }
-        outlineBtns.remove(quit)
-        quit.setTextColor(Color.rgb(255, 143, 126))
-        quit.background = bg(Color.TRANSPARENT, 14, Color.rgb(255, 143, 126))
-        r1.addView(quit, LinearLayout.LayoutParams(0, dp(52), 1f).also { it.leftMargin = dp(6) })
-        root.addView(r1, lp(12))
-
-        unlockBtn = btn("Odemknout telefon") { unlock() }
-        unlockBtn.visibility = View.GONE
-        root.addView(unlockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
-
-        root.setOnClickListener {
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-            if (km.isKeyguardLocked) unlock()
-        }
-        mainSv = ScrollView(this)
-        mainSv.isFillViewport = true
-        mainSv.addView(root)
-
-        // ---------- Nastavení ----------
-        val sl = LinearLayout(this)
-        sl.orientation = LinearLayout.VERTICAL
-        sl.setPadding(dp(20), dp(24), dp(20), dp(24))
-        sl.addView(subHeader("Nastavení") { showScreen(0) }, lp())
-        sl.addView(section("ZVUKY"), lp(20))
-        sl.addView(toneRow("Auto za tebou", "tone", 0), lp(8))
-        sl.addView(toneRow("Připojení radaru", "toneConnect", 5), lp(8))
-        sl.addView(toneRow("Odpojení radaru", "toneDisconnect", 6), lp(8))
-        sl.addView(section("CHOVÁNÍ POPLACHU"), lp(20))
-        val repeatNames = arrayOf("Jen první auto", "Jen nové auto", "Průběžně")
-        val repeatRow = setRow("Opakování zvuku", repeatNames[prefs.getInt("repeatMode", 1)])
-        repeatRow.first.setOnClickListener {
-            AlertDialog.Builder(this).setTitle("Opakování zvuku")
-                .setSingleChoiceItems(repeatNames, prefs.getInt("repeatMode", 1)) { d, w ->
-                    prefs.edit().putInt("repeatMode", w).apply()
-                    repeatRow.second.text = repeatNames[w]
-                    d.dismiss()
-                }.setNegativeButton("Zavřít", null).show()
-        }
-        sl.addView(repeatRow.first, lp(8))
-        val holdVals = intArrayOf(5, 10, 20, 30)
-        val holdNames = Array(4) { "${holdVals[it]} s" }
-        fun holdIdx(): Int = holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it }
-        val holdRow = setRow("Délka poplachu", holdNames[holdIdx()])
-        holdRow.first.setOnClickListener {
-            AlertDialog.Builder(this).setTitle("Délka poplachu")
-                .setSingleChoiceItems(holdNames, holdIdx()) { d, w ->
-                    prefs.edit().putInt("holdSec", holdVals[w]).apply()
-                    holdRow.second.text = holdNames[w]
-                    d.dismiss()
-                }.setNegativeButton("Zavřít", null).show()
-        }
-        sl.addView(holdRow.first, lp(8))
-        sl.addView(section("JÍZDA"), lp(20))
-        val viewNames = arrayOf("Radar", "Rychloměr")
-        val viewRow = setRow("Po spuštění zobrazit", viewNames[prefs.getInt("startView", 0)])
-        viewRow.first.setOnClickListener {
-            AlertDialog.Builder(this).setTitle("Po spuštění zobrazit")
-                .setSingleChoiceItems(viewNames, prefs.getInt("startView", 0)) { d, w ->
-                    prefs.edit().putInt("startView", w).apply()
-                    viewRow.second.text = viewNames[w]
-                    d.dismiss()
-                }.setNegativeButton("Zavřít", null).show()
-        }
-        sl.addView(viewRow.first, lp(8))
-        fun onOff(key: String, def: Boolean) = if (prefs.getBoolean(key, def)) "Zapnuto" else "Vypnuto"
-        val bgRow = setRow("Počítat trasu na pozadí", onOff("tripBg", true))
-        bgRow.first.setOnClickListener {
-            prefs.edit().putBoolean("tripBg", !prefs.getBoolean("tripBg", true)).apply()
-            bgRow.second.text = onOff("tripBg", true)
-            RadarService.instance?.updateGps()
-        }
-        sl.addView(bgRow.first, lp(8))
-        val apRow = setRow("Automatická pauza při stání", onOff("autoPause", true))
-        apRow.first.setOnClickListener {
-            prefs.edit().putBoolean("autoPause", !prefs.getBoolean("autoPause", true)).apply()
-            apRow.second.text = onOff("autoPause", true)
-        }
-        sl.addView(apRow.first, lp(8))
-        sl.addView(section("RADAR"), lp(20))
-        val nameRow = setRow("Název radaru", Radars.ownName(prefs).ifEmpty { "Magene L508" })
-        radarRowTv = nameRow.second
-        nameRow.first.setOnClickListener { editRadarName() }
-        sl.addView(nameRow.first, lp(8))
-        sl.addView(setRow("Hledat radar", "").also { it.first.setOnClickListener { if (ensurePermissions()) { send("scan"); showScreen(0) } } }.first, lp(8))
-        sl.addView(setRow("Spustit radar znovu", "").also { it.first.setOnClickListener { send("restart"); showScreen(0) } }.first, lp(8))
-        sl.addView(setRow("Načíst režimy z radaru", "").also { it.first.setOnClickListener {
-            if (RadarService.lightMode >= 0) { showScreen(0); RadarService.instance?.requestModes() }
-            else android.widget.Toast.makeText(this, "Nejdřív připoj radar", android.widget.Toast.LENGTH_SHORT).show()
-        } }.first, lp(8))
-        sl.addView(section("NÁSTROJE"), lp(20))
-        logCountTv = TextView(this)
-        val logRow = setRow("Záznam z radaru", "")
-        logCountTv = logRow.second
-        logRow.first.setOnClickListener { showScreen(2) }
-        sl.addView(logRow.first, lp(8))
-        sl.addView(setRow("Kopírovat záznam", "").also { it.first.setOnClickListener { copyLog() } }.first, lp(8))
-        sl.addView(section("APLIKACE"), lp(20))
-        updRowTv = setRow("Aktualizace", "Kontroluji…").also {
-            it.first.setOnClickListener { if (updateInfo != null) doUpdate() }
-        }.second
-        sl.addView((updRowTv.parent as View), lp(8))
-        sl.addView(setRow("Poplach přes celou obrazovku", "").also { it.first.setOnClickListener { openFsSettings() } }.first, lp(8))
-        versionTv = tv(versionText(), 12f, MUTED)
-        versionTv.gravity = Gravity.CENTER
-        sl.addView(versionTv, lp(20))
-        settingsSv = ScrollView(this)
-        settingsSv.setBackgroundColor(BG)
-        settingsSv.addView(sl)
-
-        // ---------- Záznam ----------
-        val ll = LinearLayout(this)
-        ll.orientation = LinearLayout.VERTICAL
-        ll.setPadding(dp(20), dp(24), dp(20), dp(24))
-        ll.addView(subHeader("Záznam z radaru") { showScreen(1) }, lp())
-        ll.addView(tv("Čistí se při každém novém připojení.", 12f, MUTED), lp(8))
-        logTv = tv("", 11f, MUTED)
-        logTv.typeface = Typeface.MONOSPACE
-        logTv.setTextIsSelectable(true)
-        logTv.setPadding(dp(12), dp(12), dp(12), dp(12))
-        logTv.background = bg(SURF, 12, BORDER)
-        ll.addView(logTv, lp(12))
-        val cp = Button(this)
-        cp.text = "Kopírovat záznam"
-        cp.isAllCaps = false
-        cp.textSize = 15f
-        cp.setTypeface(null, Typeface.BOLD)
-        cp.setTextColor(BG)
-        cp.background = bg(GREEN, 14)
-        cp.setOnClickListener { copyLog() }
-        ll.addView(cp, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(16) })
-        ll.addView(tv("Pošli ho po jízdě, ať ho můžu rozebrat", 12f, MUTED).also { it.gravity = Gravity.CENTER }, lp(8))
-        logSv = ScrollView(this)
-        logSv.setBackgroundColor(BG)
-        logSv.addView(ll)
-
-        frame = android.widget.FrameLayout(this)
-        frame.addView(mainSv)
-        frame.addView(settingsSv)
-        frame.addView(logSv)
-        settingsSv.visibility = View.GONE
-        logSv.visibility = View.GONE
-        setContentView(frame)
-        refresh()
-
-        if (missingPermissions().isEmpty()) {
-            send("auto")
-        } else {
-            requestPermissions(missingPermissions().toTypedArray(), 1)
-        }
-    }
 
     private fun currentBuild(): Long =
         try { buildCode(packageManager.getPackageInfo(packageName, 0)) } catch (e: Exception) { 0L }
@@ -2178,126 +2162,11 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
-    private fun doUpdate() {
-        val info = updateInfo ?: return
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            statusTv.text = "Povol instalaci z této aplikace a klepni znovu"
-            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                android.net.Uri.parse("package:$packageName")))
-            return
-        }
-        statusTv.text = "Stahuji aktualizaci…"
-        Updater.install(this, info.url) { statusTv.text = it }
-    }
 
     private fun isConnected(s: String): Boolean =
         s == "Radar běží" || s == "Spouštím radar…" || s.startsWith("Připojeno")
 
-    private fun mutedNow(): Int = if (alertOn) Color.WHITE else MUTED
 
-    private fun refresh() {
-        val conn = isConnected(statusStr)
-        val warn = statusStr.startsWith("Radar odpojen")
-        foundBox.visibility = if (conn) View.GONE else View.VISIBLE
-        val known = Radars.mac(prefs).isNotEmpty()
-        val btOff = !conn && !btOn()
-        btBtn.visibility = if (btOff) View.VISIBLE else View.GONE
-        btHint.visibility = btOff.let { if (it) View.VISIBLE else View.GONE }
-        scanBtn.visibility = if (conn || btOff) View.GONE else View.VISIBLE
-        reconnBtn.visibility = if (!conn && !btOff && known) View.VISIBLE else View.GONE
-        lastRadarTv.visibility = reconnBtn.visibility
-        if (known) {
-            lastRadarTv.text = "Naposledy připojený radar: " + Radars.line(prefs)
-            reconnBtn.text = if (statusStr.startsWith("Připojuji")) "Připojuji…" else "Připojit " + Radars.shortName(prefs)
-            scanBtn.setTextColor(if (alertOn) Color.WHITE else TXT)
-            scanBtn.background = bg(Color.TRANSPARENT, 16, BORDER)
-            scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat jiný radar"
-        } else {
-            scanBtn.setTextColor(BG)
-            scanBtn.background = bg(GREEN, 16)
-            scanBtn.text = if (statusStr.startsWith("Hledám")) "Hledám radar…" else "Hledat radar"
-        }
-        modeCardV.visibility = if (conn) View.VISIBLE else View.GONE
-        radarTv.visibility = if (conn) View.VISIBLE else View.GONE
-        radarTv.text = Radars.line(prefs) + if (Radars.diff) " · není „" + Radars.custom(prefs) + "“" else ""
-        radarTv.setTextColor(if (Radars.diff) ORANGE else mutedNow())
-        val fg = if (alertOn) Color.WHITE else TXT
-        val mut = if (alertOn) Color.WHITE else MUTED
-        root.setBackgroundColor(if (alertOn) RED else BG)
-        titleTv.setTextColor(fg)
-        gearTv.setTextColor(fg)
-        gearTv.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 23) else bg(SURF, 23, BORDER)
-        if (alertOn && screen != 0) showScreen(0)
-        if (alertOn) modePopup?.dismiss()
-        lightTv.setTextColor(fg)
-        batteryTv.setTextColor(fg)
-        for (t in mutedTvs) t.setTextColor(mut)
-        for (c in cards) c.background = if (alertOn) bg(Color.argb(46, 255, 255, 255), 16) else bg(SURF, 16)
-        for (b in outlineBtns) {
-            b.background = bg(Color.TRANSPARENT, 14, if (alertOn) Color.WHITE else BORDER)
-            b.setTextColor(fg)
-        }
-        for (e in soundLabels.values) e.setTextColor(fg)
-        when {
-            alertOn -> {
-                chipTv.text = "Připojeno"
-                chipTv.setTextColor(Color.WHITE)
-                chipTv.background = bg(Color.argb(46, 255, 255, 255), 24)
-                heroView.mode = 2
-                bigTv.text = "AUTO!"
-                bigTv.setTextColor(Color.WHITE)
-                subTv.text = if (RadarService.carCount > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-            }
-            conn && noData -> {
-                chipTv.text = "Bez dat"
-                chipTv.setTextColor(ORANGE)
-                chipTv.background = bg(Color.rgb(42, 31, 16), 24, Color.rgb(107, 74, 30))
-                heroView.mode = 0
-                bigTv.text = "Bez spojení"
-                bigTv.textSize = 40f
-                bigTv.setTextColor(ORANGE)
-                subTv.text = "Radar nehlídá, zkouším obnovit"
-            }
-            conn -> {
-                if (Radars.diff) {
-                    chipTv.text = "Jiný radar"
-                    chipTv.setTextColor(ORANGE)
-                    chipTv.background = bg(Color.rgb(42, 31, 16), 24, Color.rgb(107, 74, 30))
-                } else {
-                    chipTv.text = "Připojeno"
-                    chipTv.setTextColor(GREEN)
-                    chipTv.background = bg(Color.rgb(19, 38, 31), 24, Color.rgb(30, 90, 67))
-                }
-                heroView.mode = 1
-                bigTv.text = "OK"
-                bigTv.setTextColor(GREEN)
-                subTv.text = "Za tebou nic nejede"
-            }
-            else -> {
-                chipTv.text = if (warn) "Nehlídá!" else "Nepřipojeno"
-                chipTv.setTextColor(if (warn) Color.rgb(255, 143, 126) else MUTED)
-                chipTv.background = bg(SURF, 24, BORDER)
-                heroView.mode = 0
-                bigTv.text = "Nehlídá"
-                bigTv.setTextColor(if (warn) Color.rgb(255, 143, 126) else MUTED)
-                subTv.text = if (warn) "Radar se odpojil" else "Radar není připojen"
-            }
-        }
-        subTv.setTextColor(mut)
-        updateCars()
-        if (::mapBox.isInitialized && ::tripsBox.isInitialized) applyMode()
-        if (!(conn && noData)) bigTv.textSize = 56f
-        if (alertOn) {
-            packetsTv.setTextColor(fg)
-        } else if (conn) {
-            packetsTv.text = if (noData) "Bez dat" else "OK"
-            packetsTv.setTextColor(if (noData) ORANGE else GREEN)
-        } else {
-            packetsTv.text = "–"
-            packetsTv.setTextColor(fg)
-        }
-        if (conn && alertOn) packetsTv.text = "OK"
-    }
 
     private var shownFromAlert = false
 
@@ -2326,7 +2195,7 @@ class MainActivity : Activity(), UiListener {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 2) {
-            if (hasLocPerm()) setMode(if (pendingMode > 0) pendingMode else 1) else statusTv.text = "Rychloměr a mapa potřebují polohu"
+            if (hasLocPerm()) setMode(if (pendingMode > 0) pendingMode else 1) else android.widget.Toast.makeText(this, "Tacho a mapa potřebují polohu", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         val bt = if (Build.VERSION.SDK_INT >= 31) {
@@ -2359,7 +2228,7 @@ class MainActivity : Activity(), UiListener {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         fsBtn.visibility = if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) View.VISIBLE else View.GONE
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-        unlockBtn.visibility = if (km.isKeyguardLocked) View.VISIBLE else View.GONE
+        for (b in unlockBtns) b.visibility = if (km.isKeyguardLocked) View.VISIBLE else View.GONE
     }
 
     override fun onStop() {
@@ -2371,6 +2240,24 @@ class MainActivity : Activity(), UiListener {
         try { unregisterReceiver(btReceiver) } catch (e: Exception) {}
         mapWeb?.onPause()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        modeDlg?.dismiss()
+        mapWeb?.destroy()
+        mapWeb = null
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(o: Bundle) {
+        super.onSaveInstanceState(o)
+        o.putInt("screen", screen)
+        o.putInt("mode", mode)
+    }
+
+    override fun onConfigurationChanged(n: android.content.res.Configuration) {
+        super.onConfigurationChanged(n)
+        if (wantDark() != P.dark) recreate() else heroSize()
     }
 
     override fun onStatus(s: String) {
@@ -2394,56 +2281,15 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
-    private fun updateCars() {
-        val n = RadarService.carCount
-        val show = alertOn && n > 0
-        carRow.visibility = if (show) View.VISIBLE else View.GONE
-        carNote.visibility = if (show && n > 1) View.VISIBLE else View.GONE
-        if (!show) return
-        val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
-        if (n == 1) {
-            carLabels[0].text = "Vzdálenost"
-            carVals[0].text = if (RadarService.carDist < 0) "–" else RadarService.carDist.toString() + " m"
-            carLabels[1].text = "Rychlost"
-            carVals[1].text = sp
-            carLabels[2].text = "Dorazí za"
-            carVals[2].text = if (RadarService.carEta < 0) "–" else RadarService.carEta.toString() + " s"
-            carBoxes[2].visibility = View.VISIBLE
-        } else {
-            carLabels[0].text = "Aut v dohledu"
-            carVals[0].text = n.toString()
-            carLabels[1].text = "Nejbližší jede"
-            carVals[1].text = sp
-            carBoxes[2].visibility = View.GONE
-        }
-    }
 
     override fun onGps() {
         updateSpeed()
     }
 
-    override fun onCars() {
-        updateCars()
-        updateMap()
-        val t = if (RadarService.carCount > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-        if (alertOn) subTv.text = t
-    }
 
-    override fun onFound(list: List<Pair<String, String>>) {
-        foundBox.removeAllViews()
-        for (p in list) {
-            val b = btn(p.second) { send("connect") { it.putExtra("mac", p.first) } }
-            foundBox.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(6) })
-        }
-        refresh()
-    }
 
     override fun onPackets(count: Int, last: String) {}
 
-    override fun onLight(m: Int) {
-        lightTv.text = RadarService.lightName(m)
-        updateModeCard()
-    }
 
     override fun onDiffRadar() {
         showDiffDialog()
@@ -2496,80 +2342,15 @@ class MainActivity : Activity(), UiListener {
 
     private fun modeConnected(): Boolean = RadarService.lightMode >= 0 && isConnected(statusStr)
 
-    private fun updateModeCard() {
-        val busy = RadarService.modeBusy
-        val st = RadarService.modeSteps
-        modeSubTv.text = when {
-            busy.isNotEmpty() && st > 0 -> busy + ", krok " + RadarService.modeStep + " z " + st
-            busy.isNotEmpty() -> busy
-            !modeConnected() -> "Radar není připojen"
-            modeOpen -> "Vyber režim"
-            else -> "Klepnutím vybereš režim"
-        }
-        modeArrow.text = if (busy.isNotEmpty()) "…" else if (modeOpen) "▾" else "▴"
-        if ((busy.isNotEmpty() || !modeConnected()) && modeOpen) closeModeMenu()
-    }
 
-    private fun closeModeMenu() {
-        modeOpen = false
-        modePopup?.dismiss()
-        modePopup = null
-    }
 
-    private fun onModeCard() {
-        if (!modeConnected() || RadarService.modeBusy.isNotEmpty()) return
-        val svc = RadarService.instance ?: return
-        if (modeOpen) { closeModeMenu(); updateModeCard(); return }
-        if (!svc.modesKnown()) {
-            svc.requestModes()
-            android.widget.Toast.makeText(this, "Načítám režimy z radaru, zkus to za chvíli", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        showModeMenu()
-    }
 
-    // výklopka se otevírá nad kartou, aby nebylo nutné rolovat dolů
-    private fun showModeMenu() {
-        val menu = LinearLayout(this)
-        menu.orientation = LinearLayout.VERTICAL
-        menu.setPadding(dp(6), dp(6), dp(6), dp(6))
-        menu.background = bg(BG, 18, BORDER)
-        for (m in RadarService.modeList) {
-            val on = m == RadarService.lightMode
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(16), dp(14), dp(16), dp(14))
-            row.background = bg(if (on) Color.rgb(19, 38, 31) else SURF, 14, if (on) GREEN else BORDER)
-            row.addView(tv(RadarService.lightName(m), 16f, if (on) GREEN else TXT, true),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (on) row.addView(tv("✓", 18f, GREEN, true))
-            row.setOnClickListener {
-                closeModeMenu()
-                if (!on) RadarService.instance?.selectMode(m)
-                updateModeCard()
-            }
-            menu.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(4) })
-        }
-        val w = modeCardV.width
-        menu.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val pw = android.widget.PopupWindow(menu, w, LinearLayout.LayoutParams.WRAP_CONTENT, true)
-        pw.isOutsideTouchable = true
-        pw.setOnDismissListener { modeOpen = false; modePopup = null; updateModeCard() }
-        modePopup = pw
-        modeOpen = true
-        pw.showAsDropDown(modeCardV, 0, -(modeCardV.height + menu.measuredHeight + dp(6)))
-        updateModeCard()
-    }
 
     override fun onLink(noData: Boolean) {
         this.noData = noData
         refresh()
     }
 
-    override fun onBattery(p: Int) {
-        batteryTv.text = if (p < 0) "–" else "$p %"
-    }
 
     override fun onLog(lines: List<String>) {
         logTv.text = lines.joinToString("\n")

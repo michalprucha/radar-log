@@ -23,7 +23,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="Radar"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/RadarDark">
 
         <activity
             android:name=".MainActivity"

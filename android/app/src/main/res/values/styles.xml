@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="RadarDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A0CAFD</item>
+        <item name="android:windowBackground">@color/bg_dark</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/bg_dark</item>
+        <item name="android:navigationBarColor">@color/bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@style/RadarDlgDark</item>
+    </style>
+    <style name="RadarLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#0B5FB0</item>
+        <item name="android:windowBackground">@color/bg_light</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/bg_light</item>
+        <item name="android:navigationBarColor">@color/bg_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:alertDialogTheme">@style/RadarDlgLight</item>
+    </style>
+    <style name="RadarDlgDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#A0CAFD</item>
+        <item name="android:windowBackground">@drawable/dlg_dark</item>
+    </style>
+    <style name="RadarDlgLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#0B5FB0</item>
+        <item name="android:windowBackground">@drawable/dlg_light</item>
+    </style>
+</resources>
