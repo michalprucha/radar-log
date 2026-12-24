@@ -28,12 +28,12 @@ struct TripMap: UIViewRepresentable {
     var navPts: [[Double]] = []
     var navCls: [Int] = []
     var navVersion: Int = 0
+    var satellite = false
 
     func makeCoordinator() -> Coord { Coord(self) }
 
     func makeUIView(context: Context) -> MKMapView {
         let m = MKMapView()
-        m.overrideUserInterfaceStyle = .dark
         m.showsUserLocation = true
         m.showsCompass = false
         m.isPitchEnabled = false
@@ -45,6 +45,8 @@ struct TripMap: UIViewRepresentable {
     func updateUIView(_ m: MKMapView, context: Context) {
         let c = context.coordinator
         c.parent = self
+        let mt: MKMapType = satellite ? .hybrid : .standard
+        if m.mapType != mt { m.mapType = mt }
         if c.drawn != trail.count {
             if let o = c.line { m.removeOverlay(o); c.line = nil }
             if trail.count >= 2 {
@@ -150,7 +152,6 @@ struct RouteMap: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MKMapView {
         let m = MKMapView()
-        m.overrideUserInterfaceStyle = .dark
         m.delegate = context.coordinator
         m.showsCompass = true
         guard points.count >= 2 else { return m }
@@ -160,7 +161,7 @@ struct RouteMap: UIViewRepresentable {
         let s = MKPointAnnotation(); s.coordinate = points[0]; s.title = "start"
         let e = MKPointAnnotation(); e.coordinate = points[points.count - 1]; e.title = "cil"
         m.addAnnotations([s, e])
-        m.setVisibleMapRect(l.boundingMapRect, edgePadding: UIEdgeInsets(top: 110, left: 40, bottom: 90, right: 40), animated: false)
+        m.setVisibleMapRect(l.boundingMapRect, edgePadding: UIEdgeInsets(top: 30, left: 30, bottom: 30, right: 30), animated: false)
         return m
     }
 

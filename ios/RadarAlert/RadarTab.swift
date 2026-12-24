@@ -1,0 +1,283 @@
+import SwiftUI
+
+extension RadarManager {
+    var isConnected: Bool { status == "Radar běží" || status == "Spouštím radar…" || status.hasPrefix("Připojeno") }
+    var isWarn: Bool { status.hasPrefix("Radar odpojen") }
+    var isLost: Bool { isConnected && noData && !alert }
+}
+
+/// Oblouky radaru za kolem.
+struct RadarArcs: View {
+    let color: Color
+    let on: Bool
+    var body: some View {
+        ZStack(alignment: .top) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle()
+                    .trim(from: 0.13, to: 0.37)
+                    .stroke(color.opacity(on ? [0.95, 0.55, 0.3][i] : 0.25), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .frame(width: CGFloat(88 + i * 44), height: CGFloat(88 + i * 44))
+                    .offset(y: 27 - CGFloat(44 + i * 22) + CGFloat(i) * -2 + 8)
+            }
+            Circle().fill(color).frame(width: 54, height: 54)
+                .overlay(Image(systemName: on ? "location.north.fill" : "wifi.slash")
+                    .font(.system(size: 25, weight: .bold)).foregroundColor(.white))
+        }
+        .frame(height: 128, alignment: .top)
+        .accessibilityHidden(true)
+    }
+}
+
+struct RadarTab: View {
+    @EnvironmentObject var radar: RadarManager
+    @EnvironmentObject var trip: TripManager
+    var openSettings: () -> Void
+    var openTacho: () -> Void
+
+    private var big: String {
+        if radar.isLost { return "Bez spojení" }
+        return radar.isConnected ? "OK" : "Nehlídá"
+    }
+    private var bigColor: Color {
+        if radar.isLost { return TH.orange }
+        if radar.isConnected { return TH.green }
+        return radar.isWarn ? TH.warn : TH.muted
+    }
+    private var sub: String {
+        if radar.isLost { return "Radar nehlídá, zkouším obnovit" }
+        if radar.isConnected { return "Za tebou nic nejede" }
+        return radar.isWarn ? "Radar se odpojil" : "Radar není připojen"
+    }
+    private var stateText: String {
+        if radar.isLost { return "Bez dat" }
+        if radar.diffRadar { return "Jiný radar" }
+        return "Připojeno"
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if trip.active { TripBanner(action: openTacho) }
+                Section {
+                    VStack(spacing: 4) {
+                        RadarArcs(color: radar.isLost ? .orange : (radar.isConnected ? .green : (radar.isWarn ? .red : .gray)),
+                                  on: radar.isConnected && !radar.isLost)
+                        Text(big)
+                            .font(.system(size: 46, weight: .bold))
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .foregroundColor(bigColor)
+                        Text(sub).foregroundColor(TH.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                }
+                if radar.isConnected { connectedRows } else { disconnectedRows }
+                Section {} footer: {
+                    ExpiryView().frame(maxWidth: .infinity)
+                }
+            }
+            .navigationTitle("Radar")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: openSettings) { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Nastavení")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var connectedRows: some View {
+        Section {
+            NavigationLink { RadarNameView() } label: {
+                HStack {
+                    RowLabel(title: radar.radarTitle, symbol: "dot.radiowaves.up.forward", color: Tile.blue)
+                    Spacer()
+                    Text(stateText).foregroundColor(radar.isLost || radar.diffRadar ? TH.orange : TH.green)
+                }
+            }
+            modeRow
+            HStack {
+                RowLabel(title: "Baterie", symbol: "battery.75", color: Tile.green)
+                Spacer()
+                Text(radar.battery < 0 ? "–" : "\(radar.battery) %").foregroundColor(TH.muted)
+            }
+            Button(role: .destructive) { radar.disconnect() } label: { Text("Odpojit radar").foregroundColor(TH.warn) }
+        } footer: {
+            if radar.diffRadar { Text("Tohle není „\(radar.radarCustom)“, ale \(radar.radarHw).") }
+        }
+    }
+
+    @ViewBuilder private var modeRow: some View {
+        let label = RowLabel(title: "Režim světla", symbol: "lightbulb.fill", color: Tile.orange)
+        if !radar.modeBusy.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack { label; Spacer(); ProgressView() }
+                Text(radar.modeSteps > 0 ? "\(radar.modeBusy), krok \(radar.modeStep) z \(radar.modeSteps)" : radar.modeBusy)
+                    .font(.footnote).foregroundColor(TH.muted)
+            }
+        } else if radar.lightMode >= 0 && radar.modesKnown {
+            Picker(selection: Binding(get: { radar.lightMode }, set: { radar.selectMode($0) })) {
+                ForEach(radar.modeList, id: \.self) { m in Text(RadarManager.lightName(m)).tag(m) }
+            } label: { label }
+            .pickerStyle(.menu)
+        } else if radar.lightMode >= 0 {
+            Button { radar.requestModes() } label: {
+                HStack {
+                    label
+                    Spacer()
+                    Text(RadarManager.lightName(radar.lightMode)).foregroundColor(TH.muted)
+                }
+            }
+        } else {
+            HStack { label; Spacer(); Text("–").foregroundColor(TH.muted) }
+        }
+    }
+
+    @ViewBuilder private var disconnectedRows: some View {
+        let scanning = radar.status.hasPrefix("Hledám")
+        Section {
+            if radar.hasLast {
+                Button { radar.reconnectLast() } label: {
+                    Text(radar.status.hasPrefix("Připojuji") ? "Připojuji…" : "Připojit " + radar.radarShort)
+                }
+                .buttonStyle(PillStyle.primary)
+                Button { radar.startScan() } label: { Text(scanning ? "Hledám radar…" : "Hledat jiný radar") }
+                    .buttonStyle(PillStyle.gray)
+            } else {
+                Button { radar.startScan() } label: { Text(scanning ? "Hledám radar…" : "Hledat radar") }
+                    .buttonStyle(PillStyle.primary)
+            }
+        } footer: {
+            Text(radar.status + (radar.hasLast ? "\nNaposledy připojený: " + radar.radarLine : ""))
+        }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+        if !radar.found.isEmpty {
+            Section("Nalezené radary") {
+                ForEach(radar.found, id: \.identifier) { p in
+                    Button { radar.connect(p) } label: {
+                        RowLabel(title: p.name ?? "zařízení", symbol: "dot.radiowaves.up.forward", color: Tile.blue)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Řádek "Jízda běží" na záložkách mimo Tacho a Mapu.
+struct TripBanner: View {
+    @EnvironmentObject var trip: TripManager
+    var action: () -> Void
+    var body: some View {
+        Section {
+            Button(action: action) {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    HStack {
+                        RowLabel(title: "Jízda běží", symbol: "bicycle", color: Tile.green)
+                        Spacer()
+                        Text("\(trip.kmText) km · \(trip.timeText)").monospacedDigit().foregroundColor(TH.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Celá červená obrazovka, když se blíží auto.
+struct AlertScreen: View {
+    @EnvironmentObject var radar: RadarManager
+
+    private func cell(_ t: String, _ v: String, _ u: String) -> some View {
+        VStack(spacing: 3) {
+            Text(t).font(.subheadline)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(v).font(.system(size: 32, weight: .bold))
+                Text(u).font(.system(size: 17, weight: .semibold))
+            }
+            .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+    }
+
+    private var line: some View { Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 50) }
+
+    @ViewBuilder private var cells: some View {
+        let sp = radar.carSpeed < 0 ? "–" : "\(radar.carSpeed)"
+        VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                if radar.carCount == 1 {
+                    cell("Vzdálenost", radar.carDist < 0 ? "–" : "\(radar.carDist)", "m")
+                    line
+                    cell("Rychlost", sp, "km/h")
+                    line
+                    cell("Dorazí za", radar.carEta < 0 ? "–" : "\(radar.carEta)", "s")
+                } else {
+                    cell("Aut v dohledu", "\(radar.carCount)", "")
+                    line
+                    cell("Nejbližší jede", sp, "km/h")
+                }
+            }
+            if radar.carCount > 1 {
+                Text("Vzdálenost se u více aut nezobrazuje").font(.footnote)
+            }
+        }
+        .padding(.vertical, 18)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(red: 110 / 255, green: 0, blue: 10 / 255).opacity(0.55)))
+    }
+
+    /// Auto se na silnici posouvá podle vzdálenosti (0–140 m).
+    private var near: CGFloat {
+        guard radar.carCount == 1, radar.carDist >= 0 else { return 0.7 }
+        return min(1, max(0, CGFloat(radar.carDist) / 140))
+    }
+
+    private var road: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: w / 2 - 36, y: 0))
+                    p.addLine(to: CGPoint(x: w / 2 + 36, y: 0))
+                    p.addLine(to: CGPoint(x: w / 2 + 104, y: h))
+                    p.addLine(to: CGPoint(x: w / 2 - 104, y: h))
+                    p.closeSubpath()
+                }
+                .fill(Color.white.opacity(0.13))
+                Path { p in
+                    p.move(to: CGPoint(x: w / 2, y: 74))
+                    p.addLine(to: CGPoint(x: w / 2, y: h - 10))
+                }
+                .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [20, 22]))
+                Circle().fill(Color.white).frame(width: 54, height: 54)
+                    .overlay(Image(systemName: "location.north.fill").font(.system(size: 25, weight: .bold)).foregroundColor(TH.alert))
+                    .position(x: w / 2, y: 36)
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
+                    .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(TH.alert))
+                    .position(x: w / 2, y: 112 + max(0, h - 156) * near)
+                    .animation(.easeOut(duration: 0.4), value: near)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        ZStack {
+            TH.alert.ignoresSafeArea()
+            VStack(spacing: 14) {
+                VStack(spacing: 2) {
+                    Text("AUTO!").font(.system(size: 64, weight: .heavy))
+                    Text(radar.carCount > 1 ? "Vzadu se blíží vozidla" : "Vzadu se blíží vozidlo").font(.title3.weight(.medium))
+                }
+                road
+                if radar.carCount > 0 { cells }
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
+        }
+        .toolbarColorScheme(.dark, for: .tabBar)
+    }
+}

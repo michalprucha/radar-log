@@ -1,17 +1,6 @@
 import SwiftUI
 import MapKit
 
-enum TH {
-    static let bg = Color(red: 14 / 255, green: 20 / 255, blue: 32 / 255)
-    static let panel = Color(red: 23 / 255, green: 32 / 255, blue: 51 / 255)
-    static let text = Color(red: 238 / 255, green: 242 / 255, blue: 248 / 255)
-    static let muted = Color(red: 154 / 255, green: 167 / 255, blue: 189 / 255)
-    static let green = Color(red: 61 / 255, green: 220 / 255, blue: 151 / 255)
-    static let border = Color(red: 51 / 255, green: 66 / 255, blue: 95 / 255)
-    static let warn = Color(red: 255 / 255, green: 143 / 255, blue: 126 / 255)
-    static let orange = Color(red: 255 / 255, green: 159 / 255, blue: 67 / 255)
-}
-
 struct SearchHit: Identifiable {
     let id = UUID()
     var title: String
@@ -202,7 +191,6 @@ struct PlanMap: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MKMapView {
         let v = MKMapView()
-        v.overrideUserInterfaceStyle = .dark
         v.showsUserLocation = true
         v.showsCompass = false
         v.isPitchEnabled = false
@@ -341,21 +329,12 @@ struct PlannerView: View {
 
     private func pill(_ t: String, _ on: Bool, _ fn: @escaping () -> Void) -> some View {
         Button(action: fn) {
-            Text(t).font(.system(size: 14, weight: .bold))
-                .foregroundColor(on ? TH.green : TH.muted)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(Capsule().fill(on ? Color(red: 19 / 255, green: 38 / 255, blue: 31 / 255) : TH.bg))
-                .overlay(Capsule().stroke(on ? Color(red: 30 / 255, green: 90 / 255, blue: 67 / 255) : TH.border, lineWidth: 1))
+            Text(t).font(.subheadline.weight(.semibold))
+                .foregroundColor(on ? .white : .primary)
+                .padding(.horizontal, 15).padding(.vertical, 9)
+                .background(Capsule().fill(on ? TH.fill : Color(.tertiarySystemFill)))
         }
-    }
-
-    private func top(_ t: String, _ c: Color, _ fn: @escaping () -> Void) -> some View {
-        Button(action: fn) {
-            Text(t).font(.system(size: 14, weight: .bold)).foregroundColor(c)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 14).fill(TH.bg.opacity(0.92)))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(TH.border, lineWidth: 1))
-        }
+        .buttonStyle(.plain)
     }
 
     private var statsText: String {
@@ -396,23 +375,21 @@ struct PlannerView: View {
         ZStack {
             PlanMap(m: m).ignoresSafeArea()
             VStack(spacing: 8) {
-                HStack {
-                    top("Zavřít", TH.text) { onClose() }
-                    Spacer()
-                    top("Smazat body", TH.muted) { m.clear() }
-                }
                 HStack(spacing: 8) {
-                    TextField("Hledat cíl (místo, město, adresa)", text: $m.query)
-                        .padding(.horizontal, 12).frame(height: 40)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(TH.bg.opacity(0.92)))
-                        .foregroundColor(TH.text)
-                        .submitLabel(.search)
-                        .onSubmit { m.search(near: trip.coord) }
-                    Button { m.search(near: trip.coord) } label: {
-                        Text(m.searching ? "…" : "Hledat").font(.system(size: 14, weight: .bold)).foregroundColor(TH.bg)
-                            .padding(.horizontal, 16).frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(TH.green))
+                    RoundButton(symbol: "xmark", label: "Zavřít") { onClose() }
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundColor(TH.muted)
+                        TextField("Hledat cíl", text: $m.query)
+                            .submitLabel(.search)
+                            .onSubmit { m.search(near: trip.coord) }
+                        if m.searching { ProgressView() }
+                        else if !m.query.isEmpty {
+                            Button("Hledat") { m.search(near: trip.coord) }.font(.subheadline.weight(.semibold)).foregroundColor(TH.tint)
+                        }
                     }
+                    .padding(.horizontal, 14).frame(height: 48)
+                    .glass(Capsule())
+                    RoundButton(symbol: "trash", label: "Smazat body") { m.clear() }
                 }
                 if !m.hits.isEmpty {
                     VStack(spacing: 0) {
@@ -433,7 +410,7 @@ struct PlannerView: View {
                             Divider().background(TH.border)
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: 12).fill(TH.bg.opacity(0.96)))
+                    .glassPanel(24)
                 }
                 Spacer()
             }
@@ -451,7 +428,7 @@ struct PlannerView: View {
                             pill("⇄ Otočit", m.loop && m.rev) { m.reverse() }
                         }
                     }
-                    Text(statsText).font(.system(size: 18, weight: .bold)).foregroundColor(TH.text)
+                    Text(statsText).font(.title3.bold()).foregroundColor(TH.text)
                     if let r = m.result {
                         GeometryReader { g in
                             let tot = max(1, r.surface.reduce(0, +))
@@ -469,14 +446,13 @@ struct PlannerView: View {
                     }
                     Text(m.status).font(.system(size: 13)).foregroundColor(TH.muted).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
-                        Button { saveKeep() } label: { btnLabel("Uložit", TH.text, false) }
-                        Button { exportGpx() } label: { btnLabel("GPX", TH.text, false) }.frame(width: 80)
-                        Button { go() } label: { btnLabel("Jet podle trasy", TH.bg, true) }.frame(maxWidth: .infinity)
+                        Button("Uložit") { saveKeep() }.buttonStyle(PillStyle.gray).frame(width: 96)
+                        Button("GPX") { exportGpx() }.buttonStyle(PillStyle.gray).frame(width: 74)
+                        Button("Jet podle trasy") { go() }.buttonStyle(PillStyle.primary)
                     }
                 }
                 .padding(16)
-                .background(RoundedRectangle(cornerRadius: 20).fill(TH.panel))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(TH.border, lineWidth: 1))
+                .glassPanel()
                 .padding(.horizontal, 8).padding(.bottom, 4)
             }
             if let t = toast {
@@ -490,18 +466,10 @@ struct PlannerView: View {
             }
         }
         .background(TH.bg.ignoresSafeArea())
-        .preferredColorScheme(.dark)
         .onAppear { m.startAt(trip.coord) }
         .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { if $0 == nil { shareURL = nil } })) { s in
             ShareSheet(url: s.url)
         }
-    }
-
-    private func btnLabel(_ t: String, _ c: Color, _ filled: Bool) -> some View {
-        Text(t).font(.system(size: 15, weight: .bold)).foregroundColor(c)
-            .frame(maxWidth: .infinity).frame(height: 50)
-            .background(RoundedRectangle(cornerRadius: 14).fill(filled ? TH.green : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(filled ? Color.clear : TH.border, lineWidth: 1))
     }
 
     private func show(_ t: String) {
