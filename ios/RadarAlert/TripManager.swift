@@ -129,6 +129,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     var displayWanted = false { didSet { update() } }
+    /// Volá se při každé použitelné poloze (navigace).
+    var onFix: ((CLLocationCoordinate2D) -> Void)?
     var appActive = true { didSet { update() } }
 
     private var running = false
@@ -249,6 +251,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if v >= 0 { lastFix = Date() }
         if acc <= 50 {
             coord = l.coordinate
+            onFix?(l.coordinate)
             if l.course >= 0 && v >= 3 { course = l.course }
             if active && acc <= 25 {
                 var far = true

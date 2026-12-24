@@ -4,12 +4,19 @@ import SwiftUI
 struct RadarApp: App {
     @StateObject private var radar = RadarManager()
     @StateObject private var trip = TripManager()
+    @StateObject private var nav = NavManager()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(radar)
                 .environmentObject(trip)
+                .environmentObject(nav)
+                .onAppear {
+                    nav.load()
+                    nav.suppressVoice = { radar.carCount > 0 }
+                    trip.onFix = { c in nav.update(c.latitude, c.longitude) }
+                }
         }
     }
 }

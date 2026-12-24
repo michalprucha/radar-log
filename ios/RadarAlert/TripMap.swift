@@ -25,6 +25,9 @@ struct TripMap: UIViewRepresentable {
     var car: CLLocationCoordinate2D?
     var recenter: Int
     @Binding var following: Bool
+    var navPts: [[Double]] = []
+    var navCls: [Int] = []
+    var navVersion: Int = 0
 
     func makeCoordinator() -> Coord { Coord(self) }
 
@@ -64,6 +67,15 @@ struct TripMap: UIViewRepresentable {
             m.removeAnnotation(a)
             c.carPin = nil
         }
+        if c.navV != navVersion {
+            c.navV = navVersion
+            m.removeOverlays(c.navLines)
+            m.removeAnnotations(c.navMarks)
+            c.navLines = RouteDraw.lines(navPts, navCls)
+            c.navMarks = RouteDraw.markers(navPts)
+            m.addOverlays(c.navLines)
+            m.addAnnotations(c.navMarks)
+        }
         if c.lastRecenter != recenter {
             c.lastRecenter = recenter
             c.zoomIn(m)
@@ -77,6 +89,9 @@ struct TripMap: UIViewRepresentable {
         var carPin: MKPointAnnotation?
         var lastRecenter = 0
         var zoomed = false
+        var navV = -1
+        var navLines: [RunLine] = []
+        var navMarks: [MKPointAnnotation] = []
         init(_ p: TripMap) { parent = p }
 
         /// Přiblíží mapu na úroveň ulice (~350 m) a znovu zapne sledování polohy.
@@ -93,6 +108,7 @@ struct TripMap: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let r = RouteDraw.renderer(overlay) { return r }
             if let l = overlay as? MKPolyline {
                 let r = MKPolylineRenderer(polyline: l)
                 r.strokeColor = UIColor(red: 61 / 255, green: 220 / 255, blue: 151 / 255, alpha: 0.92)
@@ -106,6 +122,7 @@ struct TripMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
+            if annotation.title == "start" || annotation.title == "cil" { return RouteDraw.markerView(annotation) }
             let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
             v.frame = CGRect(x: 0, y: 0, width: 22, height: 22)
             v.backgroundColor = UIColor(red: 1, green: 0.30, blue: 0.30, alpha: 1)

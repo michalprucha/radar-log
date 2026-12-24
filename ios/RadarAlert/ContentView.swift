@@ -177,6 +177,7 @@ struct TripButtonStyle: ButtonStyle {
 struct ContentView: View {
     @EnvironmentObject var radar: RadarManager
     @EnvironmentObject var trip: TripManager
+    @EnvironmentObject var nav: NavManager
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var mode = 0
@@ -192,6 +193,10 @@ struct ContentView: View {
     @State private var modeOpen = false
     @State private var menuH: CGFloat = 0
     @State private var showRename = false
+    @State private var showPlanner = false
+    @State private var plannerEdit: Plan? = nil
+    @State private var showRoutes = false
+    @State private var navMsg: String? = nil
 
     private var showSpeed: Bool { mode == 1 && !radar.alert }
     private var showHistory: Bool { mode == 2 && !radar.alert }
@@ -259,6 +264,14 @@ struct ContentView: View {
                 }
                 Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
                     .buttonStyle(TripButtonStyle(active: trip.active))
+                HStack(spacing: 8) {
+                    Button(nav.active ? "Ukončit navigaci" : "Naplánovat trasu") {
+                        if nav.active { nav.stop() } else { plannerEdit = nil; showPlanner = true }
+                    }
+                    .buttonStyle(OutlineStyle(color: nav.active ? warnColor : textColor, border: nav.active ? warnColor : borderColor))
+                    Button("Moje trasy") { showRoutes = true }
+                        .buttonStyle(OutlineStyle(color: textColor, border: borderColor))
+                }
             }
         }
         .padding(.top, 16)
@@ -327,12 +340,58 @@ struct ContentView: View {
         return CLLocationCoordinate2D(latitude: la, longitude: lo)
     }
 
+    private func reroute() {
+        guard let c = trip.coord else { navMsg = "Nemám polohu"; return }
+        navMsg = nil
+        nav.reroute(lat: c.latitude, lon: c.longitude) { err in
+            navMsg = err.map { "Přepočet se nepovedl: \($0)" }
+        }
+    }
+
+    @ViewBuilder private var navBanner: some View {
+        VStack(spacing: 4) {
+            if nav.off {
+                Button { reroute() } label: {
+                    HStack {
+                        Text("⚠︎ Jsi mimo trasu (\(Int(nav.offM.rounded())) m)").font(.system(size: 16, weight: .bold))
+                        Spacer()
+                        Text(nav.rerouting ? "Počítám…" : "Přepočítat").font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 200 / 255, green: 95 / 255, blue: 20 / 255)))
+                }
+            } else if nav.finished {
+                HStack { Text("⚑ Jsi v cíli").font(.system(size: 18, weight: .bold)); Spacer() }
+                    .foregroundColor(.white).padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 20 / 255, green: 110 / 255, blue: 75 / 255)))
+            } else {
+                HStack(spacing: 12) {
+                    Text(nav.turnArrow(nav.nextTurnType)).font(.system(size: 34, weight: .bold))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(nav.distText(nav.nextTurnM)).font(.system(size: 22, weight: .bold))
+                        Text(nav.turnText(nav.nextTurnType)).font(.system(size: 14))
+                    }
+                    Spacer()
+                    Button { nav.voiceOn.toggle() } label: {
+                        Text(nav.voiceOn ? "🔊" : "🔇").font(.system(size: 24))
+                    }
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 20 / 255, green: 110 / 255, blue: 75 / 255)))
+            }
+            Text("Navigace · zbývá \(nav.distText(max(0, nav.totalM - nav.progressM)))" + (navMsg.map { " · " + $0 } ?? ""))
+                .font(.system(size: 12)).foregroundColor(mutedColor)
+        }
+    }
+
     @ViewBuilder private var mapSection: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let has = trip.hasFix
             VStack(spacing: 10) {
                 ZStack {
-                    TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following)
+                    TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following, navPts: nav.pts, navCls: nav.cls, navVersion: nav.version)
                     VStack {
                         HStack(alignment: .top, spacing: 8) {
                             mapChip(has ? "\(Int(trip.speed.rounded()))" : "–", "km/h", has ? speedZoneColor(trip.speed) : textColor)
@@ -367,6 +426,7 @@ struct ContentView: View {
                 .frame(height: UIScreen.main.bounds.height * 0.5)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(borderColor, lineWidth: 1))
+                if nav.active { navBanner }
                 Text(trip.active ? "Jízda běží · \(trip.timeText) · \(trip.kmText) km" : (trip.coord != nil ? "Jízda neběží · GPS jen pro mapu" : "Hledám GPS signál…"))
                     .font(.system(size: 13)).foregroundColor(trip.active ? greenColor : mut)
                 Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
@@ -775,6 +835,27 @@ struct ContentView: View {
             Button("Hotovo") {}
         } message: {
             Text(summaryText)
+        }
+        .fullScreenCover(isPresented: $showPlanner) {
+            PlannerView(edit: plannerEdit, onClose: { showPlanner = false; plannerEdit = nil }, onGo: { r, name, prof, fb in
+                nav.start(r, name: name, profile: prof, fallback: fb)
+                if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
+                showPlanner = false
+                plannerEdit = nil
+            })
+        }
+        .sheet(isPresented: $showRoutes) {
+            RoutesView(onClose: { showRoutes = false }, onNavigate: { p in
+                if let r = Plans.load(p) {
+                    nav.start(r, name: p.name, profile: p.profile, fallback: p.fallback)
+                    if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
+                }
+                showRoutes = false
+            }, onEdit: { p in
+                plannerEdit = p
+                showRoutes = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showPlanner = true }
+            })
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(versionText: versionText)
