@@ -631,6 +631,100 @@ class MainActivity : Activity(), UiListener {
         }.start()
     }
 
+    private var routesRefresh: (() -> Unit)? = null
+
+    private fun startRoute(r: BRouter.Result, name: String, prof: String, fb: String?) {
+        Nav.start(r, name, prof, fb)
+        if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
+        if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
+        updateMap()
+        android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun showRoutes() {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val fl = android.widget.FrameLayout(this)
+        fl.setBackgroundColor(BG)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(36), dp(14), dp(20))
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        fun pillBtn(txt: String, c: Int, fn: () -> Unit): TextView {
+            val b = tv(txt, 14f, c, true)
+            b.setPadding(dp(16), dp(10), dp(16), dp(10))
+            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.setOnClickListener { fn() }
+            return b
+        }
+        head.addView(pillBtn("Zavřít", TXT) { dlg.dismiss() })
+        head.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        head.addView(pillBtn("Importovat GPX", GREEN) {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            i.addCategory(Intent.CATEGORY_OPENABLE)
+            i.type = "*/*"
+            try { startActivityForResult(i, 9) } catch (e: Exception) {
+                android.widget.Toast.makeText(this, "Výběr souboru není k dispozici", android.widget.Toast.LENGTH_LONG).show()
+            }
+        })
+        col.addView(head)
+        col.addView(tv("Moje trasy", 22f, TXT, true), lp(14))
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        val sv = android.widget.ScrollView(this)
+        sv.addView(list)
+        col.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f).also { it.topMargin = dp(8) })
+        fun fill() {
+            list.removeAllViews()
+            val ps = Plans.list()
+            if (ps.isEmpty()) {
+                list.addView(tv("Zatím žádná uložená trasa. Naplánuj trasu a klepni na Uložit, nebo importuj GPX.", 14f, MUTED), lp(16))
+                return
+            }
+            val df = java.text.SimpleDateFormat("d. M. yyyy", java.util.Locale("cs"))
+            for (p in ps) {
+                val card = LinearLayout(this)
+                card.orientation = LinearLayout.VERTICAL
+                card.setPadding(dp(14), dp(12), dp(14), dp(12))
+                card.background = bg(Color.rgb(23, 32, 51), 16, BORDER)
+                card.addView(tv(p.name, 16f, TXT, true))
+                card.addView(tv(String.format(java.util.Locale("cs"), "%.1f km · ↑ %d m · %s", p.lengthM / 1000.0, Math.round(p.ascentM), df.format(java.util.Date(p.ts))), 13f, MUTED))
+                val br = LinearLayout(this)
+                br.orientation = LinearLayout.HORIZONTAL
+                fun small(t: String, c: Int, filled: Boolean, fn: () -> Unit): TextView {
+                    val b = tv(t, 14f, if (filled) BG else c, true)
+                    b.gravity = Gravity.CENTER
+                    b.setPadding(dp(12), dp(10), dp(12), dp(10))
+                    b.background = if (filled) bg(GREEN, 12) else bg(Color.TRANSPARENT, 12, Color.rgb(51, 66, 95))
+                    b.setOnClickListener { fn() }
+                    return b
+                }
+                br.addView(small("Navigovat", BG, true) {
+                    val r = Plans.load(p)
+                    if (r == null) android.widget.Toast.makeText(this, "Trasu se nepodařilo načíst", android.widget.Toast.LENGTH_SHORT).show()
+                    else { dlg.dismiss(); startRoute(r, p.name, p.profile, p.fallback) }
+                }, LinearLayout.LayoutParams(0, -2, 1.4f).also { it.rightMargin = dp(8) })
+                br.addView(small("GPX", TXT, false) {
+                    val r = Plans.load(p)
+                    if (r != null) saveGpxData(p.name.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().replace(' ', '_').ifEmpty { "trasa" } + ".gpx", BRouter.gpx(p.name, r.pts))
+                }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
+                br.addView(small("Smazat", Color.rgb(255, 143, 126), false) {
+                    AlertDialog.Builder(this).setTitle("Smazat trasu?").setMessage(p.name)
+                        .setPositiveButton("Smazat") { _, _ -> Plans.delete(p); fill() }
+                        .setNegativeButton("Zrušit", null).show()
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(br, lp(10))
+                list.addView(card, lp(10))
+            }
+        }
+        routesRefresh = { fill() }
+        fill()
+        fl.addView(col, android.widget.FrameLayout.LayoutParams(-1, -1))
+        dlg.setContentView(fl)
+        dlg.setOnDismissListener { routesRefresh = null }
+        dlg.show()
+    }
+
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun showPlanner() {
         val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
@@ -647,6 +741,7 @@ class MainActivity : Activity(), UiListener {
         var prof = 0
         var base: List<DoubleArray>? = null
         var loop = false
+        var destName = ""
         var res: BRouter.Result? = null
         var seq = 0
         val panel = LinearLayout(this)
@@ -741,6 +836,7 @@ class MainActivity : Activity(), UiListener {
         class PH {
             @android.webkit.JavascriptInterface fun ready() {}
             @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+            @android.webkit.JavascriptInterface fun manual() { runOnUiThread { destName = "" } }
             @android.webkit.JavascriptInterface fun planReady() {
                 runOnUiThread {
                     if (!Trip.lat.isNaN()) {
@@ -788,7 +884,58 @@ class MainActivity : Activity(), UiListener {
             status.text = "Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vrátí trasu do startu."
             styleSave()
         })
-        fl.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.VERTICAL
+        top.addView(bar)
+        val sRow = LinearLayout(this)
+        sRow.orientation = LinearLayout.HORIZONTAL
+        sRow.setPadding(dp(12), dp(8), dp(12), 0)
+        val sEdit = android.widget.EditText(this)
+        sEdit.hint = "Hledat cíl (místo, město, adresa)"
+        sEdit.setHintTextColor(MUTED)
+        sEdit.setTextColor(TXT)
+        sEdit.textSize = 15f
+        sEdit.isSingleLine = true
+        sEdit.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        sEdit.setPadding(dp(14), dp(10), dp(14), dp(10))
+        sEdit.background = bg(Color.argb(235, 14, 20, 32), 14, BORDER)
+        fun doSearch() {
+            val q = sEdit.text.toString().trim()
+            if (q.isEmpty()) return
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(sEdit.windowToken, 0)
+            status.text = "Hledám „" + q + "“…"
+            val near = if (!Trip.lat.isNaN()) doubleArrayOf(Trip.lat, Trip.lon) else null
+            Thread {
+                try {
+                    val r = Geocoder.search(q, near)
+                    runOnUiThread {
+                        if (!dlg.isShowing) return@runOnUiThread
+                        if (r.isEmpty()) { status.text = "Nic jsem nenašel. Zkus jiný název."; return@runOnUiThread }
+                        status.text = "Vyber cíl ze seznamu."
+                        AlertDialog.Builder(this)
+                            .setTitle("Vyber cíl")
+                            .setItems(r.map { it.label }.toTypedArray()) { _, i ->
+                                destName = r[i].short
+                                w.evaluateJavascript("D(${r[i].lat},${r[i].lon})", null)
+                            }
+                            .setNegativeButton("Zrušit", null)
+                            .show()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { status.text = "Hledání se nepovedlo: " + (e.message ?: e.javaClass.simpleName) }
+                }
+            }.start()
+        }
+        sEdit.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { doSearch(); true } else false }
+        val sBtn = tv("Hledat", 14f, BG, true)
+        sBtn.gravity = Gravity.CENTER
+        sBtn.setPadding(dp(16), 0, dp(16), 0)
+        sBtn.background = bg(GREEN, 14)
+        sBtn.setOnClickListener { doSearch() }
+        sRow.addView(sEdit, LinearLayout.LayoutParams(0, -2, 1f))
+        sRow.addView(sBtn, LinearLayout.LayoutParams(-2, -1).also { it.leftMargin = dp(8) })
+        top.addView(sRow)
+        fl.addView(top, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         panel.addView(pills)
         panel.addView(stats, lp(10))
         panel.addView(surfBar, LinearLayout.LayoutParams(-1, dp(10)).also { it.topMargin = dp(8) })
@@ -825,8 +972,24 @@ class MainActivity : Activity(), UiListener {
         saveBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(51, 66, 95))
         saveBtn.setTextColor(TXT)
         saveBtn.alpha = 1f
-        row.addView(saveBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.rightMargin = dp(10) })
-        row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 2f))
+        val keepBtn = tv("Uložit", 15f, TXT, true)
+        keepBtn.gravity = Gravity.CENTER
+        keepBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(51, 66, 95))
+        keepBtn.setOnClickListener {
+            val r = res
+            if (r == null) {
+                android.widget.Toast.makeText(this, "Nejdřív naplánuj trasu", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                var nm = names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km" + (if (loop) " okruh" else "")
+                if (destName.isNotEmpty()) nm += " → " + destName
+                Plans.save(nm, r.pts, r.cls, r.profile, profs[prof].second, r.lengthM, r.ascentM)
+                android.widget.Toast.makeText(this, "Uloženo do Moje trasy: $nm", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        saveBtn.text = "GPX"
+        row.addView(keepBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.rightMargin = dp(8) })
+        row.addView(saveBtn, LinearLayout.LayoutParams(0, dp(50), 0.7f).also { it.rightMargin = dp(8) })
+        row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 1.6f))
         panel.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         fl.addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dlg.setContentView(fl)
@@ -1017,6 +1180,21 @@ class MainActivity : Activity(), UiListener {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == Activity.RESULT_OK && data?.data != null) {
+            try {
+                val txt = contentResolver.openInputStream(data.data!!)?.bufferedReader()?.use { it.readText() } ?: ""
+                val g = Plans.parseGpx(txt)
+                if (g == null) android.widget.Toast.makeText(this, "V souboru jsem nenašel trasu (trkpt/rtept)", android.widget.Toast.LENGTH_LONG).show()
+                else {
+                    Plans.save(g.first, g.second, IntArray(g.second.size) { 3 }, "gravel", "trekking")
+                    android.widget.Toast.makeText(this, "Importováno: " + g.first, android.widget.Toast.LENGTH_LONG).show()
+                    routesRefresh?.invoke()
+                }
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this, "Import se nepovedl: " + (e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode == 7) {
             val a = btAfter
             btAfter = null
@@ -1351,7 +1529,19 @@ class MainActivity : Activity(), UiListener {
         planBtn.setOnClickListener {
             if (Nav.active) { Nav.stop(); updateMap() } else showPlanner()
         }
-        mapBox.addView(planBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
+        val routesBtn = Button(this)
+        routesBtn.isAllCaps = false
+        routesBtn.textSize = 15f
+        routesBtn.setTypeface(null, Typeface.BOLD)
+        routesBtn.text = "Moje trasy"
+        routesBtn.setTextColor(TXT)
+        routesBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
+        routesBtn.setOnClickListener { showRoutes() }
+        val planRow = LinearLayout(this)
+        planRow.orientation = LinearLayout.HORIZONTAL
+        planRow.addView(planBtn, LinearLayout.LayoutParams(0, dp(50), 1.3f).also { it.rightMargin = dp(8) })
+        planRow.addView(routesBtn, LinearLayout.LayoutParams(0, dp(50), 1f))
+        mapBox.addView(planRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(8) })
         root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 

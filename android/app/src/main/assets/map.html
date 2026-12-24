@@ -60,7 +60,7 @@ function planRep(){if(W.length>=2&&window.Host){var a=[];W.forEach(function(m){v
 function recolor(){W.forEach(function(m,i){var last=i==W.length-1&&W.length>1;m.setIcon(i==0?pinIc('#3DDC97',28):last?pinIc('#FF9F43',28):pinIc('#4DA3FF',22))})}
 function addPin(i,ll){
   var m=L.marker(ll,{draggable:true,icon:pinIc('#4DA3FF',22)}).addTo(map);
-  m.on('dragend',function(){pfit=false;planRep()});
+  m.on('dragend',function(){pfit=false;if(window.Host&&Host.manual)Host.manual();planRep()});
   m.on('click',function(e){L.DomEvent.stopPropagation(e);var k=W.indexOf(m);if(k>0&&k<W.length-1){map.removeLayer(m);W.splice(k,1);recolor();pfit=false;planRep()}});
   W.splice(i,0,m);recolor();
 }
@@ -84,6 +84,7 @@ function ZS(runs,nf){
   g.addTo(map);pline=g;
   if(pfit&&!nf){map.fitBounds(cas.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
 }
+function D(lat,lon){var ll=[lat,lon];pfit=true;if(W.length>=2){W[W.length-1].setLatLng(ll)}else addPin(W.length==0?0:1,ll);map.setView(ll,Math.max(map.getZoom(),13));planRep()}
 function X(){Y();W.forEach(function(m){map.removeLayer(m)});W=[];pfit=true}
 function addVia(ll){
   var best=1,bc=1e18;
@@ -95,7 +96,7 @@ function addVia(ll){
   addPin(best,ll);
 }
 if(plan)map.on('click',function(e){
-  pfit=true;
+  pfit=true;if(window.Host&&Host.manual)Host.manual();
   if(W.length==0)addPin(0,e.latlng);
   else if(W.length==1)addPin(1,e.latlng);
   else addVia(e.latlng);
