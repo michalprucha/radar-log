@@ -980,6 +980,7 @@ class MainActivity : Activity(), UiListener {
         var prof = Math.max(0, profs.indexOfFirst { it.first == edit?.profile })
         var base: List<DoubleArray>? = null
         var loop = ed?.second ?: false
+        var rev = false
         var destName = ""
         var res: BRouter.Result? = null
         var seq = 0
@@ -1044,7 +1045,8 @@ class MainActivity : Activity(), UiListener {
             status.text = "Počítám trasu…"
             Thread {
                 try {
-                    val r = if (loop) BRouter.loop(b0, profs[prof].first, profs[prof].second) else BRouter.route(b0, profs[prof].first, profs[prof].second)
+                    val r0 = if (loop) BRouter.loop(b0, profs[prof].first, profs[prof].second) else BRouter.route(b0, profs[prof].first, profs[prof].second)
+                    val r = if (loop && rev) BRouter.reversed(r0) else r0
                     runOnUiThread { if (my == seq && dlg.isShowing) show(r) }
                 } catch (e: Exception) {
                     runOnUiThread {
@@ -1074,9 +1076,21 @@ class MainActivity : Activity(), UiListener {
             loopPill.setTextColor(if (loop) GREEN else MUTED)
             loopPill.background = if (loop) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
         }
-        loopPill.setOnClickListener { loop = !loop; styleLoop(); if (base != null) compute() }
+        val revPill = tv("⇄ Otočit", 14f, MUTED, true)
+        revPill.setPadding(dp(16), dp(8), dp(16), dp(8))
+        fun styleRev() {
+            revPill.setTextColor(if (loop && rev) GREEN else MUTED)
+            revPill.background = if (loop && rev) bg(Color.rgb(19, 38, 31), 17, Color.rgb(30, 90, 67)) else bg(Color.rgb(14, 20, 32), 17, BORDER)
+        }
+        loopPill.setOnClickListener { loop = !loop; if (!loop) rev = false; styleLoop(); styleRev(); if (base != null) compute() }
+        revPill.setOnClickListener {
+            if (loop) { rev = !rev; styleRev(); if (base != null) compute() }
+            else w.evaluateJavascript("RV()", null)
+        }
         pills.addView(loopPill, LinearLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(8) })
+        pills.addView(revPill, LinearLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(8) })
         styleLoop()
+        styleRev()
         stylePills()
         styleSave()
         class PH {

@@ -21,6 +21,14 @@ object BRouter {
         val cls: IntArray = IntArray(0)  // třída povrchu úseku, který končí v daném bodě
     )
 
+    /** Stejná trasa v opačném směru (pro okruh: objede se na druhou stranu). */
+    fun reversed(r: Result): Result {
+        val n = r.pts.size
+        val p = r.pts.reversed()
+        val c = if (r.cls.size == n && n > 1) IntArray(n) { i -> if (i == 0) r.cls[n - 1] else r.cls[n - i] } else r.cls
+        return Result(p, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, r.overlap, c)
+    }
+
     /** wp: lat, lon dvojice (start, případně body mezi, cíl). */
     fun route(wp: List<DoubleArray>, profile: String, fallback: String?): Result {
         try {

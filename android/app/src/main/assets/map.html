@@ -103,6 +103,7 @@ function ZS(runs,nf){
 }
 function D(lat,lon){var ll=[lat,lon];pfit=true;if(W.length>=2){W[W.length-1].setLatLng(ll)}else addPin(W.length==0?0:1,ll);map.setView(ll,Math.max(map.getZoom(),13));planRep()}
 function E(a){X();for(var i=0;i+1<a.length;i+=2)addPin(W.length,[a[i],a[i+1]]);map.setView(W[0].getLatLng(),13);pfit=true;planRep()}
+function RV(){if(W.length<2)return;W.reverse();recolor();pfit=false;planRep()}
 function X(){Y();W.forEach(function(m){map.removeLayer(m)});W=[];pfit=true}
 function addVia(ll){
   var best=1,bc=1e18;
