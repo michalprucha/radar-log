@@ -14,10 +14,18 @@ html,body,#m{margin:0;height:100%;background:#101826}
 .car{width:22px;height:22px;border-radius:50%;background:#FF4D4D;border:3px solid #0E1420;box-sizing:border-box;box-shadow:0 0 0 7px rgba(255,77,77,.35)}
 </style></head><body><div id="m"></div>
 <script src="leaflet.js"></script>
+<script>var VEC=location.search.indexOf('vec')>=0;if(VEC){document.write('<link rel="stylesheet" href="maplibre-gl.css"><script src="maplibre-gl.js"><\/script><script src="leaflet-maplibre-gl.js"><\/script>')}</script>
 <script>
-var map=L.map('m',{zoomControl:false,attributionControl:true,zoomSnap:0.5});
+var map=L.map('m',{zoomControl:false,attributionControl:true,zoomSnap:0.5,maxZoom:19});
 map.attributionControl.setPrefix(false);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+var base=null;
+if(VEC){try{base=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/liberty'}).addTo(map);map.attributionControl.addAttribution('OpenFreeMap © OpenMapTiles, data © OpenStreetMap')}catch(e){base=null}}
+if(!base)L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+map.on('moveend',function(){if(window.Host&&Host.moved)Host.moved()});
+function RB(l,t,r,b){var a=map.containerPointToLatLng([l,t]),c=map.containerPointToLatLng([r,b]);return a.lng+','+c.lat+','+c.lng+','+a.lat}
+function GO(la,lo,z){map.setView([la,lo],z,{animate:false})}
+function FB(w,s,e,n,l,t,r,b){var W=document.documentElement.clientWidth,H=document.documentElement.clientHeight;map.fitBounds([[s,w],[n,e]],{paddingTopLeft:[l,t],paddingBottomRight:[W-r,H-b],animate:false})}
+function B(){var b=map.getBounds();return b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth()}
 map.setView([50.08,14.42],16);
 var follow=true,hasPos=false;
 var cone='<svg class="cone" viewBox="0 0 64 64"><path d="M32 32 L14 3 A38 38 0 0 1 50 3 Z" fill="#3DDC97" fill-opacity=".2"/></svg>';
@@ -103,5 +111,5 @@ if(plan)map.on('click',function(e){
   else addVia(e.latlng);
   planRep();
 });
-if(window.Host){var q=location.search;if(q.indexOf('plan')>=0)Host.planReady();else if(q.indexOf('route')>=0)Host.routeReady();else Host.ready();}
+if(window.Host){var q=location.search;if(q.indexOf('pick')>=0)Host.pickReady();else if(q.indexOf('plan')>=0)Host.planReady();else if(q.indexOf('route')>=0)Host.routeReady();else Host.ready();}
 </script></body></html>

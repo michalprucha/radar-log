@@ -426,10 +426,11 @@ class MainActivity : Activity(), UiListener {
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.33"
+        st.userAgentString = st.userAgentString + " RadarAlert/1.52"
+        st.domStorageEnabled = true
         w.addJavascriptInterface(MapHost(), "Host")
-        w.webViewClient = android.webkit.WebViewClient()
-        w.loadUrl("file:///android_asset/map.html")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html" + vq("?"))
         mapFrame.addView(w, 0, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         mapWeb = w
@@ -583,8 +584,8 @@ class MainActivity : Activity(), UiListener {
             @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
         }
         w.addJavascriptInterface(RH(), "Host")
-        w.webViewClient = android.webkit.WebViewClient()
-        w.loadUrl("file:///android_asset/map.html?route")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html?route" + vq("&"))
         fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -639,6 +640,228 @@ class MainActivity : Activity(), UiListener {
         if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
         updateMap()
         android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun vecOn(): Boolean = getSharedPreferences("radar", 0).getBoolean("vecMap", true)
+    private fun vq(sep: String): String = if (vecOn()) sep + "vec" else ""
+
+    private fun mb(b: Long): String = String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
+
+    private fun showOffline() {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        val fl = android.widget.FrameLayout(this)
+        fl.setBackgroundColor(BG)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(36), dp(14), dp(20))
+        fun pillBtn(txt: String, c: Int, fn: () -> Unit): TextView {
+            val b = tv(txt, 14f, c, true)
+            b.setPadding(dp(16), dp(10), dp(16), dp(10))
+            b.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+            b.setOnClickListener { fn() }
+            return b
+        }
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.addView(pillBtn("Zavřít", TXT) { dlg.dismiss() })
+        head.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        head.addView(pillBtn("Stáhnout další oblast", GREEN) { dlg.dismiss(); showPicker() })
+        col.addView(head)
+        col.addView(tv("Offline mapy", 24f, TXT, true), lp(14))
+        val sum = tv("", 14f, Color.rgb(150, 165, 190))
+        col.addView(sum, lp(4))
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        val sc = android.widget.ScrollView(this)
+        sc.addView(list)
+        col.addView(sc, LinearLayout.LayoutParams(-1, 0, 1f).also { it.topMargin = dp(10) })
+        val vecBtn = pillBtn("", TXT) {}
+        val clrBtn = pillBtn("", Color.rgb(255, 143, 126)) {}
+        fun fill() {
+            list.removeAllViews()
+            val a = OfflineMaps.areas()
+            var tot = 0L
+            for (x in a) tot += x.bytes
+            sum.text = if (a.isEmpty()) "Zatím nemáš stažené žádné oblasti. Mapa běží online a jen si pamatuje, co jsi prohlížel." else a.size.toString() + " oblastí · " + mb(tot)
+            for (x in a) {
+                val card = LinearLayout(this)
+                card.orientation = LinearLayout.VERTICAL
+                card.setPadding(dp(14), dp(12), dp(14), dp(12))
+                card.background = bg(Color.rgb(22, 31, 48), 16, BORDER)
+                card.addView(tv(x.name, 17f, TXT, true))
+                card.addView(tv(x.tiles.toString() + " dlaždic · " + mb(x.bytes) + " · detail do přiblížení " + x.maxZ, 13f, Color.rgb(150, 165, 190)), lp(2))
+                val del = pillBtn("Smazat", Color.rgb(255, 143, 126)) {
+                    AlertDialog.Builder(this).setTitle("Smazat oblast?").setMessage(x.name)
+                        .setPositiveButton("Smazat") { _, _ ->
+                            Thread { OfflineMaps.delete(x); runOnUiThread { fill() } }.start()
+                        }.setNegativeButton("Zrušit", null).show()
+                }
+                card.addView(del, lp(8))
+                list.addView(card, lp(10))
+            }
+            vecBtn.text = if (vecOn()) "Vektorová mapa: zapnuto" else "Vektorová mapa: vypnuto (běžná online mapa)"
+            clrBtn.text = "Smazat mapy z prohlížení (" + mb(OfflineMaps.viewedBytes()) + ")"
+        }
+        vecBtn.setOnClickListener {
+            val p = getSharedPreferences("radar", 0)
+            p.edit().putBoolean("vecMap", !vecOn()).apply()
+            mapWeb?.let { mapReady = false; it.loadUrl("file:///android_asset/map.html" + vq("?")) }
+            fill()
+        }
+        clrBtn.setOnClickListener { OfflineMaps.clearViewed(); fill() }
+        col.addView(vecBtn, lp(10))
+        col.addView(clrBtn, lp(8))
+        fill()
+        fl.addView(col, android.widget.FrameLayout.LayoutParams(-1, -1))
+        dlg.setContentView(fl)
+        dlg.show()
+    }
+
+    private fun showPicker() {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
+        dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val fl = android.widget.FrameLayout(this)
+        fl.setBackgroundColor(BG)
+        val dens = resources.displayMetrics.density
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(Color.rgb(16, 24, 38))
+        val st = w.settings
+        st.javaScriptEnabled = true
+        st.domStorageEnabled = true
+        st.userAgentString = st.userAgentString + " RadarAlert/1.52"
+        var selW = 0.0; var selS = 0.0; var selE = 0.0; var selN = 0.0
+        var selZ = -1
+        var busy = false
+        val info = tv("Posuň a přibliž mapu tak, aby oblast byla v rámečku.", 14f, TXT)
+        val goBtn = tv("Stáhnout", 16f, BG, true)
+        val routeBtn = tv("Kolem trasy", 14f, TXT, true)
+        val padL = 24; val padT = 110; val padB = 230
+        fun rect(): String {
+            val r = w.width / dens - padL
+            val b = w.height / dens - padB
+            return padL.toString() + "," + padT + "," + r + "," + b
+        }
+        fun refresh() {
+            if (busy) return
+            w.evaluateJavascript("RB(" + rect() + ")") { res ->
+                try {
+                    val p = res.replace("\"", "").split(",")
+                    selW = p[0].toDouble(); selS = p[1].toDouble(); selE = p[2].toDouble(); selN = p[3].toDouble()
+                    selZ = OfflineMaps.bestMaxZ(selW, selS, selE, selN)
+                    if (selZ < 0) {
+                        info.text = "Oblast je moc velká. Přibliž mapu."
+                        goBtn.alpha = 0.4f
+                    } else {
+                        val n = OfflineMaps.count(selW, selS, selE, selN, selZ)
+                        var t = n.toString() + " dlaždic · ≈ " + Math.max(1, Math.round(n * 0.03)).toInt() + " MB · detail do přiblížení " + selZ
+                        if (selZ < 14) t += "\nOblast je velká, nejvyšší detail se do limitu nevejde."
+                        info.text = t
+                        goBtn.alpha = 1f
+                    }
+                } catch (e: Exception) {}
+            }
+        }
+        class PK {
+            @android.webkit.JavascriptInterface fun pickReady() {
+                runOnUiThread {
+                    val la = if (Trip.hasFix()) Trip.lat else 50.08
+                    val lo = if (Trip.hasFix()) Trip.lon else 14.42
+                    w.evaluateJavascript("GO(" + la + "," + lo + ",11)", null)
+                    w.postDelayed({ refresh() }, 500)
+                }
+            }
+            @android.webkit.JavascriptInterface fun moved() { runOnUiThread { refresh() } }
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+        }
+        w.addJavascriptInterface(PK(), "Host")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html?pick&vec")
+        fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
+
+        val frame = android.view.View(this)
+        val gd = GradientDrawable()
+        gd.setColor(Color.TRANSPARENT)
+        gd.cornerRadius = dp(8).toFloat()
+        gd.setStroke(dp(3), GREEN, dp(10).toFloat(), dp(6).toFloat())
+        frame.background = gd
+        frame.isClickable = false
+        fl.addView(frame, android.widget.FrameLayout.LayoutParams(-1, -1).also {
+            it.leftMargin = dp(padL); it.rightMargin = dp(padL); it.topMargin = dp(padT); it.bottomMargin = dp(padB)
+        })
+
+        val top = tv("Zavřít", 14f, TXT, true)
+        top.setPadding(dp(16), dp(10), dp(16), dp(10))
+        top.background = bg(Color.argb(230, 14, 20, 32), 14, BORDER)
+        fl.addView(top, android.widget.FrameLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(14); it.topMargin = dp(40) })
+        top.setOnClickListener { dlg.dismiss() }
+
+        val sheet = LinearLayout(this)
+        sheet.orientation = LinearLayout.VERTICAL
+        sheet.setPadding(dp(14), dp(12), dp(14), dp(16))
+        sheet.background = bg(Color.argb(240, 14, 20, 32), 18, BORDER)
+        sheet.addView(info)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        goBtn.gravity = android.view.Gravity.CENTER
+        goBtn.background = bg(GREEN, 14)
+        routeBtn.gravity = android.view.Gravity.CENTER
+        routeBtn.background = bg(Color.TRANSPARENT, 14, BORDER)
+        row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 1.5f))
+        if (Nav.active && Nav.pts.size > 1) row.addView(routeBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.leftMargin = dp(8) })
+        sheet.addView(row, lp(10))
+        fl.addView(sheet, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM).also {
+            it.leftMargin = dp(10); it.rightMargin = dp(10); it.bottomMargin = dp(10)
+        })
+
+        routeBtn.setOnClickListener {
+            if (busy) return@setOnClickListener
+            var s0 = 90.0; var w0 = 180.0; var e0 = -180.0; var n0 = -90.0
+            for (p in Nav.pts) {
+                if (p[0] < s0) s0 = p[0]; if (p[0] > n0) n0 = p[0]
+                if (p[1] < w0) w0 = p[1]; if (p[1] > e0) e0 = p[1]
+            }
+            val dl = 0.01
+            w.evaluateJavascript("FB(" + (w0 - dl) + "," + (s0 - dl) + "," + (e0 + dl) + "," + (n0 + dl) + "," + rect() + ")", null)
+        }
+        goBtn.setOnClickListener {
+            if (busy) {
+                OfflineMaps.cancel = true
+                return@setOnClickListener
+            }
+            if (selZ < 0) return@setOnClickListener
+            busy = true
+            goBtn.text = "Zrušit"
+            top.visibility = View.GONE
+            routeBtn.visibility = View.GONE
+            info.text = "Připravuji stahování…"
+            val nm = "Oblast " + (OfflineMaps.areas().size + 1) + " · " + java.text.SimpleDateFormat("d. M.", java.util.Locale.getDefault()).format(java.util.Date())
+            val zW = selW; val zS = selS; val zE = selE; val zN = selN; val zZ = selZ
+            Thread {
+                val err = OfflineMaps.download(nm, zW, zS, zE, zN, zZ) { d, t, b ->
+                    if (d % 10 == 0 || d == t) runOnUiThread { info.text = "Stahuji… " + d + " / " + t + " · " + mb(b) }
+                }
+                runOnUiThread {
+                    if (err == null) {
+                        getSharedPreferences("radar", 0).edit().putBoolean("vecMap", true).apply()
+                        mapWeb?.let { mapReady = false; it.loadUrl("file:///android_asset/map.html" + vq("?")) }
+                        android.widget.Toast.makeText(this, "Oblast stažena", android.widget.Toast.LENGTH_LONG).show()
+                        dlg.dismiss()
+                        showOffline()
+                    } else {
+                        busy = false
+                        goBtn.text = "Stáhnout"
+                        top.visibility = View.VISIBLE
+                        if (Nav.active && Nav.pts.size > 1) routeBtn.visibility = View.VISIBLE
+                        info.text = err
+                        OfflineMaps.cancel = false
+                    }
+                }
+            }.start()
+        }
+        dlg.setOnDismissListener { OfflineMaps.cancel = true; w.destroy() }
+        dlg.setContentView(fl)
+        dlg.show()
     }
 
     private fun showRoutes() {
@@ -871,8 +1094,8 @@ class MainActivity : Activity(), UiListener {
             }
         }
         w.addJavascriptInterface(PH(), "Host")
-        w.webViewClient = android.webkit.WebViewClient()
-        w.loadUrl("file:///android_asset/map.html?plan")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html?plan" + vq("&"))
         fl.addView(w, android.widget.FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -1308,6 +1531,7 @@ class MainActivity : Activity(), UiListener {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
         Trip.dir = filesDir
+        OfflineMaps.dir = java.io.File(filesDir, "offline")
         Nav.load()
         Trip.load(prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1557,6 +1781,15 @@ class MainActivity : Activity(), UiListener {
         planRow.addView(planBtn, LinearLayout.LayoutParams(0, dp(50), 1.3f).also { it.rightMargin = dp(8) })
         planRow.addView(routesBtn, LinearLayout.LayoutParams(0, dp(50), 1f))
         mapBox.addView(planRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(8) })
+        val offBtn = Button(this)
+        offBtn.isAllCaps = false
+        offBtn.textSize = 15f
+        offBtn.setTypeface(null, Typeface.BOLD)
+        offBtn.text = "Offline mapy"
+        offBtn.setTextColor(TXT)
+        offBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
+        offBtn.setOnClickListener { showOffline() }
+        mapBox.addView(offBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
         root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
 
