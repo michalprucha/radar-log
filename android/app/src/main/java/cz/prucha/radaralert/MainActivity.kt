@@ -615,14 +615,21 @@ class MainActivity : Activity(), UiListener {
         if (rerouting || !Nav.active || Trip.lat.isNaN()) return
         rerouting = true
         android.widget.Toast.makeText(this, "Přepočítávám trasu…", android.widget.Toast.LENGTH_SHORT).show()
-        val dest = Nav.pts[Nav.pts.size - 1]
+        val t = Nav.rejoinIndex(Trip.lat, Trip.lon)
+        val target = Nav.pts[t]
+        val rest = Nav.cutFrom(t)
         val me = doubleArrayOf(Trip.lat, Trip.lon)
         val prof = Nav.profile
         val fb = Nav.fallback
         Thread {
             try {
-                val r = BRouter.route(listOf(me, doubleArrayOf(dest[0], dest[1])), prof, fb)
-                runOnUiThread { rerouting = false; Nav.replace(r); updateMap() }
+                val r = BRouter.route(listOf(me, doubleArrayOf(target[0], target[1])), prof, fb)
+                val pts = ArrayList<DoubleArray>(r.pts)
+                pts.addAll(rest.first.drop(1))
+                val c = if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 }
+                val cl = c + rest.second.copyOfRange(1, rest.second.size)
+                val all = BRouter.Result(pts, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, -1.0, cl)
+                runOnUiThread { rerouting = false; Nav.replace(all); updateMap() }
             } catch (e: Exception) {
                 runOnUiThread {
                     rerouting = false

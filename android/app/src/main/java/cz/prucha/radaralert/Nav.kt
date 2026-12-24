@@ -174,6 +174,30 @@ object Nav {
     }
 
     /** Nová trasa po přepočtu, zachová jméno a profil. */
+    /** Index bodu původní trasy, kam se má vrátit (cca 400 m za nejbližším bodem před námi). */
+    fun rejoinIndex(lat: Double, lon: Double): Int {
+        if (pts.size < 2) return 0
+        val me = doubleArrayOf(lat, lon)
+        val from = Math.max(0, idx - 5)
+        var best = from
+        var bd = Double.MAX_VALUE
+        var j = from
+        while (j < pts.size && cum[j] - cum[from] < 6000.0) {
+            val d = dist(me, pts[j])
+            if (d < bd) { bd = d; best = j }
+            j++
+        }
+        var t = best
+        while (t < pts.size - 1 && cum[t] - cum[best] < 400.0) t++
+        return t
+    }
+
+    fun cutFrom(t: Int): Pair<List<DoubleArray>, IntArray> {
+        val p = pts.subList(t, pts.size)
+        val c = if (cls.size == pts.size) cls.copyOfRange(t, pts.size) else IntArray(p.size) { 3 }
+        return Pair(p, c)
+    }
+
     fun replace(r: BRouter.Result) {
         setRoute(r.pts, if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 })
         save()
