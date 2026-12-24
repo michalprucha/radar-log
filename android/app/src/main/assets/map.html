@@ -73,6 +73,17 @@ function Z(a){
   pline=L.polyline(ll,{color:'#4DA3FF',weight:6,opacity:.95,lineCap:'round',lineJoin:'round'}).addTo(map);
   if(pfit){map.fitBounds(pline.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
 }
+var CC=['#4DA3FF','#FFC53D','#A97BFF','#8B97AD'];
+function ZS(runs){
+  Y();
+  var all=[];runs.forEach(function(r){for(var i=1;i+1<r.length;i+=2)all.push([r[i],r[i+1]])});
+  var g=L.layerGroup();
+  var cas=L.polyline(all,{color:'#0E1420',weight:11,opacity:.85,lineCap:'round',lineJoin:'round'});
+  g.addLayer(cas);
+  runs.forEach(function(r){var ll=[];for(var i=1;i+1<r.length;i+=2)ll.push([r[i],r[i+1]]);g.addLayer(L.polyline(ll,{color:CC[r[0]],weight:6,opacity:1,lineCap:'round',lineJoin:'round'}))});
+  g.addTo(map);pline=g;
+  if(pfit){map.fitBounds(cas.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
+}
 function X(){Y();W.forEach(function(m){map.removeLayer(m)});W=[];pfit=true}
 function addVia(ll){
   var best=1,bc=1e18;

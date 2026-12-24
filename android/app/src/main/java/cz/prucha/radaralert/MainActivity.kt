@@ -622,25 +622,28 @@ class MainActivity : Activity(), UiListener {
         }
         fun show(r: BRouter.Result) {
             res = r
-            val sb = StringBuilder("Z([")
-            for ((i, p) in r.pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
-            sb.append("])")
-            w.evaluateJavascript(sb.toString(), null)
+            w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ")", null)
             val loc = java.util.Locale("cs")
             val min = Math.round(r.timeS / 60.0).toInt()
             stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
             status.text = (if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" + (if (r.overlap >= 0) ", zpět se shoduje z " + Math.round(r.overlap * 100) + " %" else "") else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
             val tot = r.surface.sum().coerceAtLeast(1.0)
-            val cols = intArrayOf(Color.rgb(107, 122, 153), Color.rgb(224, 164, 88), Color.rgb(138, 106, 63), Color.rgb(58, 69, 96))
-            val lab = arrayOf("Asfalt", "Štěrk", "Terén", "Neznámé")
+            val cols = BRouter.COLORS
+            val lab = BRouter.NAMES
             surfBar.removeAllViews()
-            val parts = ArrayList<String>()
+            val sp = android.text.SpannableStringBuilder()
             for (i in 0..3) {
                 val f = r.surface[i] / tot
                 if (f > 0.004) surfBar.addView(android.view.View(this).also { it.setBackgroundColor(cols[i]) }, LinearLayout.LayoutParams(0, -1, f.toFloat()))
-                if (f >= 0.01) parts.add(lab[i] + " " + Math.round(f * 100) + " %")
+                if (f >= 0.01) {
+                    if (sp.isNotEmpty()) sp.append("   ")
+                    val a = sp.length
+                    sp.append("● ")
+                    sp.setSpan(android.text.style.ForegroundColorSpan(cols[i]), a, a + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sp.append(lab[i] + " " + Math.round(f * 100) + " %")
+                }
             }
-            surfTxt.text = parts.joinToString(" · ")
+            surfTxt.text = sp
             styleSave()
         }
         fun compute() {

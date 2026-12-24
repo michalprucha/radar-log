@@ -17,7 +17,8 @@ object BRouter {
         val surface: DoubleArray,        // metry: asfalt, štěrk, terén, neznámé
         val profile: String,
         val fellBack: Boolean,
-        val overlap: Double = -1.0       // podíl cesty zpět, který kopíruje cestu tam (jen okruh)
+        val overlap: Double = -1.0,      // podíl cesty zpět, který kopíruje cestu tam (jen okruh)
+        val cls: IntArray = IntArray(0)  // třída povrchu úseku, který končí v daném bodě
     )
 
     /** wp: lat, lon dvojice (start, případně body mezi, cíl). */
@@ -59,16 +60,36 @@ object BRouter {
         }
         fun num(k: String): Double = pr.optString(k, "0").toDoubleOrNull() ?: 0.0
         val sf = DoubleArray(4)
+        val cls = IntArray(pts.size) { 3 }
         val m = pr.optJSONArray("messages")
         if (m != null) {
+            var last = 0
             for (i in 1 until m.length()) {
                 val r = m.getJSONArray(i)
                 if (r.length() < 10) continue
                 val d = r.optString(3).toDoubleOrNull() ?: continue
-                sf[classify(r.optString(9))] += d
+                val c = classify(r.optString(9))
+                sf[c] += d
+                var lo = r.optString(0).toDoubleOrNull()
+                var la = r.optString(1).toDoubleOrNull()
+                if (lo != null && la != null) {
+                    if (Math.abs(lo) > 180) lo /= 1e6
+                    if (Math.abs(la) > 90) la /= 1e6
+                    var best = last
+                    var bd = Double.MAX_VALUE
+                    val end = Math.min(pts.size - 1, last + 600)
+                    for (j in last..end) {
+                        val dy = pts[j][0] - la
+                        val dx = pts[j][1] - lo
+                        val dd = dx * dx + dy * dy
+                        if (dd < bd) { bd = dd; best = j }
+                    }
+                    for (k in last + 1..best) cls[k] = c
+                    last = best
+                }
             }
         }
-        return Result(pts, num("track-length"), num("filtered ascend"), num("total-time"), sf, profile, fb)
+        return Result(pts, num("track-length"), num("filtered ascend"), num("total-time"), sf, profile, fb, -1.0, cls)
     }
 
     /** 0 asfalt, 1 štěrk, 2 terén, 3 neznámé */
@@ -90,6 +111,29 @@ object BRouter {
             "path", "bridleway", "footway", "pedestrian", "steps" -> 2
             else -> 3
         }
+    }
+
+    val COLORS = intArrayOf(0xFF4DA3FF.toInt(), 0xFFFFC53D.toInt(), 0xFFA97BFF.toInt(), 0xFF8B97AD.toInt())
+    val NAMES = arrayOf("Asfalt", "Štěrk", "Terén", "Neznámé")
+
+    /** JSON pro mapu: úseky stejného povrchu [[třída, lat, lon, lat, lon, ...], ...] */
+    fun runsJs(r: Result): String {
+        val sb = StringBuilder("[")
+        val n = r.pts.size
+        var k = 1
+        var first = true
+        while (k < n) {
+            val c = if (k < r.cls.size) r.cls[k] else 3
+            var e = k
+            while (e + 1 < n && (if (e + 1 < r.cls.size) r.cls[e + 1] else 3) == c) e++
+            if (!first) sb.append(',')
+            first = false
+            sb.append('[').append(c)
+            for (j in (k - 1)..e) sb.append(',').append(r.pts[j][0]).append(',').append(r.pts[j][1])
+            sb.append(']')
+            k = e + 1
+        }
+        return sb.append(']').toString()
     }
 
     fun gpx(name: String, pts: List<DoubleArray>): String {
@@ -153,6 +197,9 @@ object BRouter {
         val sf = DoubleArray(4) { a.surface[it] + b.surface[it] }
         val pts = ArrayList<DoubleArray>(a.pts)
         pts.addAll(b.pts.drop(1))
-        return Result(pts, a.lengthM + b.lengthM, a.ascentM + b.ascentM, a.timeS + b.timeS, sf, a.profile, a.fellBack, overlapShare(b.pts, a.pts))
+        val cl = IntArray(pts.size) { 3 }
+        for (k in a.cls.indices) cl[k] = a.cls[k]
+        for (k in 1 until b.cls.size) if (a.pts.size + k - 1 < cl.size) cl[a.pts.size + k - 1] = b.cls[k]
+        return Result(pts, a.lengthM + b.lengthM, a.ascentM + b.ascentM, a.timeS + b.timeS, sf, a.profile, a.fellBack, overlapShare(b.pts, a.pts), cl)
     }
 }
