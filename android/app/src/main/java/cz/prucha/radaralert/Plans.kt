@@ -29,7 +29,7 @@ object Plans {
         return up
     }
 
-    fun save(name: String, pts: List<DoubleArray>, cls: IntArray, profile: String, fallback: String?, lengthM: Double = -1.0, ascentM: Double = -1.0): File? {
+    fun save(name: String, pts: List<DoubleArray>, cls: IntArray, profile: String, fallback: String?, lengthM: Double = -1.0, ascentM: Double = -1.0, wp: List<DoubleArray>? = null, loop: Boolean = false): File? {
         val d = dir() ?: return null
         val ts = System.currentTimeMillis()
         val f = File(d, "$ts.csv")
@@ -38,6 +38,10 @@ object Plans {
         val sb = StringBuilder()
         sb.append("#").append(profile).append(',').append(fallback ?: "").append(',').append(name.replace(',', ' ').replace('\n', ' '))
             .append(',').append(Math.round(L)).append(',').append(Math.round(A)).append(',').append(ts).append('\n')
+        if (wp != null && wp.size >= 2) {
+            sb.append("#wp,").append(if (loop) "1" else "0").append(',')
+            sb.append(wp.joinToString("|") { String.format(Locale.US, "%.6f;%.6f", it[0], it[1]) }).append('\n')
+        }
         for (i in pts.indices) {
             val p = pts[i]
             sb.append(String.format(Locale.US, "%.6f,%.6f,%.0f,%d\n", p[0], p[1], p[2], if (i < cls.size) cls[i] else 3))
@@ -77,6 +81,26 @@ object Plans {
             if (pts.size < 2) return null
             return BRouter.Result(pts, p.lengthM, p.ascentM, 0.0, DoubleArray(4), p.profile, false, -1.0, c.toIntArray())
         } catch (e: Exception) { return null }
+    }
+
+    /** Body trasy pro úpravu (start, průjezdní, cíl) a příznak okruhu. U starších tras jen začátek a konec. */
+    fun waypoints(p: Plan): Pair<List<DoubleArray>, Boolean>? {
+        try {
+            for (ln in p.file.readLines()) {
+                if (!ln.startsWith("#wp,")) continue
+                val s = ln.split(',')
+                val lp = s.getOrElse(1) { "0" } == "1"
+                val w = s.getOrElse(2) { "" }.split('|').mapNotNull {
+                    val q = it.split(';')
+                    if (q.size == 2) doubleArrayOf(q[0].toDouble(), q[1].toDouble()) else null
+                }
+                if (w.size >= 2) return Pair(w, lp)
+            }
+        } catch (e: Exception) {}
+        val r = load(p) ?: return null
+        val a = r.pts[0]
+        val b = r.pts[r.pts.size - 1]
+        return Pair(listOf(doubleArrayOf(a[0], a[1]), doubleArrayOf(b[0], b[1])), false)
     }
 
     fun delete(p: Plan) { try { p.file.delete() } catch (e: Exception) {} }

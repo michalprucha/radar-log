@@ -699,21 +699,28 @@ class MainActivity : Activity(), UiListener {
                     b.setOnClickListener { fn() }
                     return b
                 }
+                val br2 = LinearLayout(this)
+                br2.orientation = LinearLayout.HORIZONTAL
                 br.addView(small("Navigovat", BG, true) {
                     val r = Plans.load(p)
                     if (r == null) android.widget.Toast.makeText(this, "Trasu se nepodařilo načíst", android.widget.Toast.LENGTH_SHORT).show()
                     else { dlg.dismiss(); startRoute(r, p.name, p.profile, p.fallback) }
-                }, LinearLayout.LayoutParams(0, -2, 1.4f).also { it.rightMargin = dp(8) })
-                br.addView(small("GPX", TXT, false) {
+                }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
+                br.addView(small("Upravit", TXT, false) {
+                    dlg.dismiss()
+                    showPlanner(p)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                br2.addView(small("GPX", TXT, false) {
                     val r = Plans.load(p)
                     if (r != null) saveGpxData(p.name.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().replace(' ', '_').ifEmpty { "trasa" } + ".gpx", BRouter.gpx(p.name, r.pts))
                 }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
-                br.addView(small("Smazat", Color.rgb(255, 143, 126), false) {
+                br2.addView(small("Smazat", Color.rgb(255, 143, 126), false) {
                     AlertDialog.Builder(this).setTitle("Smazat trasu?").setMessage(p.name)
                         .setPositiveButton("Smazat") { _, _ -> Plans.delete(p); fill() }
                         .setNegativeButton("Zrušit", null).show()
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 card.addView(br, lp(10))
+                card.addView(br2, lp(8))
                 list.addView(card, lp(10))
             }
         }
@@ -726,7 +733,8 @@ class MainActivity : Activity(), UiListener {
     }
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun showPlanner() {
+    private fun showPlanner(edit: Plans.Plan? = null) {
+        val ed = edit?.let { Plans.waypoints(it) }
         val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
         val fl = android.widget.FrameLayout(this)
         fl.setBackgroundColor(BG)
@@ -738,9 +746,9 @@ class MainActivity : Activity(), UiListener {
         st.userAgentString = st.userAgentString + " RadarAlert/1.44"
         val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null)
         val names = listOf("Gravel", "Silnice", "Trek")
-        var prof = 0
+        var prof = when (edit?.profile) { "fastbike" -> 1; "trekking" -> 2; else -> 0 }
         var base: List<DoubleArray>? = null
-        var loop = false
+        var loop = ed?.second ?: false
         var destName = ""
         var res: BRouter.Result? = null
         var seq = 0
@@ -839,7 +847,12 @@ class MainActivity : Activity(), UiListener {
             @android.webkit.JavascriptInterface fun manual() { runOnUiThread { destName = "" } }
             @android.webkit.JavascriptInterface fun planReady() {
                 runOnUiThread {
-                    if (!Trip.lat.isNaN()) {
+                    if (ed != null) {
+                        val sb = StringBuilder("E([")
+                        for ((i, q) in ed.first.withIndex()) { if (i > 0) sb.append(','); sb.append(q[0]).append(',').append(q[1]) }
+                        sb.append("])")
+                        w.evaluateJavascript(sb.toString(), null)
+                    } else if (!Trip.lat.isNaN()) {
                         w.evaluateJavascript("V(${Trip.lat},${Trip.lon},14);S(${Trip.lat},${Trip.lon})", null)
                     }
                 }
@@ -982,8 +995,10 @@ class MainActivity : Activity(), UiListener {
             } else {
                 var nm = names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km" + (if (loop) " okruh" else "")
                 if (destName.isNotEmpty()) nm += " → " + destName
-                Plans.save(nm, r.pts, r.cls, r.profile, profs[prof].second, r.lengthM, r.ascentM)
-                android.widget.Toast.makeText(this, "Uloženo do Moje trasy: $nm", android.widget.Toast.LENGTH_LONG).show()
+                if (edit != null) nm = edit.name
+                Plans.save(nm, r.pts, r.cls, r.profile, profs[prof].second, r.lengthM, r.ascentM, base, loop)
+                if (edit != null) Plans.delete(edit)
+                android.widget.Toast.makeText(this, (if (edit != null) "Trasa upravena: " else "Uloženo do Moje trasy: ") + nm, android.widget.Toast.LENGTH_LONG).show()
             }
         }
         saveBtn.text = "GPX"
