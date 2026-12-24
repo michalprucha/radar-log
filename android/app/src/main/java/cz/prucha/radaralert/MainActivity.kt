@@ -450,6 +450,8 @@ class MainActivity : Activity(), UiListener {
         if (Nav.active) {
             mapNote.text = "Navigace · zbývá " + Nav.distText(Math.max(0.0, Nav.totalM - Nav.progressM)) + " · " + mapNote.text
             navBanner.visibility = View.VISIBLE
+            navVoiceBtn.visibility = View.VISIBLE
+            navVoiceBtn.text = if (prefs.getBoolean("navVoice", true)) "🔊" else "🔇"
             if (Nav.off) {
                 navBanner.text = "⚠ Jsi mimo trasu · " + Math.round(Nav.offM) + " m\nKlepni pro přepočet z místa, kde jsi"
                 navBanner.textSize = 16f
@@ -466,6 +468,7 @@ class MainActivity : Activity(), UiListener {
             planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(255, 143, 126))
         } else {
             navBanner.visibility = View.GONE
+            navVoiceBtn.visibility = View.GONE
             planBtn.text = "Naplánovat trasu"
             planBtn.setTextColor(TXT)
             planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
@@ -811,6 +814,7 @@ class MainActivity : Activity(), UiListener {
             } else {
                 Nav.start(r, "Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.profile, profs[prof].second)
                 if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
+                if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
                 dlg.dismiss()
                 updateMap()
                 android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
@@ -959,6 +963,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapBanner: TextView
     private lateinit var planBtn: Button
     private lateinit var navBanner: TextView
+    private lateinit var navVoiceBtn: TextView
     private var navSent = -1
     private var rerouting = false
     private lateinit var mapCenter: TextView
@@ -1315,6 +1320,18 @@ class MainActivity : Activity(), UiListener {
         mapFrame.addView(navBanner, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).also {
             it.leftMargin = dp(10); it.rightMargin = dp(10); it.topMargin = dp(80) })
+        navVoiceBtn = tv("🔊", 18f, TXT, true)
+        navVoiceBtn.gravity = Gravity.CENTER
+        navVoiceBtn.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
+        navVoiceBtn.visibility = View.GONE
+        navVoiceBtn.setOnClickListener {
+            val on = !prefs.getBoolean("navVoice", true)
+            prefs.edit().putBoolean("navVoice", on).apply()
+            navVoiceBtn.text = if (on) "🔊" else "🔇"
+            if (on) RadarService.instance?.speak("Hlasové pokyny zapnuty")
+        }
+        mapFrame.addView(navVoiceBtn, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also {
+            it.rightMargin = dp(10); it.topMargin = dp(62) })
         mapNote = tv("", 13f, MUTED)
         mapNote.gravity = Gravity.CENTER
         mapBox.addView(mapNote, lp(10))

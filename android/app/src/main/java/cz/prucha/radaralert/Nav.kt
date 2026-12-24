@@ -25,6 +25,10 @@ object Nav {
     var nextTurnType = 0                      // 0 cíl, +1..+3 doprava, -1..-3 doleva
     var finished = false
     private var offCount = 0
+    private var spKey = -1000
+    private var spStage = 0
+    private var offSpoken = 0L
+    private var doneSpoken = false
 
     private fun file(): File? = Trip.dir?.let { File(it, "nav_route.csv") }
 
@@ -53,6 +57,10 @@ object Nav {
         offCount = 0
         offM = 0.0
         finished = false
+        spKey = -1000
+        spStage = 0
+        offSpoken = 0L
+        doneSpoken = false
         version++
         recalcTurn()
     }
@@ -213,6 +221,35 @@ object Nav {
             }
             if (p.size >= 2) { active = true; setRoute(p, c.toIntArray()) }
         } catch (e: Exception) {}
+    }
+
+    private fun dirPhrase(t: Int): String = turnText(t).lowercase()
+
+    /** Další hlasový pokyn, nebo null. Volá se po každé poloze. */
+    fun nextSpeech(now: Long): String? {
+        if (!active || pts.size < 2) return null
+        if (off) {
+            if (now - offSpoken > 30000L) { offSpoken = now; return "Jsi mimo trasu" }
+            return null
+        }
+        offSpoken = 0L
+        if (finished) {
+            if (!doneSpoken) { doneSpoken = true; return "Jsi v cíli" }
+            return null
+        }
+        val key = (progressM + nextTurnM).toInt()
+        if (Math.abs(key - spKey) > 25) { spKey = key; spStage = 0 }
+        val d = nextTurnM
+        if (nextTurnType == 0) {
+            if (spStage < 1 && d <= 200.0) { spStage = 1; return "Za " + (Math.round(d / 50.0) * 50) + " metrů cíl" }
+            return null
+        }
+        if (d <= 70.0 && spStage < 2) { spStage = 2; return dirPhrase(nextTurnType) }
+        if (d <= 320.0 && d > 120.0 && spStage < 1) {
+            spStage = 1
+            return "Za " + (Math.round(d / 50.0) * 50) + " metrů, " + dirPhrase(nextTurnType)
+        }
+        return null
     }
 
     fun distText(m: Double): String =

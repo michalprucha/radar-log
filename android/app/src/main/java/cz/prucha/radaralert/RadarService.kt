@@ -271,6 +271,7 @@ class RadarService : Service() {
         createChannels()
         instance = this
         Trip.dir = filesDir
+        Nav.load()
         Trip.load(prefs)
         try { registerReceiver(btRx, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) } catch (e: Exception) {}
         startFg()
@@ -297,6 +298,65 @@ class RadarService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsMissingTold = false
+    private var pendingSay: String? = null
+    private var focusReq: android.media.AudioFocusRequest? = null
+    private val navAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+    private fun abandonVoiceFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            focusReq?.let { am.abandonAudioFocusRequest(it) }
+            focusReq = null
+        } catch (e: Exception) {}
+    }
+
+    /** Hlasový pokyn navigace (český hlas systému). */
+    fun speak(text: String) {
+        if (tts == null) {
+            pendingSay = text
+            tts = android.speech.tts.TextToSpeech(applicationContext) { st ->
+                val t = tts
+                if (st == android.speech.tts.TextToSpeech.SUCCESS && t != null) {
+                    val r = t.setLanguage(java.util.Locale("cs", "CZ"))
+                    if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                        ttsReady = false
+                        if (!ttsMissingTold) {
+                            ttsMissingTold = true
+                            Handler(Looper.getMainLooper()).post {
+                                android.widget.Toast.makeText(applicationContext, "Český hlas není nainstalovaný. Nastavení telefonu → Převod textu na řeč → stáhnout češtinu.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } else {
+                        t.setAudioAttributes(navAttrs)
+                        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) { abandonVoiceFocus() }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) { abandonVoiceFocus() }
+                        })
+                        ttsReady = true
+                        pendingSay?.let { pendingSay = null; speak(it) }
+                    }
+                }
+            }
+            return
+        }
+        if (!ttsReady) { pendingSay = text; return }
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(navAttrs).build()
+            am.requestAudioFocus(req)
+            focusReq = req
+        } catch (e: Exception) {}
+        tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nav")
     }
 
     override fun onDestroy() {
@@ -397,7 +457,10 @@ class RadarService : Service() {
         if (acc <= 50f) {
             Trip.lat = l.latitude
             Trip.lon = l.longitude
-            if (Nav.active) Nav.update(l.latitude, l.longitude)
+            if (Nav.active) {
+                Nav.update(l.latitude, l.longitude)
+                if (prefs.getBoolean("navVoice", true) && carCount == 0) Nav.nextSpeech(now)?.let { speak(it) }
+            }
             if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
             if (Trip.active && acc <= 25f) {
                 val t = Trip.trail
