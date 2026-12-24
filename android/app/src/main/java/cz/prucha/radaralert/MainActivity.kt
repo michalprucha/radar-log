@@ -387,6 +387,7 @@ class MainActivity : Activity(), UiListener {
         segRow.visibility = if (alertOn && !showMap) View.GONE else View.VISIBLE
         tripBanner.visibility = if (mode != 1 && mode != 3 && Trip.active && !alertOn) View.VISIBLE else View.GONE
         updateSpeed()
+        applyNavFull()
     }
 
     private fun updateSpeed() {
@@ -436,8 +437,28 @@ class MainActivity : Activity(), UiListener {
         mapWeb = w
     }
 
+    /** Při navigaci zabere mapa celou obrazovku, tlačítka zůstanou dole. */
+    private fun applyNavFull() {
+        if (!::mapBox.isInitialized) return
+        if (Nav.active && !lastNavActive) navFull = true
+        lastNavActive = Nav.active
+        val full = mode == 3 && Nav.active && navFull
+        val vis = if (full) View.GONE else View.VISIBLE
+        headView?.visibility = vis
+        statusTv.visibility = vis
+        if (mode == 3) segRow.visibility = vis
+        routesBtnV?.visibility = vis
+        offBtnV?.visibility = vis
+        navFullBtn.visibility = if (mode == 3 && Nav.active) View.VISIBLE else View.GONE
+        navFullBtn.text = if (navFull) "Zmenšit" else "Celá obrazovka"
+        mapRemBox.visibility = if (Nav.active) View.VISIBLE else View.GONE
+        mapRemTv.text = Nav.distText(Math.max(0.0, Nav.totalM - Nav.progressM))
+    }
+
     private fun updateMap() {
-        if (mode != 3 || !::mapBox.isInitialized) return
+        if (!::mapBox.isInitialized) return
+        applyNavFull()
+        if (mode != 3) return
         val has = Trip.hasFix()
         val pos = !Trip.lat.isNaN()
         mapSpeedTv.text = if (has) Math.round(Trip.speed).toString() else "–"
@@ -1397,6 +1418,14 @@ class MainActivity : Activity(), UiListener {
     private lateinit var planBtn: Button
     private lateinit var navBanner: TextView
     private lateinit var navVoiceBtn: TextView
+    private lateinit var navFullBtn: TextView
+    private lateinit var mapRemBox: LinearLayout
+    private lateinit var mapRemTv: TextView
+    private var headView: View? = null
+    private var routesBtnV: View? = null
+    private var offBtnV: View? = null
+    private var navFull = true
+    private var lastNavActive = false
     private var navSent = -1
     private var rerouting = false
     private lateinit var mapCenter: TextView
@@ -1586,6 +1615,7 @@ class MainActivity : Activity(), UiListener {
         gearTv.gravity = Gravity.CENTER
         gearTv.setOnClickListener { showScreen(1) }
         head.addView(gearTv, LinearLayout.LayoutParams(dp(46), dp(46)))
+        headView = head
         root.addView(head, lp())
         statusTv = tv("Nepřipojeno", 12f, MUTED)
         statusTv.gravity = Gravity.CENTER
@@ -1739,6 +1769,10 @@ class MainActivity : Activity(), UiListener {
         mapKmTv = tv("0,0 km", 24f, TXT, true)
         chips.addView(chip(mapSpeedTv, "km/h"))
         chips.addView(chip(mapKmTv, "ujeto"), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
+        mapRemTv = tv("–", 24f, TXT, true)
+        mapRemBox = chip(mapRemTv, "zbývá")
+        mapRemBox.visibility = View.GONE
+        chips.addView(mapRemBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
         mapFrame.addView(chips, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT).also {
             it.leftMargin = dp(10); it.topMargin = dp(10) })
@@ -1780,7 +1814,15 @@ class MainActivity : Activity(), UiListener {
             if (on) RadarService.instance?.speak("Hlasové pokyny zapnuty")
         }
         mapFrame.addView(navVoiceBtn, android.widget.FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).also {
-            it.rightMargin = dp(10); it.topMargin = dp(62) })
+            it.rightMargin = dp(10); it.topMargin = dp(164) })
+        navFullBtn = tv("Zmenšit", 13f, TXT, true)
+        navFullBtn.gravity = Gravity.CENTER
+        navFullBtn.setPadding(dp(14), 0, dp(14), 0)
+        navFullBtn.background = bg(Color.argb(230, 14, 20, 32), 22, BORDER)
+        navFullBtn.visibility = View.GONE
+        navFullBtn.setOnClickListener { navFull = !navFull; applyNavFull(); updateMap() }
+        mapFrame.addView(navFullBtn, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP or Gravity.END).also {
+            it.rightMargin = dp(10); it.topMargin = dp(216) })
         mapNote = tv("", 13f, MUTED)
         mapNote.gravity = Gravity.CENTER
         mapBox.addView(mapNote, lp(10))
@@ -1808,6 +1850,7 @@ class MainActivity : Activity(), UiListener {
         routesBtn.setTextColor(TXT)
         routesBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
         routesBtn.setOnClickListener { showRoutes() }
+        routesBtnV = routesBtn
         val planRow = LinearLayout(this)
         planRow.orientation = LinearLayout.HORIZONTAL
         planRow.addView(planBtn, LinearLayout.LayoutParams(0, dp(50), 1.3f).also { it.rightMargin = dp(8) })
@@ -1821,6 +1864,7 @@ class MainActivity : Activity(), UiListener {
         offBtn.setTextColor(TXT)
         offBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
         offBtn.setOnClickListener { showOffline() }
+        offBtnV = offBtn
         mapBox.addView(offBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
         root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })
