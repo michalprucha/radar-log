@@ -264,14 +264,6 @@ struct ContentView: View {
                 }
                 Button(trip.active ? "Ukončit jízdu" : "Začít jízdu") { tripTapped() }
                     .buttonStyle(TripButtonStyle(active: trip.active))
-                HStack(spacing: 8) {
-                    Button(nav.active ? "Ukončit navigaci" : "Naplánovat trasu") {
-                        if nav.active { nav.stop() } else { plannerEdit = nil; showPlanner = true }
-                    }
-                    .buttonStyle(OutlineStyle(color: nav.active ? warnColor : textColor, border: nav.active ? warnColor : borderColor))
-                    Button("Moje trasy") { showRoutes = true }
-                        .buttonStyle(OutlineStyle(color: textColor, border: borderColor))
-                }
             }
         }
         .padding(.top, 16)
@@ -390,6 +382,14 @@ struct ContentView: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let has = trip.hasFix
             VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Button(nav.active ? "Ukončit navigaci" : "Naplánovat trasu") {
+                        if nav.active { nav.stop() } else { plannerEdit = nil; showPlanner = true }
+                    }
+                    .buttonStyle(OutlineStyle(color: nav.active ? warnColor : textColor, border: nav.active ? warnColor : borderColor))
+                    Button("Moje trasy") { showRoutes = true }
+                        .buttonStyle(OutlineStyle(color: textColor, border: borderColor))
+                }
                 ZStack {
                     TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following, navPts: nav.pts, navCls: nav.cls, navVersion: nav.version)
                     VStack {
@@ -423,7 +423,7 @@ struct ContentView: View {
                     }
                     .padding(10)
                 }
-                .frame(height: UIScreen.main.bounds.height * 0.5)
+                .frame(height: UIScreen.main.bounds.height * 0.42)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(borderColor, lineWidth: 1))
                 if nav.active { navBanner }
