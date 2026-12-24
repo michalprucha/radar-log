@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="leaflet.css">
 <style>
 html,body,#m{margin:0;height:100%;background:#101826}
-.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.55)}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(1.15) contrast(.95) saturate(.7)}
 .leaflet-container{background:#101826;font:11px sans-serif}
 .leaflet-control-attribution{background:rgba(14,20,32,.7)!important;color:#9AA7BD!important}
 .leaflet-control-attribution a{color:#9AA7BD!important}
@@ -18,6 +18,7 @@ html,body,#m{margin:0;height:100%;background:#101826}
 <script>
 var map=L.map('m',{zoomControl:false,attributionControl:true,zoomSnap:0.5,maxZoom:19});
 map.attributionControl.setPrefix(false);
+if(VEC){var cs=document.createElement('style');cs.textContent='.leaflet-tile-pane,.leaflet-maplibre-gl-pane,.leaflet-pane canvas{filter:none!important}';document.head.appendChild(cs)}
 var base=null;
 if(VEC){try{base=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/liberty'}).addTo(map);map.attributionControl.addAttribution('OpenFreeMap © OpenMapTiles, data © OpenStreetMap')}catch(e){base=null}}
 if(!base)L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
