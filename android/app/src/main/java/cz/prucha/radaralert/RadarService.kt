@@ -397,6 +397,7 @@ class RadarService : Service() {
         if (acc <= 50f) {
             Trip.lat = l.latitude
             Trip.lon = l.longitude
+            if (Nav.active) Nav.update(l.latitude, l.longitude)
             if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
             if (Trip.active && acc <= 25f) {
                 val t = Trip.trail

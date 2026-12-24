@@ -413,7 +413,7 @@ class MainActivity : Activity(), UiListener {
 
     inner class MapHost {
         @android.webkit.JavascriptInterface
-        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; updateMap() } }
+        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; updateMap() } }
         @android.webkit.JavascriptInterface
         fun follow(v: Boolean) { runOnUiThread { mapFollow = v; mapCenter.alpha = if (v) 0.55f else 1f } }
     }
@@ -447,6 +447,29 @@ class MainActivity : Activity(), UiListener {
             pos -> "Jízda neběží · GPS jen pro mapu"
             else -> "Hledám GPS signál…"
         }
+        if (Nav.active) {
+            mapNote.text = "Navigace · zbývá " + Nav.distText(Math.max(0.0, Nav.totalM - Nav.progressM)) + " · " + mapNote.text
+            navBanner.visibility = View.VISIBLE
+            if (Nav.off) {
+                navBanner.text = "⚠ Jsi mimo trasu · " + Math.round(Nav.offM) + " m\nKlepni pro přepočet z místa, kde jsi"
+                navBanner.textSize = 16f
+                navBanner.setTextColor(Color.rgb(14, 20, 32))
+                navBanner.background = bg(Color.rgb(255, 176, 32), 16)
+            } else {
+                navBanner.text = Nav.turnArrow(Nav.nextTurnType) + "  " + Nav.distText(Nav.nextTurnM) + "\n" + (if (Nav.finished) "Jsi v cíli" else Nav.turnText(Nav.nextTurnType))
+                navBanner.textSize = 22f
+                navBanner.setTextColor(Color.rgb(14, 20, 32))
+                navBanner.background = bg(GREEN, 16)
+            }
+            planBtn.text = "Ukončit navigaci"
+            planBtn.setTextColor(Color.rgb(255, 143, 126))
+            planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(255, 143, 126))
+        } else {
+            navBanner.visibility = View.GONE
+            planBtn.text = "Naplánovat trasu"
+            planBtn.setTextColor(TXT)
+            planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
+        }
         mapNote.setTextColor(if (Trip.active) GREEN else MUTED)
         mapTripBtn.text = if (Trip.active) "Ukončit jízdu" else "Začít jízdu"
         mapTripBtn.setTextColor(if (Trip.active) Color.rgb(255, 143, 126) else BG)
@@ -458,6 +481,13 @@ class MainActivity : Activity(), UiListener {
         } else mapBanner.visibility = View.GONE
         val w = mapWeb
         if (w == null || !mapReady) return
+        if (navSent != Nav.version) {
+            navSent = Nav.version
+            if (Nav.active) {
+                val r = BRouter.Result(Nav.pts, 0.0, 0.0, 0.0, DoubleArray(4), "", false, -1.0, Nav.cls)
+                w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true)", null)
+            } else w.evaluateJavascript("Y()", null)
+        }
         if (pos) w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
         val t = Trip.trail
         if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
@@ -577,6 +607,27 @@ class MainActivity : Activity(), UiListener {
         dlg.show()
     }
 
+    private fun reroute() {
+        if (rerouting || !Nav.active || Trip.lat.isNaN()) return
+        rerouting = true
+        android.widget.Toast.makeText(this, "Přepočítávám trasu…", android.widget.Toast.LENGTH_SHORT).show()
+        val dest = Nav.pts[Nav.pts.size - 1]
+        val me = doubleArrayOf(Trip.lat, Trip.lon)
+        val prof = Nav.profile
+        val fb = Nav.fallback
+        Thread {
+            try {
+                val r = BRouter.route(listOf(me, doubleArrayOf(dest[0], dest[1])), prof, fb)
+                runOnUiThread { rerouting = false; Nav.replace(r); updateMap() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    rerouting = false
+                    android.widget.Toast.makeText(this, "Přepočet se nepovedl: " + (e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun showPlanner() {
         val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
@@ -610,10 +661,7 @@ class MainActivity : Activity(), UiListener {
         val surfTxt = tv("", 12f, MUTED)
         val saveBtn = tv("Uložit GPX", 15f, BG, true)
         saveBtn.gravity = Gravity.CENTER
-        fun styleSave() {
-            saveBtn.background = bg(GREEN, 14)
-            saveBtn.alpha = if (res != null) 1f else 0.35f
-        }
+        fun styleSave() {}
         fun stylePills() {
             for ((i, p) in pillViews.withIndex()) {
                 p.setTextColor(if (i == prof) GREEN else MUTED)
@@ -753,7 +801,29 @@ class MainActivity : Activity(), UiListener {
                 saveGpxData(nm + ".gpx", BRouter.gpx("Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.pts))
             }
         }
-        panel.addView(saveBtn, LinearLayout.LayoutParams(-1, dp(50)).also { it.topMargin = dp(12) })
+        val goBtn = tv("Jet podle trasy", 15f, BG, true)
+        goBtn.gravity = Gravity.CENTER
+        goBtn.background = bg(GREEN, 14)
+        goBtn.setOnClickListener {
+            val r = res
+            if (r == null) {
+                android.widget.Toast.makeText(this, "Nejdřív naplánuj trasu", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                Nav.start(r, "Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.profile, profs[prof].second)
+                if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
+                dlg.dismiss()
+                updateMap()
+                android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        saveBtn.background = bg(Color.TRANSPARENT, 14, Color.rgb(51, 66, 95))
+        saveBtn.setTextColor(TXT)
+        saveBtn.alpha = 1f
+        row.addView(saveBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.rightMargin = dp(10) })
+        row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 2f))
+        panel.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         fl.addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dlg.setContentView(fl)
         dlg.setOnDismissListener { seq++; w.destroy() }
@@ -887,6 +957,10 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapKmTv: TextView
     private lateinit var mapNote: TextView
     private lateinit var mapBanner: TextView
+    private lateinit var planBtn: Button
+    private lateinit var navBanner: TextView
+    private var navSent = -1
+    private var rerouting = false
     private lateinit var mapCenter: TextView
     private lateinit var mapTripBtn: Button
     private var pendingMode = -1
@@ -1036,6 +1110,7 @@ class MainActivity : Activity(), UiListener {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("radar", Context.MODE_PRIVATE)
         Trip.dir = filesDir
+        Nav.load()
         Trip.load(prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyLockMode(intent)
@@ -1232,6 +1307,14 @@ class MainActivity : Activity(), UiListener {
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).also {
             it.leftMargin = dp(10); it.bottomMargin = dp(26) })
         mapBox.addView(mapFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        navBanner = tv("", 22f, BG, true)
+        navBanner.setPadding(dp(16), dp(12), dp(16), dp(12))
+        navBanner.background = bg(GREEN, 16)
+        navBanner.visibility = View.GONE
+        navBanner.setOnClickListener { if (Nav.active && Nav.off) reroute() }
+        mapFrame.addView(navBanner, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).also {
+            it.leftMargin = dp(10); it.rightMargin = dp(10); it.topMargin = dp(80) })
         mapNote = tv("", 13f, MUTED)
         mapNote.gravity = Gravity.CENTER
         mapBox.addView(mapNote, lp(10))
@@ -1241,14 +1324,16 @@ class MainActivity : Activity(), UiListener {
         mapTripBtn.setTypeface(null, Typeface.BOLD)
         mapTripBtn.setOnClickListener { onTripButton() }
         mapBox.addView(mapTripBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).also { it.topMargin = dp(10) })
-        val planBtn = Button(this)
+        planBtn = Button(this)
         planBtn.isAllCaps = false
         planBtn.textSize = 15f
         planBtn.setTypeface(null, Typeface.BOLD)
         planBtn.text = "Naplánovat trasu"
         planBtn.setTextColor(TXT)
         planBtn.background = bg(Color.TRANSPARENT, 16, Color.rgb(51, 66, 95))
-        planBtn.setOnClickListener { showPlanner() }
+        planBtn.setOnClickListener {
+            if (Nav.active) { Nav.stop(); updateMap() } else showPlanner()
+        }
         mapBox.addView(planBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).also { it.topMargin = dp(8) })
         root.addView(mapBox, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = dp(8) })

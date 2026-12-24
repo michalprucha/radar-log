@@ -74,7 +74,7 @@ function Z(a){
   if(pfit){map.fitBounds(pline.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
 }
 var CC=['#4DA3FF','#FFC53D','#A97BFF','#8B97AD'];
-function ZS(runs){
+function ZS(runs,nf){
   Y();
   var all=[];runs.forEach(function(r){for(var i=1;i+1<r.length;i+=2)all.push([r[i],r[i+1]])});
   var g=L.layerGroup();
@@ -82,7 +82,7 @@ function ZS(runs){
   g.addLayer(cas);
   runs.forEach(function(r){var ll=[];for(var i=1;i+1<r.length;i+=2)ll.push([r[i],r[i+1]]);g.addLayer(L.polyline(ll,{color:CC[r[0]],weight:6,opacity:1,lineCap:'round',lineJoin:'round'}))});
   g.addTo(map);pline=g;
-  if(pfit){map.fitBounds(cas.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
+  if(pfit&&!nf){map.fitBounds(cas.getBounds(),{paddingTopLeft:[40,110],paddingBottomRight:[40,320]});pfit=false}
 }
 function X(){Y();W.forEach(function(m){map.removeLayer(m)});W=[];pfit=true}
 function addVia(ll){
