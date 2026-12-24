@@ -1027,6 +1027,13 @@ class MainActivity : Activity(), UiListener {
                     sp.append(lab[i] + " " + Math.round(f * 100) + " %")
                 }
             }
+            if (loop && r.overlap >= 0) {
+                if (sp.isNotEmpty()) sp.append("   ")
+                val a = sp.length
+                sp.append("● ")
+                sp.setSpan(android.text.style.ForegroundColorSpan(Color.rgb(255, 92, 168)), a, a + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sp.append("cesta zpět")
+            }
             surfTxt.text = sp
             styleSave()
         }

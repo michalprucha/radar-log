@@ -89,10 +89,12 @@ function ZS(runs,nf){
   var g=L.layerGroup();
   var cas=L.polyline(all,{color:'#0E1420',weight:11,opacity:.85,lineCap:'round',lineJoin:'round'});
   g.addLayer(cas);
+  var ei=all.length-1,isLoop=false;
+  if(all.length>1&&map.distance(all[0],all[all.length-1])<150){isLoop=true;var md=0;for(var k=0;k<all.length;k++){var dd=map.distance(all[0],all[k]);if(dd>md){md=dd;ei=k}}
+    g.addLayer(L.polyline(all.slice(ei),{color:'#FF5CA8',weight:12,opacity:.95,lineCap:'round',lineJoin:'round'}))}
   runs.forEach(function(r){var ll=[];for(var i=1;i+1<r.length;i+=2)ll.push([r[i],r[i+1]]);g.addLayer(L.polyline(ll,{color:CC[r[0]],weight:6,opacity:1,lineCap:'round',lineJoin:'round'}))});
   if(nf&&all.length>1){
-    var a0=all[0],a1=all[all.length-1],ei=all.length-1;
-    if(map.distance(a0,a1)<150){var md=0;for(var k=0;k<all.length;k++){var dd=map.distance(a0,all[k]);if(dd>md){md=dd;ei=k}}}
+    var a0=all[0];
     L.circleMarker(a0,{radius:9,color:'#0E1420',weight:3,fillColor:'#3DDC97',fillOpacity:1}).addTo(g);
     L.circleMarker(all[ei],{radius:10,color:'#0E1420',weight:3,fillColor:'#FF9F43',fillOpacity:1}).addTo(g);
   }
