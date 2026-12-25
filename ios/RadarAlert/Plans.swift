@@ -36,7 +36,7 @@ enum Plans {
     }
 
     @discardableResult
-    static func save(name: String, pts: [[Double]], cls: [Int], profile: String, fallback: String?, lengthM: Double = -1, ascentM: Double = -1, wp: [[Double]]? = nil, loop: Bool = false) -> URL? {
+    static func save(name: String, pts: [[Double]], cls: [Int], profile: String, fallback: String?, lengthM: Double = -1, ascentM: Double = -1, wp: [[Double]]? = nil, loop: Bool = false, rev: Bool = false) -> URL? {
         let ts = Int(Date().timeIntervalSince1970 * 1000)
         let f = dir.appendingPathComponent("\(ts).csv")
         let L = lengthM >= 0 ? lengthM : len(pts)
@@ -44,7 +44,7 @@ enum Plans {
         let nm = name.replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "\n", with: " ")
         var s = "#\(profile),\(fallback ?? ""),\(nm),\(Int(L.rounded())),\(Int(A.rounded())),\(ts)\n"
         if let w = wp, w.count >= 2 {
-            s += "#wp,\(loop ? "1" : "0"),"
+            s += "#wp,\(loop ? (rev ? "2" : "1") : "0"),"
             s += w.map { String(format: "%.6f;%.6f", $0[0], $0[1]) }.joined(separator: "|") + "\n"
         }
         for i in 0..<pts.count {
@@ -80,7 +80,9 @@ enum Plans {
             pts.append([a, b, e]); c.append(k)
         }
         if pts.count < 2 { return nil }
-        return BResult(pts: pts, lengthM: p.lengthM, ascentM: p.ascentM, timeS: 0, surface: [0, 0, 0, 0], profile: p.profile, fellBack: false, overlap: -1, cls: c)
+        var sf: [Double] = [0, 0, 0, 0]
+        for i in 1..<pts.count { sf[max(0, min(3, c[i]))] += BRouter.distM(pts[i - 1], pts[i]) }
+        return BResult(pts: pts, lengthM: p.lengthM, ascentM: p.ascentM, timeS: 0, surface: sf, profile: p.profile, fellBack: false, overlap: -1, cls: c)
     }
 
     /// Body trasy pro úpravu (start, průjezdní, cíl) a příznak okruhu.
@@ -88,7 +90,7 @@ enum Plans {
         if let txt = try? String(contentsOf: p.file, encoding: .utf8) {
             for ln in txt.split(separator: "\n") where ln.hasPrefix("#wp,") {
                 let s = ln.split(separator: ",", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-                let lp = s.count > 1 && s[1] == "1"
+                let lp = s.count > 1 && s[1] != "0"
                 var w: [[Double]] = []
                 if s.count > 2 {
                     for it in s[2].split(separator: "|") {
@@ -101,6 +103,14 @@ enum Plans {
         }
         guard let r = load(p), let a = r.pts.first, let b = r.pts.last else { return nil }
         return ([[a[0], a[1]], [b[0], b[1]]], false)
+    }
+
+    /// Příznak z řádku #wp: "0" bez okruhu, "1" okruh, "2" otočený okruh. Nil, když trasa body nemá (GPX, starší).
+    static func wpFlag(_ p: Plan) -> String? {
+        guard let txt = try? String(contentsOf: p.file, encoding: .utf8) else { return nil }
+        guard let ln = txt.split(separator: "\n").first(where: { $0.hasPrefix("#wp,") }) else { return nil }
+        let s = ln.split(separator: ",", omittingEmptySubsequences: false)
+        return s.count > 1 ? String(s[1]) : nil
     }
 
     static func delete(_ p: Plan) { try? FileManager.default.removeItem(at: p.file) }

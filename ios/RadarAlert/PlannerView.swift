@@ -23,6 +23,10 @@ final class PlannerModel: ObservableObject {
     @Published var routeVersion = 0
     @Published var status = PlannerModel.hint
     @Published var busy = false
+    @Published var askShape = false
+    private var stored = false
+    private(set) var ownShape = false
+    private var pending: (() -> Void)? = nil
     @Published var query = ""
     @Published var hits: [SearchHit] = []
     @Published var searching = false
@@ -39,12 +43,41 @@ final class PlannerModel: ObservableObject {
                 pins = w.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
                 loop = lp
                 pinsVersion += 1
-                compute()
+                let flag = Plans.wpFlag(e)
+                rev = flag == "2"
+                if var r = Plans.load(e) {
+                    // uložená trasa se ukáže tak, jak je, počítá se až po změně
+                    if lp { r.overlap = 0 }
+                    result = r
+                    routeVersion += 1
+                    stored = true
+                    ownShape = flag == nil
+                    status = "Uložená trasa. Přepočítá se, až v ní něco změníš."
+                } else {
+                    compute()
+                }
             }
         }
     }
 
     var base: [[Double]] { pins.map { [$0.latitude, $0.longitude] } }
+
+    /// Trasa bez průjezdních bodů (GPX, starší) by přepočtem změnila tvar, proto se napřed zeptá.
+    private func change(_ f: @escaping () -> Void) {
+        guard stored && ownShape else { f(); return }
+        pending = f
+        pinsVersion += 1   // vrátí přetažený bod na místo
+        askShape = true
+    }
+
+    func confirmShape(_ yes: Bool) {
+        let f = pending
+        pending = nil
+        guard yes else { return }
+        ownShape = false
+        f?()
+        pinsVersion += 1
+    }
 
     func startAt(_ c: CLLocationCoordinate2D?) {
         if edit == nil, pins.isEmpty, let c = c { pins = [c]; pinsVersion += 1 }
@@ -55,42 +88,50 @@ final class PlannerModel: ObservableObject {
     }
 
     func tap(_ c: CLLocationCoordinate2D) {
-        fit = true
-        destName = ""
-        if pins.count < 2 { pins.append(c) }
-        else {
-            var best = 1
-            var bc = Double.greatestFiniteMagnitude
-            for k in 1..<pins.count {
-                let a = pins[k - 1], b = pins[k]
-                let cost = d(a, c) + d(c, b) - d(a, b)
-                if cost < bc { bc = cost; best = k }
+        change { [self] in
+            fit = true
+            destName = ""
+            if pins.count < 2 { pins.append(c) }
+            else {
+                var best = 1
+                var bc = Double.greatestFiniteMagnitude
+                for k in 1..<pins.count {
+                    let a = pins[k - 1], b = pins[k]
+                    let cost = d(a, c) + d(c, b) - d(a, b)
+                    if cost < bc { bc = cost; best = k }
+                }
+                pins.insert(c, at: best)
             }
-            pins.insert(c, at: best)
+            pinsVersion += 1
+            compute()
         }
-        pinsVersion += 1
-        compute()
     }
 
     func move(_ i: Int, _ c: CLLocationCoordinate2D) {
         guard i >= 0 && i < pins.count else { return }
-        pins[i] = c
-        fit = false
-        destName = ""
-        compute()
+        change { [self] in
+            pins[i] = c
+            fit = false
+            destName = ""
+            compute()
+        }
     }
 
     func remove(_ i: Int) {
         guard i > 0 && i < pins.count - 1 else { return }
-        pins.remove(at: i)
-        pinsVersion += 1
-        fit = false
-        compute()
+        change { [self] in
+            pins.remove(at: i)
+            pinsVersion += 1
+            fit = false
+            compute()
+        }
     }
 
     func clear() {
         seq += 1
         busy = false
+        stored = false
+        ownShape = false
         pins = []
         pinsVersion += 1
         result = nil
@@ -100,33 +141,43 @@ final class PlannerModel: ObservableObject {
     }
 
     func setDestination(_ c: CLLocationCoordinate2D, _ name: String) {
-        if pins.count >= 2 { pins[pins.count - 1] = c } else { pins.append(c) }
-        destName = name
-        fit = true
-        pinsVersion += 1
-        compute()
-    }
-
-    func reverse() {
-        if loop { rev.toggle(); compute() }
-        else if pins.count >= 2 {
-            pins.reverse()
+        change { [self] in
+            if pins.count >= 2 { pins[pins.count - 1] = c } else { pins.append(c) }
+            destName = name
+            fit = true
             pinsVersion += 1
-            fit = false
             compute()
         }
     }
 
-    func setLoop(_ v: Bool) {
-        loop = v
-        if !v { rev = false }
-        compute()
+    func reverse() {
+        change { [self] in
+            if loop { rev.toggle(); compute() }
+            else if pins.count >= 2 {
+                pins.reverse()
+                pinsVersion += 1
+                fit = false
+                compute()
+            }
+        }
     }
 
-    func setProf(_ i: Int) { prof = i; compute() }
+    func setLoop(_ v: Bool) {
+        change { [self] in
+            loop = v
+            if !v { rev = false }
+            compute()
+        }
+    }
+
+    func setProf(_ i: Int) {
+        if i == prof && stored { return }
+        change { [self] in prof = i; compute() }
+    }
 
     func compute() {
         guard pins.count >= 2 else { return }
+        stored = false
         seq += 1
         let my = seq
         status = ""
@@ -242,7 +293,9 @@ struct PlanMap: UIViewRepresentable {
                 v.addOverlays(c.lines)
                 if m.fit, let first = c.lines.first {
                     m.fit = false
-                    v.setVisibleMapRect(first.boundingMapRect, edgePadding: UIEdgeInsets(top: 170, left: 40, bottom: 380, right: 40), animated: true)
+                    let fitRoute = { v.setVisibleMapRect(first.boundingMapRect, edgePadding: UIEdgeInsets(top: 170, left: 40, bottom: 380, right: 40), animated: true) }
+                    // uložená trasa je hotová hned, mapa ještě nemusí mít velikost
+                    if v.bounds.width > 10 { fitRoute() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: fitRoute) }
                 }
             }
         }
@@ -348,6 +401,7 @@ struct PlannerView: View {
     private var statsText: String {
         guard let r = m.result else { return "" }
         let min = Int((r.timeS / 60).rounded())
+        if r.timeS == 0 { return String(format: "%.1f km · ↑ %d m", r.lengthM / 1000, Int(r.ascentM.rounded())).replacingOccurrences(of: ".", with: ",") }
         return String(format: "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000, Int(r.ascentM.rounded()), min / 60, min % 60).replacingOccurrences(of: ".", with: ",")
     }
 
@@ -478,6 +532,12 @@ struct PlannerView: View {
         }
         .background(TH.bg.ignoresSafeArea())
         .onAppear { m.startAt(trip.coord) }
+        .alert("Přepočítat trasu?", isPresented: $m.askShape) {
+            Button("Přepočítat") { m.confirmShape(true) }
+            Button("Zrušit", role: .cancel) { m.confirmShape(false) }
+        } message: {
+            Text("Trasa nemá průjezdní body. Spočítá se nově jen mezi startem a cílem a původní tvar se ztratí.")
+        }
         .alert("Název trasy", isPresented: $naming) {
             TextField(routeName, text: $newName)
             Button("Uložit") { finishSave() }
@@ -497,10 +557,11 @@ struct PlannerView: View {
         guard let r = m.result else { show("Nejdřív naplánuj trasu"); return }
         let p = PlannerModel.profs[m.prof]
         // hodnoty se zapamatují hned, pod otevřeným oknem se trasa může přepočítat
-        let wp = m.base
+        let wp: [[Double]]? = m.ownShape ? nil : m.base
         let lp = m.loop
+        let rv = m.rev
         saveJob = { n in
-            Plans.save(name: n, pts: r.pts, cls: r.cls, profile: r.profile, fallback: p.1, lengthM: r.lengthM, ascentM: r.ascentM, wp: wp, loop: lp) != nil
+            Plans.save(name: n, pts: r.pts, cls: r.cls, profile: r.profile, fallback: p.1, lengthM: r.lengthM, ascentM: r.ascentM, wp: wp, loop: lp, rev: rv) != nil
         }
         newName = routeName
         naming = true

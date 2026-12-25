@@ -1009,7 +1009,13 @@ class MainActivity : Activity(), UiListener {
         var prof = Math.max(0, profs.indexOfFirst { it.first == edit?.profile })
         var base: List<DoubleArray>? = null
         var loop = ed?.second ?: false
-        var rev = false
+        val flag = edit?.let { Plans.wpFlag(it) }
+        var rev = flag == "2"
+        // trasa bez průjezdních bodů (GPX, starší): přepočet by změnil její tvar
+        var ownShape = edit != null && flag == null
+        var stored: BRouter.Result? = edit?.let { Plans.load(it) }?.let {
+            BRouter.Result(it.pts, it.lengthM, it.ascentM, 0.0, it.surface, it.profile, false, if (loop) 0.0 else -1.0, it.cls)
+        }
         var destName = ""
         var res: BRouter.Result? = null
         var seq = 0
@@ -1070,6 +1076,25 @@ class MainActivity : Activity(), UiListener {
         }
         val calc = CalcCard(this)
         var setBusy: (Boolean) -> Unit = {}
+        fun showStored() {
+            val r = stored ?: return
+            val q = ed ?: return
+            val pins = q.first.joinToString(",") { "${it[0]},${it[1]}" }
+            w.evaluateJavascript("EK([$pins])", null)
+            base = q.first
+            show(r)
+            stats.text = String.format(java.util.Locale("cs"), "%.1f km · ↑ %d m", r.lengthM / 1000.0, Math.round(r.ascentM))
+            status.text = "Uložená trasa. Přepočítá se, až v ní něco změníš."
+        }
+        fun change(revert: () -> Unit, apply: () -> Unit) {
+            if (!ownShape || stored == null || res !== stored) { apply(); return }
+            AlertDialog.Builder(this).setTitle("Přepočítat trasu?")
+                .setMessage("Trasa nemá průjezdní body. Spočítá se nově jen mezi startem a cílem a původní tvar se ztratí.")
+                .setPositiveButton("Přepočítat") { _, _ -> ownShape = false; apply() }
+                .setNegativeButton("Zrušit") { _, _ -> revert() }
+                .setOnCancelListener { revert() }
+                .show()
+        }
         fun compute() {
             val b0 = base ?: return
             val my = ++seq
@@ -1101,7 +1126,7 @@ class MainActivity : Activity(), UiListener {
         for (i in names.indices) {
             val p = tv(names[i], 14f, MUTED, true)
             p.setPadding(dp(16), dp(8), dp(16), dp(8))
-            p.setOnClickListener { prof = i; stylePills(); if (base != null) compute() }
+            p.setOnClickListener { if (i != prof || stored == null || res !== stored) change({}) { prof = i; stylePills(); if (base != null) compute() } }
             pillViews.add(p)
             pills.addView(p, LinearLayout.LayoutParams(-2, -2).also { it.rightMargin = dp(8) })
         }
@@ -1117,9 +1142,9 @@ class MainActivity : Activity(), UiListener {
             revPill.setTextColor(if (loop && rev) P.opc else MUTED)
             revPill.background = if (loop && rev) bg(P.pc, 18) else bg(P.bg, 18, BORDER)
         }
-        loopPill.setOnClickListener { loop = !loop; if (!loop) rev = false; styleLoop(); styleRev(); if (base != null) compute() }
+        loopPill.setOnClickListener { change({}) { loop = !loop; if (!loop) rev = false; styleLoop(); styleRev(); if (base != null) compute() } }
         revPill.setOnClickListener {
-            if (loop) { rev = !rev; styleRev(); if (base != null) compute() }
+            if (loop) change({}) { rev = !rev; styleRev(); if (base != null) compute() }
             else w.evaluateJavascript("RV()", null)
         }
         pills.addView(loopPill, LinearLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(8) })
@@ -1135,7 +1160,8 @@ class MainActivity : Activity(), UiListener {
             @android.webkit.JavascriptInterface fun planReady() {
                 runOnUiThread {
                     w.evaluateJavascript("PB(" + (panel.height / resources.displayMetrics.density).toInt() + ")", null)
-                    if (ed != null) {
+                    if (stored != null && ed != null) showStored()
+                    else if (ed != null) {
                         val sb = StringBuilder("E([")
                         for ((i, q) in ed.first.withIndex()) { if (i > 0) sb.append(','); sb.append(q[0]).append(',').append(q[1]) }
                         sb.append("])")
@@ -1152,8 +1178,7 @@ class MainActivity : Activity(), UiListener {
                         val l = ArrayList<DoubleArray>()
                         var i = 0
                         while (i + 1 < a.length()) { l.add(doubleArrayOf(a.getDouble(i), a.getDouble(i + 1))); i += 2 }
-                        base = l
-                        compute()
+                        change({ showStored() }) { base = l; compute() }
                     } catch (e: Exception) { status.text = "Špatné body trasy" }
                 }
             }
@@ -1179,6 +1204,7 @@ class MainActivity : Activity(), UiListener {
             seq++
             calc.stop()
             setBusy(false)
+            ownShape = false
             base = null
             res = null
             w.evaluateJavascript("X()", null)
@@ -1272,10 +1298,11 @@ class MainActivity : Activity(), UiListener {
                 if (edit != null) nm = edit.name
                 // hodnoty se zapamatují hned, pod otevřeným oknem se trasa může přepočítat
                 val pf = profs[prof].second
-                val wp = base?.map { it.copyOf() }
+                val wp = if (ownShape) null else base?.map { it.copyOf() }
                 val lp = loop
+                val rv = rev
                 askRouteName(nm) { n ->
-                    val ok = Plans.save(n, r.pts, r.cls, r.profile, pf, r.lengthM, r.ascentM, wp, lp) != null
+                    val ok = Plans.save(n, r.pts, r.cls, r.profile, pf, r.lengthM, r.ascentM, wp, lp, rv) != null
                     if (ok && edit != null) Plans.delete(edit)
                     android.widget.Toast.makeText(this, if (!ok) "Trasu se nepodařilo uložit" else (if (edit != null) "Trasa upravena: " else "Uloženo do Moje trasy: ") + n, android.widget.Toast.LENGTH_LONG).show()
                 }
