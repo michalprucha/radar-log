@@ -212,7 +212,9 @@ struct MapTab: View {
 
     @ViewBuilder private var navCard: some View {
         let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
-        if nav.off {
+        if nav.rerouting {
+            CalcCard(color: Color(red: 138 / 255, green: 74 / 255, blue: 0), sub: "Jsi \(Int(nav.offM.rounded())) m od původní trasy", delay: 0)
+        } else if nav.off {
             Button(action: reroute) {
                 HStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.title)
@@ -221,7 +223,7 @@ struct MapTab: View {
                         Text("\(Int(nav.offM.rounded())) m od trasy").font(.subheadline)
                     }
                     Spacer()
-                    Text(nav.rerouting ? "Počítám…" : "Přepočítat").font(.headline)
+                    Text("Přepočítat").font(.headline)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Capsule().fill(Color.white.opacity(0.22)))
                 }

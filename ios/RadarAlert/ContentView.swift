@@ -118,12 +118,8 @@ struct ContentView: View {
 
     var body: some View {
         tabs
-        .overlay {
-            if joining {
-                HStack(spacing: 12) { ProgressView(); Text("Počítám napojení…") }
-                    .padding(20)
-                    .glassPanel(24)
-            }
+        .overlay(alignment: .top) {
+            if joining { CalcCard().padding(.horizontal, 12).padding(.top, 8) }
         }
         .modifier(JoinDialogs(title: joinTitle, text: joinText, error: joinError, show: $showJoin, showError: $showJoinError,
                               connect: { connect(toStart: $0) },

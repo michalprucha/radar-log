@@ -22,13 +22,14 @@ final class PlannerModel: ObservableObject {
     @Published var result: BResult? = nil
     @Published var routeVersion = 0
     @Published var status = PlannerModel.hint
+    @Published var busy = false
     @Published var query = ""
     @Published var hits: [SearchHit] = []
     @Published var searching = false
     var fit = true
     var destName = ""
     var edit: Plan?
-    private var seq = 0
+    private(set) var seq = 0
 
     init(edit: Plan?) {
         self.edit = edit
@@ -89,6 +90,7 @@ final class PlannerModel: ObservableObject {
 
     func clear() {
         seq += 1
+        busy = false
         pins = []
         pinsVersion += 1
         result = nil
@@ -127,7 +129,8 @@ final class PlannerModel: ObservableObject {
         guard pins.count >= 2 else { return }
         seq += 1
         let my = seq
-        status = "Počítám trasu…"
+        status = ""
+        busy = true
         let b = base
         let p = PlannerModel.profs[prof]
         let lp = loop, rv = rev
@@ -139,6 +142,7 @@ final class PlannerModel: ObservableObject {
                 let r = (lp && rv) ? BRouter.reversed(r0) : r0
                 await MainActor.run {
                     if my != self.seq { return }
+                    self.busy = false
                     self.result = r
                     self.routeVersion += 1
                     var s = r.fellBack ? "Profil \(PlannerModel.names[self.prof]) na serveru není, použit Trek." : "Profil: \(PlannerModel.names[self.prof])"
@@ -151,6 +155,7 @@ final class PlannerModel: ObservableObject {
             } catch {
                 await MainActor.run {
                     if my != self.seq { return }
+                    self.busy = false
                     self.result = nil
                     self.routeVersion += 1
                     self.status = "Trasu se nepodařilo spočítat: \(error.localizedDescription)"
@@ -394,6 +399,7 @@ struct PlannerView: View {
                     .glass(Capsule())
                     RoundButton(symbol: "trash", label: "Smazat body") { m.clear() }
                 }
+                if m.busy { CalcCard().id(m.seq) }
                 if !m.hits.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(m.hits) { h in
@@ -453,6 +459,8 @@ struct PlannerView: View {
                         Button("GPX") { exportGpx() }.buttonStyle(PillStyle.gray).frame(width: 74)
                         Button("Jet podle trasy") { go() }.buttonStyle(PillStyle.primary)
                     }
+                    .disabled(m.busy)
+                    .opacity(m.busy ? 0.4 : 1)
                 }
                 .padding(16)
                 .glassPanel()

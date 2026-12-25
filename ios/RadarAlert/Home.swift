@@ -320,7 +320,8 @@ struct HomePreviewView: View {
     let onGuide: () -> Void
     @State private var route: BResult?
     @State private var version = 0
-    @State private var status = "Počítám trasu…"
+    @State private var status = ""
+    @State private var busy = true
     @State private var offline = false
 
     private func stat(_ v: String, _ n: String) -> some View {
@@ -390,6 +391,7 @@ struct HomePreviewView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     RoundButton(symbol: "xmark", label: "Zavřít") { dismiss() }
                     if radar.alert { CarStrip() }
+                    if busy { CalcCard().id(home.prof) }
                 }
                 .padding(.horizontal, 12).padding(.top, 8)
             }
@@ -407,15 +409,18 @@ struct HomePreviewView: View {
     @MainActor private func compute() async {
         route = nil
         version += 1
-        status = "Počítám trasu…"
+        status = ""
+        busy = true
         do {
             let r = try await home.route(from: me, prof: home.prof)
             if Task.isCancelled { return }
+            busy = false
             route = r
             version += 1
             status = r.fellBack ? "Tenhle typ server nemá, použit Trek" : "Z tvé aktuální polohy"
         } catch {
             if Task.isCancelled { return }
+            busy = false
             if (error as? BError)?.net == true {
                 status = "Bez internetu trasu spočítat nejde."
                 // počká, až okno dojede, jinak by se zavření ztratilo

@@ -92,6 +92,8 @@ class MainActivity : Activity(), UiListener {
     private var mapFollow = true
     private var navSent = -1
     private var rerouting = false
+    private var rerouteAt = 0L
+    private lateinit var navSpin: android.widget.ProgressBar
     private var lastNavActive = false
     private lateinit var navCard: LinearLayout
     private lateinit var navIv: android.widget.ImageView
@@ -243,7 +245,8 @@ class MainActivity : Activity(), UiListener {
     private fun reroute() {
         if (rerouting || !Nav.active || Trip.lat.isNaN()) return
         rerouting = true
-        android.widget.Toast.makeText(this, "Přepočítávám trasu…", android.widget.Toast.LENGTH_SHORT).show()
+        rerouteAt = System.currentTimeMillis()
+        navCard.postDelayed({ if (rerouting) updateMap() }, CalcCard.SLOW_MS)
         val t = Nav.rejoinIndex(Trip.lat, Trip.lon)
         val target = Nav.pts[t]
         val rest = Nav.cutFrom(t)
@@ -301,14 +304,19 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun connectRoute(me: DoubleArray, r: BRouter.Result, toStart: Boolean, name: String, prof: String, fb: String?) {
-        android.widget.Toast.makeText(this, "Počítám napojení…", android.widget.Toast.LENGTH_SHORT).show()
+        val root = findViewById<android.widget.FrameLayout>(android.R.id.content)
+        val calc = CalcCard(this)
+        root.addView(calc, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.TOP).also { it.setMargins(dp(12), dp(12), dp(12), 0) })
+        calc.start()
+        fun done() { calc.stop(); root.removeView(calc) }
         Thread {
             try {
                 val x = BRouter.fromHere(me, r, toStart, prof, fb)
-                runOnUiThread { if (!isDestroyed) startRoute(x, name, prof, fb) }
+                runOnUiThread { done(); if (!isDestroyed) startRoute(x, name, prof, fb) }
             } catch (e: Exception) {
                 val msg = if (e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) "Bez připojení k serveru tras." else (e.message ?: e.javaClass.simpleName)
                 runOnUiThread {
+                    done()
                     if (!isDestroyed) AlertDialog.Builder(this).setTitle("Napojení se nepovedlo").setMessage(msg)
                         .setPositiveButton("Jet původní trasu") { _, _ -> startRoute(r, name, prof, fb) }
                         .setNegativeButton("Zrušit", null).show()
@@ -846,6 +854,8 @@ class MainActivity : Activity(), UiListener {
         car.background = bg(P.alert, 24)
         car.visibility = View.GONE
         top.addView(car, lp(10))
+        val calc = CalcCard(this)
+        top.addView(calc, lp(10))
         box.addView(top, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         homeCar = { t -> car.text = t; car.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
 
@@ -889,13 +899,15 @@ class MainActivity : Activity(), UiListener {
             val i = Home.prof
             res = null
             for (v in vals) v.text = "–"
-            st.text = "Počítám trasu…"
+            st.text = ""
+            calc.start()
             style()
             Thread {
                 try {
                     val r = Home.route(me, i)
                     runOnUiThread {
                         if (my != seq || !dlg.isShowing) return@runOnUiThread
+                        calc.stop()
                         res = r
                         vals[0].text = num1(r.lengthM / 1000.0) + " km"
                         vals[1].text = hms(Math.round(r.timeS / 60.0).toInt())
@@ -907,6 +919,7 @@ class MainActivity : Activity(), UiListener {
                 } catch (e: Exception) {
                     runOnUiThread {
                         if (my != seq || !dlg.isShowing) return@runOnUiThread
+                        calc.stop()
                         if (!Home.offline(e)) { st.text = "Trasu se nepodařilo spočítat. Zkus jiný typ. " + (e.message ?: ""); return@runOnUiThread }
                         if (!other) { dlg.dismiss(); startGuide(); return@runOnUiThread }
                         st.text = "Bez internetu trasu spočítat nejde."
@@ -942,7 +955,7 @@ class MainActivity : Activity(), UiListener {
             panel.addView(keep, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(8) })
         }
         homeWindow(dlg, box, panel)
-        dlg.setOnDismissListener { seq++; homeCar = null; w.destroy() }
+        dlg.setOnDismissListener { seq++; calc.stop(); homeCar = null; w.destroy() }
         dlg.show()
         compute()
         updateMap()
@@ -1055,18 +1068,24 @@ class MainActivity : Activity(), UiListener {
             surfTxt.text = sp
             styleSave()
         }
+        val calc = CalcCard(this)
+        var setBusy: (Boolean) -> Unit = {}
         fun compute() {
             val b0 = base ?: return
             val my = ++seq
-            status.text = "Počítám trasu…"
+            status.text = ""
+            calc.start()
+            setBusy(true)
             Thread {
                 try {
                     val r0 = if (loop) BRouter.loop(b0, profs[prof].first, profs[prof].second) else BRouter.route(b0, profs[prof].first, profs[prof].second)
                     val r = if (loop && rev) BRouter.reversed(r0) else r0
-                    runOnUiThread { if (my == seq && dlg.isShowing) show(r) }
+                    runOnUiThread { if (my == seq && dlg.isShowing) { calc.stop(); setBusy(false); show(r) } }
                 } catch (e: Exception) {
                     runOnUiThread {
                         if (my == seq && dlg.isShowing) {
+                            calc.stop()
+                            setBusy(false)
                             res = null
                             styleSave()
                             stats.text = ""
@@ -1158,6 +1177,8 @@ class MainActivity : Activity(), UiListener {
         bar.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
         bar.addView(pillBtn("Smazat body", MUTED) {
             seq++
+            calc.stop()
+            setBusy(false)
             base = null
             res = null
             w.evaluateJavascript("X()", null)
@@ -1197,6 +1218,7 @@ class MainActivity : Activity(), UiListener {
         sRow.addView(sEdit, LinearLayout.LayoutParams(0, -2, 1f))
         sRow.addView(sBtn, LinearLayout.LayoutParams(-2, -1).also { it.leftMargin = dp(8) })
         top.addView(sRow)
+        top.addView(calc, LinearLayout.LayoutParams(-1, -2).also { it.setMargins(dp(12), dp(10), dp(12), 0) })
         fl.addView(top, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         val pillsScroll = android.widget.HorizontalScrollView(this)
         pillsScroll.isHorizontalScrollBarEnabled = false
@@ -1263,10 +1285,13 @@ class MainActivity : Activity(), UiListener {
         row.addView(keepBtn, LinearLayout.LayoutParams(0, dp(50), 1f).also { it.rightMargin = dp(8) })
         row.addView(saveBtn, LinearLayout.LayoutParams(0, dp(50), 0.7f).also { it.rightMargin = dp(8) })
         row.addView(goBtn, LinearLayout.LayoutParams(0, dp(50), 1.6f))
+        setBusy = { on ->
+            for (b in listOf(keepBtn, saveBtn, goBtn)) { b.isEnabled = !on; b.alpha = if (on) 0.4f else 1f }
+        }
         panel.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
         fl.addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dlg.setContentView(fl)
-        dlg.setOnDismissListener { seq++; w.destroy() }
+        dlg.setOnDismissListener { seq++; calc.stop(); w.destroy() }
         dlg.show()
     }
 
@@ -1719,6 +1744,10 @@ class MainActivity : Activity(), UiListener {
         navVoiceBtn.visibility = if (nv) View.VISIBLE else View.GONE
         navAllBtn.visibility = navVoiceBtn.visibility
         navIv.rotation = 0f
+        val calcNav = nv && rerouting
+        navIv.visibility = if (calcNav) View.GONE else View.VISIBLE
+        navSpin.visibility = if (calcNav) View.VISIBLE else View.GONE
+        navBig.textSize = if (calcNav) 24f else 34f
         val col = if (Trip.active) P.g else MUTED
         mapNote.text = note
         mapNote.setTextColor(col)
@@ -1739,11 +1768,16 @@ class MainActivity : Activity(), UiListener {
             navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
             navStats[3].text = Trip.altText()
             navIv.scaleX = 1f
-            if (Nav.off) {
+            if (rerouting) {
+                val long = System.currentTimeMillis() - rerouteAt >= CalcCard.SLOW_MS
+                navCard.background = shape(0xFF8A4A00.toInt(), 28)
+                navBig.text = if (long) CalcCard.SLOW_TITLE else CalcCard.TITLE
+                navSub.text = if (long) CalcCard.SLOW_SUB else "Jsi " + Math.round(Nav.offM) + " m od původní trasy"
+            } else if (Nav.off) {
                 navCard.background = shape(0xFF8A4A00.toInt(), 28)
                 navIv.setImageResource(R.drawable.i_warn)
                 navBig.text = "Mimo trasu"
-                navSub.text = Math.round(Nav.offM).toString() + " m od trasy. " + (if (rerouting) "Počítám…" else "Klepni pro přepočet.")
+                navSub.text = Math.round(Nav.offM).toString() + " m od trasy. Klepni pro přepočet."
             } else if (Nav.finished) {
                 navCard.background = shape(0xFF1B6B36.toInt(), 28)
                 navIv.setImageResource(R.drawable.i_flag)
@@ -2137,6 +2171,10 @@ class MainActivity : Activity(), UiListener {
         navCard.elevation = dp(4).toFloat()
         navIv = icon(R.drawable.i_right, Color.WHITE)
         navCard.addView(navIv, LinearLayout.LayoutParams(dp(52), dp(52)).also { it.rightMargin = dp(18) })
+        navSpin = android.widget.ProgressBar(this)
+        navSpin.indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        navSpin.visibility = View.GONE
+        navCard.addView(navSpin, LinearLayout.LayoutParams(dp(44), dp(44)).also { it.rightMargin = dp(18) })
         val nt = vbox()
         navBig = tv("", 34f, Color.WHITE, true)
         navBig.includeFontPadding = false
