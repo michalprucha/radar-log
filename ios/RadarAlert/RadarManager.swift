@@ -45,6 +45,14 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var lightMode = -1
     @Published var modeList: [Int] = (UserDefaults.standard.string(forKey: "mode_list") ?? "").split(separator: ",").compactMap { Int($0) }
     @Published var modeBusy = ""
+    @Published var brakeMask = -1        // brzdové světlo po režimech (bit n = režim n), -1 neznámé
+    @Published var brakeBusy = false
+    @Published var brakeNote = ""
+    private var brakeReading = false
+    private var brakeWant = 0
+    private var brakeOld = 0
+    private var brakeForm = 0
+    private var brakeToken = 0
     @Published var radarHw: String = UserDefaults.standard.string(forKey: "hw_name") ?? ""
     @Published var radarCustom: String = UserDefaults.standard.string(forKey: "radar_custom") ?? ""
     @Published var radarCustomId: String = UserDefaults.standard.string(forKey: "radar_custom_id") ?? ""
@@ -120,6 +128,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         watchTimer = nil
         noDataWarned = false
         if !modeBusy.isEmpty { modeEnd() }
+        brakeDone("Radar se odpojil.")
+        brakeMask = -1
         noData = false
         lightMode = -1
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["nodata"])
@@ -597,6 +607,58 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         log("zapnuté režimy (maska " + String(mask, radix: 16) + "): " + list.map { RadarManager.lightName($0) }.joined(separator: ", "))
     }
 
+    // MARK: brzdové světlo
+    // Zápis není zachycený z oficiální appky, je odhadnutý, proto se po každém zápisu hodnota přečte zpátky.
+    func setBrake(_ mode: Int, _ on: Bool) {
+        guard peripheral != nil, c02 != nil, brakeMask >= 0, !brakeBusy, modeBusy.isEmpty else { return }
+        let want = on ? brakeMask | (1 << mode) : brakeMask & ~(1 << mode)
+        if want == brakeMask { return }
+        brakeBusy = true
+        brakeNote = "Ukládám do radaru…"
+        brakeWant = want
+        brakeOld = brakeMask
+        brakeForm = 0
+        brakeSend()
+    }
+
+    private func brakeSend() {
+        guard let p = peripheral, let c = c02 else { brakeDone("Radar se odpojil."); return }
+        brakeReading = false
+        brakeToken += 1
+        let t = brakeToken
+        let v = UInt8(brakeWant & 0xff)
+        let cmd: [UInt8] = brakeForm == 0 ? [0x57, 0x0c, 0x01, v, 0, 0, 0] : [0x57, 0x0c, 0x01, v]
+        p.writeValue(Data(cmd), for: c, type: .withoutResponse)
+        log(">> " + hex(cmd) + " (brzdové světlo)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            guard let s = self, s.brakeToken == t, s.brakeBusy, let p = s.peripheral, let c = s.c02 else { return }
+            s.brakeReading = true
+            p.writeValue(Data([0x57, 0x0c, 0x00]), for: c, type: .withoutResponse)
+            s.log(">> 57 0c 00")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let s = self, s.brakeToken == t, s.brakeBusy else { return }
+            s.brakeDone("Radar neodpověděl, stav ověř v oficiální appce.")
+        }
+    }
+
+    private func brakeCheck() {
+        brakeReading = false
+        if brakeMask == brakeWant { brakeDone("Brzdové světlo nastaveno.") }
+        else if brakeMask != brakeOld { brakeDone("Radar nastavil něco jiného, stav zkontroluj v oficiální appce.") }
+        else if brakeForm == 0 { brakeForm = 1; brakeSend() }
+        else { brakeDone("Radar příkaz nepřijal, nic se nezměnilo.") }
+    }
+
+    private func brakeDone(_ msg: String) {
+        if !brakeBusy { return }
+        brakeBusy = false
+        brakeReading = false
+        brakeToken += 1
+        brakeNote = msg
+        log("brzdové světlo: \(msg) (maska \(String(brakeMask, radix: 16)))")
+    }
+
     // MARK: přepínání režimu světla
     // Radar umí jen "další režim" (57 0a 01); konkrétní režim se nastavuje opakovaným krokem.
     var modesKnown: Bool { modeList.count >= 2 && modeList.contains(lightMode) }
@@ -689,6 +751,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             log("data zpět")
         }
         if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0b { gotModeMask(Int(b[3])) }
+        // během zápisu platí jen odpověď na následné čtení, potvrzení zápisu by mohlo vypadat stejně
+        if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0c && (!brakeBusy || brakeReading) {
+            brakeMask = Int(b[3])
+            if brakeReading { brakeCheck() }
+        }
         if b.count >= 4 && b[0] == 0x57 && b[1] == 0x0a {
             let m = Int(b[3])
             if m != lightMode {

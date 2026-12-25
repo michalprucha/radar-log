@@ -45,6 +45,7 @@ interface UiListener {
     fun onBattery(p: Int)
     fun onLight(m: Int)
     fun onModeInfo() {}
+    fun onBrake(msg: String) {}
     fun onDiffRadar() {}
     fun onLink(noData: Boolean)
     fun onCars()
@@ -67,6 +68,8 @@ class RadarService : Service() {
         var lightMode = -1
         var modeList: List<Int> = emptyList()
         var modeBusy = ""
+        var brakeMask = -1          // brzdové světlo po režimech (bit n = režim n), -1 neznámé
+        var brakeBusy = false
         var modeStep = 0
         var modeSteps = 0
         var carCount = 0
@@ -251,6 +254,8 @@ class RadarService : Service() {
         noDataDropped = false
         nm.cancel(13)
         if (modeBusy.isNotEmpty()) modeEnd()
+        brakeDone("Radar se odpojil.")
+        brakeMask = -1
         if (noData || lightMode != -1) {
             noData = false
             lightMode = -1
@@ -1174,6 +1179,65 @@ class RadarService : Service() {
         ui?.onModeInfo()
     }
 
+    private var brakeReading = false
+    private var brakeWant = 0
+    private var brakeOld = 0
+    private var brakeForm = 0
+    private val brakeTimeout = Runnable { brakeDone("Radar neodpověděl, stav ověř v oficiální appce.") }
+
+    /**
+     * Zápis brzdového světla. Příkaz není zachycený z oficiální appky, je odhadnutý,
+     * proto se po každém zápisu hodnota přečte zpátky.
+     */
+    fun setBrake(mask: Int) {
+        if (gatt == null || c02 == null || brakeMask < 0 || brakeBusy || modeBusy.isNotEmpty() || mask == brakeMask) return
+        brakeBusy = true
+        brakeWant = mask
+        brakeOld = brakeMask
+        brakeForm = 0
+        brakeSend()
+    }
+
+    private fun brakeSend() {
+        val g = gatt ?: return brakeDone("Radar se odpojil.")
+        val a = c02 ?: return brakeDone("Radar se odpojil.")
+        brakeReading = false
+        val cmd = if (brakeForm == 0) b(0x57, 0x0c, 0x01, brakeWant, 0, 0, 0) else b(0x57, 0x0c, 0x01, brakeWant)
+        writeNoResp(g, a, cmd)
+        log(">> " + hex(cmd) + " (brzdové světlo)")
+        main.removeCallbacks(brakeTimeout)
+        main.postDelayed(brakeTimeout, 4000)
+        main.postDelayed({
+            val g2 = gatt
+            val a2 = c02
+            if (brakeBusy && g2 != null && a2 != null) {
+                brakeReading = true
+                writeNoResp(g2, a2, b(0x57, 0x0c, 0x00))
+                log(">> 57 0c 00")
+            }
+        }, 700)
+    }
+
+    private fun brakeCheck() {
+        brakeReading = false
+        main.removeCallbacks(brakeTimeout)
+        when {
+            brakeMask == brakeWant -> brakeDone("Brzdové světlo nastaveno.")
+            brakeMask != brakeOld -> brakeDone("Radar nastavil něco jiného, stav zkontroluj v oficiální appce.")
+            brakeForm == 0 -> { brakeForm = 1; brakeSend() }
+            else -> brakeDone("Radar příkaz nepřijal, nic se nezměnilo.")
+        }
+    }
+
+    private fun brakeDone(msg: String) {
+        if (!brakeBusy) return
+        brakeBusy = false
+        brakeReading = false
+        main.removeCallbacks(brakeTimeout)
+        log("brzdové světlo: $msg (maska " + Integer.toHexString(brakeMask) + ")")
+        ui?.onBrake(msg)
+    }
+
     private fun startRadar() {
         val a = c02 ?: return
         val c = c03 ?: return
@@ -1242,6 +1306,12 @@ class RadarService : Service() {
         }
 
         if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0b) gotModeMask(bytes[3].toInt() and 0xff)
+
+        // během zápisu platí jen odpověď na následné čtení, potvrzení zápisu by mohlo vypadat stejně
+        if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0c && (!brakeBusy || brakeReading)) {
+            brakeMask = bytes[3].toInt() and 0xff
+            if (brakeReading) brakeCheck()
+        }
 
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1
         val isStatus = bytes.size == 11 && bytes[0].toInt() == 0x57 &&

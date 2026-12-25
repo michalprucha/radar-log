@@ -46,6 +46,30 @@ struct ToneView: View {
     }
 }
 
+struct BrakeView: View {
+    @EnvironmentObject var radar: RadarManager
+
+    var body: some View {
+        List {
+            if radar.lightMode < 0 || radar.brakeMask < 0 {
+                Text("Nejdřív připoj radar.").foregroundColor(TH.muted)
+            } else {
+                Section {
+                    ForEach((radar.modeList.isEmpty ? Array(0...6) : radar.modeList).filter { $0 <= 6 }, id: \.self) { m in
+                        Toggle(RadarManager.lightName(m), isOn: Binding(
+                            get: { radar.brakeMask >= 0 && (radar.brakeMask >> m) & 1 == 1 },
+                            set: { radar.setBrake(m, $0) }))
+                            .disabled(radar.brakeBusy)
+                    }
+                } header: { Text("U kterých režimů svítí při brzdění") } footer: { Text(radar.brakeNote) }
+            }
+        }
+        .navigationTitle("Brzdové světlo")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { radar.brakeNote = "" }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var radar: RadarManager
     @EnvironmentObject var trip: TripManager
@@ -119,6 +143,7 @@ struct SettingsView: View {
                     Button("Hledat radar") { radar.startScan(); dismiss() }
                     Button("Načíst režimy z radaru") { radar.requestModes(); dismiss() }
                         .disabled(radar.lightMode < 0 || !radar.modeBusy.isEmpty)
+                    NavigationLink { BrakeView() } label: { Text("Brzdové světlo") }
                 }
                 Section {
                     NavigationLink { LogView() } label: { RowLabel(title: "Záznam z radaru", symbol: "doc.text", color: Tile.gray) }
