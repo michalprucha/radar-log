@@ -55,6 +55,7 @@ struct TripMap: UIViewRepresentable {
         m.isPitchEnabled = false
         m.delegate = context.coordinator
         m.setUserTrackingMode(cam == nil ? .followWithHeading : .none, animated: false)
+        if cam == nil { context.coordinator.showLastPos(m) }
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coord.panned(_:)))
         let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coord.pinched(_:)))
         let dbl = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coord.doubled(_:)))
@@ -141,6 +142,30 @@ struct TripMap: UIViewRepresentable {
         var homeAt: CLLocationCoordinate2D?
         var lastRecenter = 0
         var zoomed = false
+        var touched = false
+        var lastPin: MKPointAnnotation?
+
+        private var lastSpan: Double {
+            let v = UserDefaults.standard.double(forKey: "lastSpan")
+            return v > 0 ? min(max(v, 200), 3000) : 350
+        }
+
+        /// Šedá tečka na poslední známé poloze, dokud GPS nechytne.
+        func showLastPos(_ m: MKMapView) {
+            guard let p = UserDefaults.standard.array(forKey: "lastPos") as? [Double], p.count == 2 else { return }
+            let a = MKPointAnnotation()
+            a.coordinate = CLLocationCoordinate2D(latitude: p[0], longitude: p[1])
+            a.title = "last"
+            m.addAnnotation(a)
+            lastPin = a
+            m.setRegion(MKCoordinateRegion(center: a.coordinate, latitudinalMeters: lastSpan, longitudinalMeters: lastSpan), animated: false)
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            guard zoomed, !navOn, parent.cam == nil else { return }
+            // výška výřezu v metrech
+            UserDefaults.standard.set(mapView.region.span.latitudeDelta * 111_320, forKey: "lastSpan")
+        }
         var navV = -1
         var navLines: [RunLine] = []
         var navMarks: [MKPointAnnotation] = []
@@ -186,6 +211,7 @@ struct TripMap: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
 
         @objc func panned(_ g: UIPanGestureRecognizer) {
+            if g.state == .began { touched = true }
             guard navOn, g.state == .began, g.numberOfTouches < 2 else { return }
             endOverview()
             navFollow = false
@@ -283,14 +309,20 @@ struct TripMap: UIViewRepresentable {
         /// Přiblíží mapu na úroveň ulice (~350 m) a znovu zapne sledování polohy.
         func zoomIn(_ m: MKMapView) {
             if let loc = m.userLocation.location, loc.horizontalAccuracy >= 0 {
-                m.setRegion(MKCoordinateRegion(center: loc.coordinate, latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
+                let d = lastPin == nil ? 350 : lastSpan
+                m.setRegion(MKCoordinateRegion(center: loc.coordinate, latitudinalMeters: d, longitudinalMeters: d), animated: false)
                 zoomed = true
             }
             m.setUserTrackingMode(.followWithHeading, animated: true)
         }
 
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
-            if !navOn, parent.cam == nil, !zoomed, let l = userLocation.location, l.horizontalAccuracy >= 0 { zoomIn(mapView) }
+            guard let l = userLocation.location, l.horizontalAccuracy >= 0 else { return }
+            if !navOn, parent.cam == nil, !zoomed {
+                // kdo si mapu mezitím posunul, tomu už neskočí
+                if touched && lastPin != nil { zoomed = true } else { zoomIn(mapView) }
+            }
+            if let a = lastPin { mapView.removeAnnotation(a); lastPin = nil }
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -309,6 +341,15 @@ struct TripMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
+            if annotation.title == "last" {
+                let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
+                v.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+                v.backgroundColor = .systemGray
+                v.layer.cornerRadius = 10
+                v.layer.borderWidth = 3
+                v.layer.borderColor = UIColor.white.cgColor
+                return v
+            }
             if annotation is HomeAnn { return HomeAnn.view(annotation) }
             if annotation.title == "start" || annotation.title == "cil" { return RouteDraw.markerView(annotation) }
             let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)

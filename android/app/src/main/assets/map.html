@@ -74,9 +74,18 @@ function nav(ll,brg,sp,turn,top){
   var m=map.project(ll,nv.z),c=map.unproject(L.point(m.x+nv.x*hx,m.y+nv.y*hy-(top+H/2-S.y/2)),nv.z);
   if(Math.abs(map.getZoom()-nv.z)>.02)goTo(c,nv.z);else map.panTo(c,{animate:true,duration:.9,easeLinearity:1,noMoveStart:true});
 }
+/* šedá tečka na poslední známé poloze, dokud GPS nechytne */
+var last=null;
+function LP(lat,lon,z){
+  if(hasPos||last)return;
+  map.setView([lat,lon],z,{animate:false});
+  last=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:3,fillColor:'#8B97AD',fillOpacity:1,interactive:false}).addTo(map);
+}
 function P(lat,lon,brg,sp,turn,top){
   var ll=[lat,lon],n=sp!==undefined;
-  if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,18)}
+  if(!hasPos){hasPos=true;me.addTo(map);
+    if(!last)map.setView(ll,18);
+    else{map.removeLayer(last);last=null;if(follow)map.setView(ll,map.getZoom(),{animate:false})}}
   me.setLatLng(ll);hLine();
   var c=me.getElement()&&me.getElement().querySelector('.cone');
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}

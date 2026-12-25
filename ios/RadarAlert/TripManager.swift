@@ -239,6 +239,8 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         for l in locations { process(l) }
     }
 
+    private var posSaved = Date.distantPast
+
     private func process(_ l: CLLocation) {
         guard l.horizontalAccuracy >= 0 else { return }
         // stará poloha z paměti (hned po startu GPS) se zahodí
@@ -257,6 +259,11 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if v >= 0 { lastFix = Date() }
         if acc <= 50 {
             coord = l.coordinate
+            // pro otevření mapy dřív, než GPS chytne signál
+            if Date().timeIntervalSince(posSaved) > 10 {
+                posSaved = Date()
+                UserDefaults.standard.set([l.coordinate.latitude, l.coordinate.longitude], forKey: "lastPos")
+            }
             onFix?(l.coordinate)
             if l.course >= 0 && v >= 3 { course = l.course }
             if active && acc <= 25 {

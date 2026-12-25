@@ -1716,9 +1716,17 @@ class MainActivity : Activity(), UiListener {
 
     inner class MapHost {
         @android.webkit.JavascriptInterface
-        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; homeSent = ""; mapWeb?.evaluateJavascript("PB(28)", null); updateMap() } }
+        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; homeSent = ""; mapWeb?.evaluateJavascript("PB(28)", null); showLastPos(); updateMap() } }
         @android.webkit.JavascriptInterface
         fun follow(v: Boolean) { runOnUiThread { setFollow(v) } }
+    }
+
+    private fun showLastPos() {
+        if (!Trip.lat.isNaN()) return
+        val p = prefs.getString("lastPos", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() } ?: return
+        if (p.size != 2) return
+        val z = prefs.getFloat("lastZoom", 17f).coerceIn(13f, 18f)
+        mapWeb?.evaluateJavascript("LP(${p[0]},${p[1]},$z)", null)
     }
 
     /** Kolik mapy nahoře zakrývá pokyn navigace. */
@@ -2853,6 +2861,9 @@ class MainActivity : Activity(), UiListener {
         RadarService.displayWanted = false
         RadarService.instance?.updateGps()
         try { unregisterReceiver(btReceiver) } catch (e: Exception) {}
+        if (mapReady && !Trip.lat.isNaN()) mapWeb?.evaluateJavascript("map.getZoom()") { r ->
+            r.toFloatOrNull()?.let { prefs.edit().putFloat("lastZoom", it).apply() }
+        }
         mapWeb?.onPause()
         super.onStop()
     }

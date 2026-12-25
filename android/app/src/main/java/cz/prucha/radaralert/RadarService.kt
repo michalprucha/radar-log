@@ -499,6 +499,8 @@ class RadarService : Service() {
 
     private fun baroFresh(): Boolean = !baroAlt.isNaN() && android.os.SystemClock.elapsedRealtime() - baroAt < 10000
 
+    private var posSaved = 0L
+
     private fun onFix(l: android.location.Location) {
         val now = System.currentTimeMillis()
         // stará poloha z paměti (hned po startu GPS) se zahodí
@@ -519,6 +521,11 @@ class RadarService : Service() {
         if (acc <= 50f) {
             Trip.lat = l.latitude
             Trip.lon = l.longitude
+            // pro otevření mapy dřív, než GPS chytne signál
+            if (now - posSaved > 10000) {
+                posSaved = now
+                prefs.edit().putString("lastPos", "${l.latitude},${l.longitude}").apply()
+            }
             if (Nav.active) {
                 Nav.update(l.latitude, l.longitude)
                 if (prefs.getBoolean("navVoice", true) && carCount == 0) Nav.nextSpeech(now)?.let { speak(it) }
