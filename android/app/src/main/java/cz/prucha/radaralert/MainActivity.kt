@@ -141,6 +141,8 @@ class MainActivity : Activity(), UiListener {
 
     private var updateChecked = false
     private var updateInfo: Updater.Info? = null
+    private val windows = ArrayList<java.lang.ref.WeakReference<android.app.Dialog>>()
+    private var awaitingResult = false
     private var noData = false
     private var alertOn = false
     private var statusStr = "Nepřipojeno"
@@ -1474,6 +1476,7 @@ class MainActivity : Activity(), UiListener {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        awaitingResult = false
         if (requestCode == 9 && resultCode == Activity.RESULT_OK && data?.data != null) {
             try {
                 val txt = contentResolver.openInputStream(data.data!!)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -1513,7 +1516,7 @@ class MainActivity : Activity(), UiListener {
     private var sbar = 0
 
     /** Okno přes celou obrazovku v barvách aplikace. */
-    private fun fullDialog() = android.app.Dialog(this, if (P.dark) R.style.RadarDark else R.style.RadarLight)
+    private fun fullDialog() = android.app.Dialog(this, if (P.dark) R.style.RadarDark else R.style.RadarLight).also { windows.add(java.lang.ref.WeakReference(it)) }
 
     private fun med(text: String, size: Float, color: Int): TextView = tv(text, size, color).also { it.typeface = MEDIUM }
 
@@ -2415,7 +2418,11 @@ class MainActivity : Activity(), UiListener {
         updRowTv = upd.sub
         val log = row(R.drawable.i_doc, "Záznam z radaru", "0 řádků") { showScreen(2) }
         logCountTv = log.sub
-        c.addView(group(upd, log, row(R.drawable.i_copy, "Kopírovat záznam", "") { copyLog() }), lp())
+        val auto = switchRow(R.drawable.i_rep, "Aktualizovat automaticky",
+            if (Build.VERSION.SDK_INT >= 31) "Nainstaluje se, když appku opustíš" else "Stáhne se sama, instalaci potvrdíš", "autoUpd") {
+            if (prefs.getBoolean("autoUpd", true)) { updateChecked = false; checkUpdate() }
+        }
+        c.addView(group(upd, auto, log, row(R.drawable.i_copy, "Kopírovat záznam", "") { copyLog() }), lp())
         c.addView(tv(versionText(), 14f, MUTED).also { it.gravity = Gravity.CENTER }, lp(20))
         return sv
     }
@@ -2507,17 +2514,30 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
+    private fun updSay(s: String) { statusTv.text = s; updRowTv.text = s }
+
     private fun doUpdate() {
         val info = updateInfo ?: return
-        fun say(s: String) { statusTv.text = s; updRowTv.text = s }
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            say("Povol instalaci z této aplikace a klepni znovu")
+            updSay("Povol instalaci z této aplikace a klepni znovu")
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 android.net.Uri.parse("package:$packageName")))
             return
         }
-        say("Stahuji aktualizaci…")
-        Updater.install(this, info.url) { say(it) }
+        updSay("Stahuji aktualizaci…")
+        Updater.download(applicationContext, info) { err ->
+            if (err != null) updSay("Aktualizace selhala: $err")
+            else Updater.install(applicationContext, info.build, false) { updSay(it) }
+        }
+    }
+
+    /** Smí se nainstalovat sama bez potvrzení. */
+    private fun silentUpdate(build: Int): Boolean =
+        Build.VERSION.SDK_INT >= 31 && packageManager.canRequestPackageInstalls() && prefs.getBoolean("autoUpd", true) && prefs.getInt("updManual", 0) != build
+
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (requestCode >= 0) awaitingResult = true
+        super.startActivityForResult(intent, requestCode, options)
     }
 
     private fun refresh() {
@@ -2684,7 +2704,14 @@ class MainActivity : Activity(), UiListener {
                 updateBtn.text = "Aktualizovat na build ${info.build}"
                 updateBtn.visibility = View.VISIBLE
                 updRowTv.text = "Build ${info.build} k dispozici"
+                if (prefs.getBoolean("autoUpd", true)) Updater.download(applicationContext, info) { err ->
+                    if (err == null) {
+                        updateBtn.text = "Nainstalovat build ${info.build}"
+                        updRowTv.text = "Build ${info.build} stažen, " + (if (silentUpdate(info.build)) "nainstaluje se po opuštění appky" else "klepni pro instalaci")
+                    }
+                }
             } else {
+                if (info != null) Updater.cleanup(this)
                 updRowTv.text = "Máš nejnovější"
             }
         }
@@ -2741,6 +2768,8 @@ class MainActivity : Activity(), UiListener {
 
     override fun onStart() {
         super.onStart()
+        Updater.foreground = true
+        Updater.cancel()
         RadarService.ui = this
         started = true
         try { registerReceiver(btReceiver, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) } catch (e: Exception) {}
@@ -2765,6 +2794,11 @@ class MainActivity : Activity(), UiListener {
     }
 
     override fun onStop() {
+        Updater.foreground = false
+        val up = updateInfo
+        // ne při otevřeném okně (rozdělaná trasa, stahování map) ani při výběru souboru
+        if (up != null && !isChangingConfigurations && !awaitingResult && silentUpdate(up.build) && Updater.file(this, up.build).exists() &&
+            windows.none { it.get()?.isShowing == true }) Updater.schedule(this, up.build)
         if (RadarService.ui === this) RadarService.ui = null
         started = false
         tickHandler.removeCallbacks(tick)
