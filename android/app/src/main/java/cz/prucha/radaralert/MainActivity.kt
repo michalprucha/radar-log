@@ -99,6 +99,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var offMapBtn: android.widget.ImageView
     private lateinit var mapCenter: android.widget.ImageView
     private lateinit var navVoiceBtn: android.widget.ImageView
+    private lateinit var navAllBtn: android.widget.ImageView
     private lateinit var navFullBtn: android.widget.ImageView
     private lateinit var fab: MBtn
     private lateinit var carCard: LinearLayout
@@ -1262,6 +1263,9 @@ class MainActivity : Activity(), UiListener {
         fun follow(v: Boolean) { runOnUiThread { setFollow(v) } }
     }
 
+    /** Kolik mapy nahoře zakrývá pokyn navigace. */
+    private fun navTopDp(): Int = ((navCard.bottom.takeIf { it > 0 } ?: dp(140)) / resources.displayMetrics.density).toInt() + 8
+
     private fun setFollow(v: Boolean) {
         mapFollow = v
         mapCenter.imageTintList = android.content.res.ColorStateList.valueOf(if (v) P.p else P.t)
@@ -1275,7 +1279,7 @@ class MainActivity : Activity(), UiListener {
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.60"
+        st.userAgentString = st.userAgentString + " RadarAlert/1.61"
         st.domStorageEnabled = true
         w.addJavascriptInterface(MapHost(), "Host")
         w.webViewClient = OfflineClient()
@@ -1304,6 +1308,7 @@ class MainActivity : Activity(), UiListener {
         offMapBtn.visibility = if (nv) View.GONE else View.VISIBLE
         navCard.visibility = if (nv) View.VISIBLE else View.GONE
         navVoiceBtn.visibility = navCard.visibility
+        navAllBtn.visibility = navCard.visibility
         navFullBtn.visibility = navCard.visibility
         val col = if (Trip.active) P.g else MUTED
         mapNote.text = note
@@ -1363,7 +1368,12 @@ class MainActivity : Activity(), UiListener {
                 w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true)", null)
             } else w.evaluateJavascript("Y()", null)
         }
-        if (pos) w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
+        if (pos) {
+            if (nv) {
+                val turn = if (Nav.off) -1 else Math.round(Nav.nextTurnM).toInt()
+                w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing},${if (has) Trip.speed else 0f},$turn,${navTopDp()})", null)
+            } else w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
+        }
         val t = Trip.trail
         if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
         if (t.size > mapSent) {
@@ -1478,7 +1488,7 @@ class MainActivity : Activity(), UiListener {
         val st = w.settings
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
-        st.userAgentString = st.userAgentString + " RadarAlert/1.60"
+        st.userAgentString = st.userAgentString + " RadarAlert/1.61"
         val sb = StringBuilder("R([")
         for ((i, p) in pts.withIndex()) { if (i > 0) sb.append(','); sb.append(p[0]).append(',').append(p[1]) }
         sb.append("])")
@@ -1721,8 +1731,10 @@ class MainActivity : Activity(), UiListener {
         mapCenter = mapBtn(R.drawable.i_loc, "Moje poloha", P.p) {
             setFollow(true)
             mapWeb?.evaluateJavascript("F()", null)
+            updateMap()
         }
-        for (b in listOf(offMapBtn, navFullBtn, navVoiceBtn, mapCenter))
+        navAllBtn = mapBtn(R.drawable.i_list, "Celá trasa", TXT) { mapWeb?.evaluateJavascript("OV(${navTopDp()})", null) }
+        for (b in listOf(offMapBtn, navFullBtn, navVoiceBtn, navAllBtn, mapCenter))
             side.addView(b, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(10) })
         bot.addView(side, LinearLayout.LayoutParams(WC, WC).also { it.gravity = Gravity.END; it.rightMargin = dp(16) })
         fab = MBtn(this).style(P.pc, P.opc, R.drawable.i_plan, 18)

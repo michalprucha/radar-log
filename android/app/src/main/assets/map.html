@@ -40,14 +40,58 @@ var me=L.marker([0,0],{interactive:false,keyboard:false,icon:L.divIcon({classNam
 var trail=L.polyline([],{color:'#3DDC97',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(map);
 var car=null;
 function setF(v){follow=v;if(window.Host)Host.follow(v)}
-map.on('dragstart',function(){setF(false)});
-function P(lat,lon,brg){
-  var ll=[lat,lon];
+map.on('dragstart',function(){endGo();ovEnd();setF(false)});
+/* Navigace: zoom podle rychlosti a odbočky, poloha posunutá proti směru jízdy. Ruční zoom má přednost. */
+var nv=null,man=false,ov=0,navB=null;
+function lerp(x,a){if(x<=a[0][0])return a[0][1];for(var i=1;i<a.length;i++)if(x<=a[i][0]){var q=a[i-1],w=a[i];return q[1]+(w[1]-q[1])*(x-q[0])/(w[0]-q[0])}return a[a.length-1][1]}
+/* přerušená animace musí dojet přes zoomend, jinak by se trasa rozjela s mapou */
+var anim=false;
+function endGo(){if(anim){anim=false;map._stop();map._moveEnd(true)}}
+function goTo(c,z){
+  var c0=map.getCenter(),z0=map.getZoom(),t0=Date.now(),D=900;
+  endGo();map._stop();anim=true;map._moveStart(true,true);
+  (function fr(){
+    var t=Math.min(1,(Date.now()-t0)/D),e=t<.5?2*t*t:1-2*(1-t)*(1-t);
+    if(t<1){map._flyToFrame=L.Util.requestAnimFrame(fr);map._move(L.latLng(c0.lat+(c.lat-c0.lat)*e,c0.lng+(c.lng-c0.lng)*e),z0+(z-z0)*e,{flyTo:true})}
+    else{anim=false;map._move(c,z)._moveEnd(true)}
+  })();
+}
+function nav(ll,brg,sp,turn,top){
+  if(!nv){nv={s:sp,x:0,y:0,z:null};man=false;map.options.zoomSnap=0}
+  nv.s+=(sp-nv.s)*.35;
+  if(brg>=0){var b=brg*Math.PI/180;nv.x+=(Math.sin(b)-nv.x)*.45;nv.y+=(-Math.cos(b)-nv.y)*.45}
+  if(!follow||ov||anim||(map.touchZoom&&map.touchZoom._zooming))return;
+  var S=map.getSize(),H=S.y-top-30,hx=S.x*.24,hy=H*.28;
+  var ahead=lerp(nv.s,[[15,200],[25,300],[35,450]]);
+  if(turn>=0)ahead=Math.max(100,Math.min(ahead,turn+60));
+  /* pixely před kolem k okraji: průměr svislého a vodorovného směru, ať zoom neskáče v zatáčkách */
+  var px=Math.sqrt((S.x/2+hx-20)*(H/2+hy));
+  var z=Math.log(156543.034*Math.cos(ll[0]*Math.PI/180)*px/ahead)/Math.LN2;
+  z=Math.max(14,Math.min(18,z));
+  if(man)nv.z=map.getZoom();else if(nv.z===null||Math.abs(z-nv.z)>.25)nv.z=z;
+  var m=map.project(ll,nv.z),c=map.unproject(L.point(m.x+nv.x*hx,m.y+nv.y*hy-(top+H/2-S.y/2)),nv.z);
+  if(Math.abs(map.getZoom()-nv.z)>.02)goTo(c,nv.z);else map.panTo(c,{animate:true,duration:.9,easeLinearity:1,noMoveStart:true});
+}
+function P(lat,lon,brg,sp,turn,top){
+  var ll=[lat,lon],n=sp!==undefined;
   if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,18)}
   me.setLatLng(ll);
   var c=me.getElement()&&me.getElement().querySelector('.cone');
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
+  if(n){nav(ll,brg,sp,turn,top);return}
+  if(nv){nv=null;man=false;ovEnd();endGo();map.options.zoomSnap=.5;if(follow)map.setView(ll,17,{animate:false})}
   if(follow)map.panTo(ll,{animate:true,duration:.6});
+}
+map.getContainer().addEventListener('touchstart',function(e){if(nv&&e.touches.length>1){man=true;endGo()}},{passive:true,capture:true});
+map.on('dblclick',function(){if(nv)man=true});
+/* celá trasa na 10 s, pak se mapa vrátí k poloze */
+function ovEnd(){if(ov){clearTimeout(ov);ov=0}}
+function OV(top){
+  if(!navB)return;
+  if(ov){F();return}
+  setF(false);endGo();map._stop();
+  map.fitBounds(navB,{paddingTopLeft:[30,top+20],paddingBottomRight:[70,50],animate:false});
+  ov=setTimeout(function(){if(ov)F()},10000);
 }
 var raw=[];
 function ch(p,n){for(var k=0;k<n;k++){if(p.length<3)return p;var q=[p[0]];for(var i=0;i<p.length-1;i++){var a=p[i],b=p[i+1];q.push([.75*a[0]+.25*b[0],.75*a[1]+.25*b[1]],[.25*a[0]+.75*b[0],.25*a[1]+.75*b[1]])}q.push(p[p.length-1]);p=q}return p}
@@ -59,7 +103,7 @@ function C(lat,lon){
   if(!car)car=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
   else car.setLatLng([lat,lon]);
 }
-function F(){setF(true);if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
+function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
 var routeLine=null;
 function R(a){
   var ll=[];for(var i=0;i+1<a.length;i+=2)ll.push([a[i],a[i+1]]);
@@ -94,6 +138,7 @@ function ZS(runs,nf){
   var all=[];runs.forEach(function(r){for(var i=1;i+1<r.length;i+=2)all.push([r[i],r[i+1]])});
   var g=L.layerGroup();
   var cas=L.polyline(all,{color:'#0E1420',weight:11,opacity:.85,lineCap:'round',lineJoin:'round'});
+  navB=cas.getBounds();
   g.addLayer(cas);
   var ei=all.length-1,isLoop=false;
   if(all.length>1&&map.distance(all[0],all[all.length-1])<150){isLoop=true;var md=0;for(var k=0;k<all.length;k++){var dd=map.distance(all[0],all[k]);if(dd>md){md=dd;ei=k}}
