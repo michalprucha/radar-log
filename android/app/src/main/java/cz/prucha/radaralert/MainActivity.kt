@@ -96,6 +96,14 @@ class MainActivity : Activity(), UiListener {
     private lateinit var navIv: android.widget.ImageView
     private lateinit var navBig: TextView
     private lateinit var navSub: TextView
+    private lateinit var homeBtn: android.widget.ImageView
+    private var homeSent = ""
+    private var homeOpen = false
+    private var homeBusy = false
+    private var homeRetryAt = 0L
+    private var homeGps: (() -> Unit)? = null      // okno domova čeká na polohu
+    private var homeCar: ((String) -> Unit)? = null // pruh s autem v náhledu trasy domů
+    private var homeRows: (() -> Unit)? = null
     private lateinit var offMapBtn: android.widget.ImageView
     private lateinit var mapCenter: android.widget.ImageView
     private lateinit var navVoiceBtn: android.widget.ImageView
@@ -242,6 +250,20 @@ class MainActivity : Activity(), UiListener {
         val me = doubleArrayOf(Trip.lat, Trip.lon)
         val prof = Nav.profile
         val fb = Nav.fallback
+        if (Home.navigating()) {
+            Thread {
+                try {
+                    val r = BRouter.route(listOf(me, Home.pos ?: Nav.pts.last()), prof, fb)
+                    runOnUiThread { rerouting = false; if (Nav.active) Nav.replace(r); updateMap() }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        rerouting = false
+                        android.widget.Toast.makeText(this, "Přepočet se nepovedl: " + (if (Home.offline(e)) "bez internetu" else e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+            return
+        }
         Thread {
             try {
                 val r = BRouter.route(listOf(me, doubleArrayOf(target[0], target[1])), prof, fb)
@@ -296,6 +318,7 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun startRoute(r: BRouter.Result, name: String, prof: String, fb: String?) {
+        Home.guide = false
         Nav.start(r, name, prof, fb)
         if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
         if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
@@ -621,6 +644,341 @@ class MainActivity : Activity(), UiListener {
         dlg.show()
     }
 
+    /** Hledání místa podle textu, výsledky v seznamu. */
+    private fun findPlace(ed: android.widget.EditText, title: String, say: (String) -> Unit, open: () -> Boolean, pick: (Geocoder.Hit) -> Unit) {
+        val q = ed.text.toString().trim()
+        if (q.isEmpty()) return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(ed.windowToken, 0)
+        say("Hledám „$q“…")
+        val near = if (!Trip.lat.isNaN()) doubleArrayOf(Trip.lat, Trip.lon) else null
+        Thread {
+            try {
+                val r = Geocoder.search(q, near)
+                runOnUiThread {
+                    if (!open()) return@runOnUiThread
+                    if (r.isEmpty()) { say("Nic jsem nenašel. Zkus jiný název."); return@runOnUiThread }
+                    say(title + " ze seznamu.")
+                    AlertDialog.Builder(this).setTitle(title)
+                        .setItems(r.map { it.label }.toTypedArray()) { _, i -> pick(r[i]) }
+                        .setNegativeButton("Zrušit", null).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { say("Hledání se nepovedlo: " + (if (Home.offline(e)) "bez internetu" else e.message ?: e.javaClass.simpleName)) }
+            }
+        }.start()
+    }
+
+    private fun homeWeb(host: Any): android.webkit.WebView {
+        val w = android.webkit.WebView(this)
+        w.setBackgroundColor(P.bg)
+        val st = w.settings
+        @Suppress("SetJavaScriptEnabled")
+        st.javaScriptEnabled = true
+        st.domStorageEnabled = true
+        st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
+        st.userAgentString = st.userAgentString + " RadarAlert/1.65"
+        w.addJavascriptInterface(host, "Host")
+        w.webViewClient = OfflineClient()
+        w.loadUrl("file:///android_asset/map.html?pick" + vq("&"))
+        return w
+    }
+
+    /** Okno: mapa nahoře, panel dole přes její spodní okraj. */
+    private fun homeWindow(dlg: android.app.Dialog, mapBox: View, panel: LinearLayout) {
+        val col = vbox()
+        col.setBackgroundColor(P.bg)
+        col.addView(mapBox, LinearLayout.LayoutParams(MW, 0, 1f))
+        val sh = vbox()
+        sh.background = shape(P.bg, 28, 28, 0, 0)
+        sh.gravity = Gravity.CENTER_HORIZONTAL
+        sh.elevation = dp(6).toFloat()
+        sh.isClickable = true
+        panel.setPadding(dp(16), dp(22), dp(16), dp(20))
+        sh.addView(panel, lp())
+        col.addView(sh, LinearLayout.LayoutParams(MW, WC).also { it.topMargin = -dp(28) })
+        dlg.setContentView(col)
+        dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+    }
+
+    private fun toast(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
+
+    /** Tlačítko Domů na mapě. */
+    private fun goHome() {
+        if (Home.pos == null) { showHomeSetup { if (mode == 3 && !Trip.lat.isNaN() && Home.distM(Trip.lat, Trip.lon) >= Home.NEAR_M) showHomePreview() }; return }
+        if (Trip.lat.isNaN()) { toast("Ještě nemám polohu z GPS. Zkus to za chvíli."); return }
+        if (Home.distM(Trip.lat, Trip.lon) < Home.NEAR_M) { toast("Už jsi doma."); return }
+        showHomePreview()
+    }
+
+    private fun showHomeSetup(done: () -> Unit = {}) {
+        val dlg = fullDialog()
+        var ready = false
+        val box = android.widget.FrameLayout(this)
+        lateinit var w: android.webkit.WebView
+        class H {
+            @android.webkit.JavascriptInterface fun pickReady() {
+                runOnUiThread {
+                    ready = true
+                    val h = Home.pos
+                    val js = if (h != null) "GO(${h[0]},${h[1]},17)" else if (!Trip.lat.isNaN()) "GO(${Trip.lat},${Trip.lon},17)" else "GO(49.8,15.5,7)"
+                    w.evaluateJavascript("PB(28);$js;RD()", null)
+                }
+            }
+            @android.webkit.JavascriptInterface fun moved() {}
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+        }
+        w = homeWeb(H())
+        box.addView(w, android.widget.FrameLayout.LayoutParams(MW, MW))
+        val pin = android.widget.ImageView(this)
+        pin.setImageResource(R.drawable.home_pin)
+        // špička špendlíku je přesně uprostřed mapy
+        pin.translationY = -dp(66) * (49f / 51f - 0.5f)
+        box.addView(pin, android.widget.FrameLayout.LayoutParams(dp(52), dp(66), Gravity.CENTER))
+
+        val top = MaxCol(this)
+        val bar = hbox()
+        bar.setPadding(dp(12), dp(12), dp(12), 0)
+        bar.addView(mapBtn(R.drawable.i_back, "Zpět", TXT) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val ed = android.widget.EditText(this)
+        ed.hint = "Hledat adresu"
+        ed.setHintTextColor(MUTED)
+        ed.setTextColor(TXT)
+        ed.textSize = 16f
+        ed.isSingleLine = true
+        ed.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        ed.setPadding(dp(18), 0, dp(18), 0)
+        ed.background = bg(P.bg, 24)
+        ed.elevation = dp(4).toFloat()
+        bar.addView(ed, LinearLayout.LayoutParams(0, dp(48), 1f).also { it.leftMargin = dp(8) })
+        top.addView(bar)
+        box.addView(top, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        val panel = MaxCol(this)
+        panel.addView(med("Kde je domov?", 24f, TXT))
+        val base = "Posuň mapu tak, aby špendlík ukazoval na tvůj dům. Poloha se uloží jen v tomhle telefonu."
+        val st = tv(base, 15f, MUTED)
+        panel.addView(st, lp(4))
+        fun search() = findPlace(ed, "Vyber adresu", { if (dlg.isShowing) st.text = it }, { dlg.isShowing }) { h ->
+            st.text = "Zkontroluj, že špendlík míří na tvůj dům, a ulož."
+            w.evaluateJavascript("GO(${h.lat},${h.lon},18)", null)
+        }
+        ed.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { search(); true } else false }
+        val sb = mapBtn(R.drawable.i_search, "Hledat", TXT) { search() }
+        bar.addView(sb, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.leftMargin = dp(8) })
+        val here = MBtn(this).style(P.sc, P.osc, R.drawable.i_loc)
+        here.text = "Použít moji polohu"
+        fun useHere() {
+            if (Trip.lat.isNaN()) { st.text = "Hledám GPS signál…"; homeGps = { useHere() }; return }
+            homeGps = null
+            st.text = "Špendlík je na tvojí poloze. Zkontroluj ho a ulož."
+            w.evaluateJavascript("GO(${Trip.lat},${Trip.lon},18)", null)
+        }
+        here.setOnClickListener {
+            if (hasLocPerm()) { homeOpen = true; applyMode(); useHere() }
+            else {
+                homeGps = { useHere() }
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 4)
+            }
+        }
+        panel.addView(here, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(16) })
+        val save = MBtn(this).style(P.p, P.op, R.drawable.i_house)
+        save.text = "Uložit domov"
+        save.setOnClickListener {
+            if (!ready) return@setOnClickListener
+            w.evaluateJavascript("map.getZoom()+','+map.getCenter().lat+','+map.getCenter().lng") { res ->
+                val p = res.replace("\"", "").split(",")
+                val la = p.getOrNull(1)?.toDoubleOrNull()
+                val lo = p.getOrNull(2)?.toDoubleOrNull()
+                if (la == null || lo == null) return@evaluateJavascript
+                // z dálky by se domov uložil o stovky metrů vedle
+                if ((p[0].toDoubleOrNull() ?: 0.0) < 14.0) { st.text = "Přibliž mapu, ať je vidět tvoje ulice."; return@evaluateJavascript }
+                Home.save(prefs, la, lo)
+                homeRows?.invoke()
+                dlg.dismiss()
+                updateMap()
+                android.widget.Toast.makeText(this, "Domov uložen", android.widget.Toast.LENGTH_SHORT).show()
+                done()
+            }
+        }
+        panel.addView(save, LinearLayout.LayoutParams(MW, dp(60)).also { it.topMargin = dp(8) })
+        homeWindow(dlg, box, panel)
+        dlg.setOnDismissListener { homeGps = null; homeOpen = false; applyMode(); w.destroy() }
+        dlg.show()
+    }
+
+    /** Náhled trasy domů z aktuální polohy. */
+    private fun showHomePreview() {
+        val home = Home.pos ?: return
+        val me = doubleArrayOf(Trip.lat, Trip.lon)
+        val other = Nav.active
+        val dlg = fullDialog()
+        var seq = 0
+        var ready = false
+        var res: BRouter.Result? = null
+        val box = android.widget.FrameLayout(this)
+        lateinit var w: android.webkit.WebView
+        fun draw() {
+            val r = res ?: return
+            if (ready) w.evaluateJavascript("ZH(" + BRouter.runsJs(r) + ")", null)
+        }
+        class H {
+            @android.webkit.JavascriptInterface fun pickReady() {
+                runOnUiThread {
+                    ready = true
+                    w.evaluateJavascript("PB(28);follow=false;P(${me[0]},${me[1]},-1);H(${home[0]},${home[1]});FH()", null)
+                    draw()
+                }
+            }
+            @android.webkit.JavascriptInterface fun moved() {}
+            @android.webkit.JavascriptInterface fun ready() {}
+            @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
+        }
+        w = homeWeb(H())
+        box.addView(w, android.widget.FrameLayout.LayoutParams(MW, MW))
+        val top = MaxCol(this)
+        top.setPadding(dp(12), dp(12), dp(12), 0)
+        top.addView(mapBtn(R.drawable.i_back, "Zpět", TXT) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val car = tv("", 20f, Color.WHITE, true)
+        car.setPadding(dp(18), dp(14), dp(18), dp(14))
+        car.background = bg(P.alert, 24)
+        car.visibility = View.GONE
+        top.addView(car, lp(10))
+        box.addView(top, android.widget.FrameLayout.LayoutParams(MW, WC, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        homeCar = { t -> car.text = t; car.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
+
+        val panel = MaxCol(this)
+        val hd = hbox()
+        hd.addView(dot(R.drawable.i_house), LinearLayout.LayoutParams(dp(44), dp(44)).also { it.rightMargin = dp(14) })
+        val ht = vbox()
+        ht.addView(med(if (other) "Jet rovnou domů?" else "Domů", 24f, TXT))
+        val st = tv("", 14f, MUTED)
+        ht.addView(st)
+        hd.addView(ht, LinearLayout.LayoutParams(0, WC, 1f))
+        panel.addView(hd)
+        val sr = LinearLayout(this)
+        val vals = ArrayList<TextView>()
+        for ((i, n) in listOf("délka", "odhad", "stoupání").withIndex()) {
+            val b = vbox()
+            b.setPadding(dp(14), dp(10), dp(8), dp(10))
+            b.background = bg(P.c, 18)
+            val v = tv("–", 24f, TXT, true)
+            v.maxLines = 1
+            vals.add(v)
+            b.addView(v)
+            b.addView(tv(n, 14f, MUTED))
+            sr.addView(b, LinearLayout.LayoutParams(0, WC, 1f).also { if (i > 0) it.leftMargin = dp(8) })
+        }
+        panel.addView(sr, lp(16))
+        val go = MBtn(this)
+        go.text = "Jet domů"
+        val pills = LinearLayout(this)
+        val pv = ArrayList<TextView>()
+        fun style() {
+            for ((i, p) in pv.withIndex()) {
+                val on = i == Home.prof
+                p.setTextColor(if (on) P.osc else MUTED)
+                p.background = if (on) bg(P.sc, 12) else bg(P.bg, 12, BORDER)
+            }
+            go.style(if (res != null) P.p else P.h, if (res != null) P.op else MUTED, R.drawable.i_house)
+        }
+        fun compute() {
+            val my = ++seq
+            val i = Home.prof
+            res = null
+            for (v in vals) v.text = "–"
+            st.text = "Počítám trasu…"
+            style()
+            Thread {
+                try {
+                    val r = Home.route(me, i)
+                    runOnUiThread {
+                        if (my != seq || !dlg.isShowing) return@runOnUiThread
+                        res = r
+                        vals[0].text = num1(r.lengthM / 1000.0) + " km"
+                        vals[1].text = hms(Math.round(r.timeS / 60.0).toInt())
+                        vals[2].text = "↑ " + Math.round(r.ascentM) + " m"
+                        st.text = "Z tvé aktuální polohy" + (if (r.fellBack) ", tenhle typ server nemá, použit Trek" else "")
+                        style()
+                        draw()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (my != seq || !dlg.isShowing) return@runOnUiThread
+                        if (!Home.offline(e)) { st.text = "Trasu se nepodařilo spočítat. Zkus jiný typ. " + (e.message ?: ""); return@runOnUiThread }
+                        if (!other) { dlg.dismiss(); startGuide(); return@runOnUiThread }
+                        st.text = "Bez internetu trasu spočítat nejde."
+                        AlertDialog.Builder(this).setTitle("Bez internetu").setMessage("Trasu domů teď spočítat nejde. Můžu ukazovat směr a vzdálenost vzdušnou čarou. Navigace po trase „${Nav.name}“ tím skončí.")
+                            .setPositiveButton("Ukázat směr domů") { _, _ -> dlg.dismiss(); Nav.stop(); startGuide() }
+                            .setNegativeButton("Pokračovat v trase") { _, _ -> dlg.dismiss() }.show()
+                    }
+                }
+            }.start()
+        }
+        for (i in Home.PROF_NAMES.indices) {
+            val p = tv(Home.PROF_NAMES[i], 15f, MUTED, true)
+            p.setPadding(dp(16), dp(11), dp(16), dp(11))
+            p.setOnClickListener { if (i != Home.prof || res == null) { Home.saveProf(prefs, i); homeRows?.invoke(); compute() } }
+            pv.add(p)
+            pills.addView(p, LinearLayout.LayoutParams(WC, WC).also { it.rightMargin = dp(8) })
+        }
+        val ps = android.widget.HorizontalScrollView(this)
+        ps.isHorizontalScrollBarEnabled = false
+        ps.addView(pills)
+        panel.addView(ps, lp(14))
+        if (other) panel.addView(tv("Navigace po trase „${Nav.name}“ skončí. " + (if (Trip.active) "Jízda se počítá dál." else "Uložené trasy zůstanou v Moje trasy."), 14f, MUTED), lp(12))
+        go.setOnClickListener {
+            val r = res ?: return@setOnClickListener
+            dlg.dismiss()
+            startRoute(r, Home.NAME, r.profile, Home.PROFS[Home.prof].second)
+        }
+        panel.addView(go, LinearLayout.LayoutParams(MW, dp(64)).also { it.topMargin = dp(16) })
+        if (other) {
+            val keep = MBtn(this).style(P.sc, P.osc)
+            keep.text = "Pokračovat v trase"
+            keep.setOnClickListener { dlg.dismiss() }
+            panel.addView(keep, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(8) })
+        }
+        homeWindow(dlg, box, panel)
+        dlg.setOnDismissListener { seq++; homeCar = null; w.destroy() }
+        dlg.show()
+        compute()
+        updateMap()
+    }
+
+    private fun startGuide() {
+        if (Trip.lat.isNaN() || Home.pos == null) return
+        Home.guide = true
+        homeRetryAt = System.currentTimeMillis()
+        if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Bez internetu, ukazuju směr domů")
+        updateMap()
+        mapWeb?.evaluateJavascript("FH(170)", null)
+    }
+
+    /** Ukazatel směru běží: zkusí znovu spočítat trasu a rovnou ji spustí. */
+    private fun retryHome(manual: Boolean) {
+        if (homeBusy || !Home.guide || Trip.lat.isNaN()) return
+        homeBusy = true
+        homeRetryAt = System.currentTimeMillis()
+        val me = doubleArrayOf(Trip.lat, Trip.lon)
+        val i = Home.prof
+        if (manual) updateMap()
+        Thread {
+            var r: BRouter.Result? = null
+            var err = ""
+            try { r = Home.route(me, i) } catch (e: Exception) { err = if (Home.offline(e)) "Pořád bez internetu." else "Trasu se nepodařilo spočítat." }
+            runOnUiThread {
+                homeBusy = false
+                val x = r
+                if (!Home.guide || isDestroyed) return@runOnUiThread
+                if (x != null) startRoute(x, Home.NAME, x.profile, Home.PROFS[i].second)
+                else { if (manual) toast(err); updateMap() }
+            }
+        }.start()
+    }
+
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun showPlanner(edit: Plans.Plan? = null) {
         val ed = edit?.let { Plans.waypoints(it) }
@@ -633,9 +991,8 @@ class MainActivity : Activity(), UiListener {
         st.javaScriptEnabled = true
         st.cacheMode = android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
         st.userAgentString = st.userAgentString + " RadarAlert/1.44"
-        val profs = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null,
-            "fastbike-lowtraffic" to "trekking", "fastbike-verylowtraffic" to "trekking", "safety" to "trekking")
-        val names = listOf("Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné")
+        val profs = Home.PROFS
+        val names = Home.PROF_NAMES
         var prof = Math.max(0, profs.indexOfFirst { it.first == edit?.profile })
         var base: List<DoubleArray>? = null
         var loop = ed?.second ?: false
@@ -826,31 +1183,10 @@ class MainActivity : Activity(), UiListener {
         sEdit.setPadding(dp(14), dp(10), dp(14), dp(10))
         sEdit.background = bg(P.bg, 24, BORDER)
         fun doSearch() {
-            val q = sEdit.text.toString().trim()
-            if (q.isEmpty()) return
-            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(sEdit.windowToken, 0)
-            status.text = "Hledám „" + q + "“…"
-            val near = if (!Trip.lat.isNaN()) doubleArrayOf(Trip.lat, Trip.lon) else null
-            Thread {
-                try {
-                    val r = Geocoder.search(q, near)
-                    runOnUiThread {
-                        if (!dlg.isShowing) return@runOnUiThread
-                        if (r.isEmpty()) { status.text = "Nic jsem nenašel. Zkus jiný název."; return@runOnUiThread }
-                        status.text = "Vyber cíl ze seznamu."
-                        AlertDialog.Builder(this)
-                            .setTitle("Vyber cíl")
-                            .setItems(r.map { it.label }.toTypedArray()) { _, i ->
-                                destName = r[i].short
-                                w.evaluateJavascript("D(${r[i].lat},${r[i].lon})", null)
-                            }
-                            .setNegativeButton("Zrušit", null)
-                            .show()
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { status.text = "Hledání se nepovedlo: " + (e.message ?: e.javaClass.simpleName) }
-                }
-            }.start()
+            findPlace(sEdit, "Vyber cíl", { if (dlg.isShowing) status.text = it }, { dlg.isShowing }) { h ->
+                destName = h.short
+                w.evaluateJavascript("D(${h.lat},${h.lon})", null)
+            }
         }
         sEdit.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { doSearch(); true } else false }
         val sBtn = tv("Hledat", 14f, P.op, true)
@@ -1232,7 +1568,7 @@ class MainActivity : Activity(), UiListener {
     }
 
     private fun applyMode() {
-        RadarService.displayWanted = started && (mode == 1 || mode == 3)
+        RadarService.displayWanted = started && (mode == 1 || mode == 3 || homeOpen)
         RadarService.instance?.updateGps()
         if (Nav.active && !lastNavActive) navFull = true
         lastNavActive = Nav.active
@@ -1291,7 +1627,7 @@ class MainActivity : Activity(), UiListener {
 
     inner class MapHost {
         @android.webkit.JavascriptInterface
-        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; mapWeb?.evaluateJavascript("PB(28)", null); updateMap() } }
+        fun ready() { runOnUiThread { mapReady = true; mapSent = 0; navSent = -1; homeSent = ""; mapWeb?.evaluateJavascript("PB(28)", null); updateMap() } }
         @android.webkit.JavascriptInterface
         fun follow(v: Boolean) { runOnUiThread { setFollow(v) } }
     }
@@ -1335,14 +1671,24 @@ class MainActivity : Activity(), UiListener {
             else -> "Hledám GPS signál…"
         }
         val nv = Nav.active
+        if (nv) Home.guide = false
+        if (Home.guide && pos && Home.distM(Trip.lat, Trip.lon) < Home.NEAR_M) {
+            Home.guide = false
+            toast("Jsi doma.")
+            if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Jsi doma")
+        }
+        val gd = Home.guide
+        if (gd && pos && System.currentTimeMillis() - homeRetryAt > 20000) retryHome(false)
+        homeBtn.visibility = if (gd || Home.navigating()) View.GONE else View.VISIBLE
         freeBox.visibility = if (nv) View.GONE else View.VISIBLE
         navBox.visibility = if (nv) View.VISIBLE else View.GONE
-        fab.visibility = if (nv) View.GONE else View.VISIBLE
+        fab.visibility = if (nv || gd) View.GONE else View.VISIBLE
         offMapBtn.visibility = if (nv) View.GONE else View.VISIBLE
-        navCard.visibility = if (nv) View.VISIBLE else View.GONE
-        navVoiceBtn.visibility = navCard.visibility
-        navAllBtn.visibility = navCard.visibility
-        navFullBtn.visibility = navCard.visibility
+        navCard.visibility = if (nv || gd) View.VISIBLE else View.GONE
+        navVoiceBtn.visibility = if (nv) View.VISIBLE else View.GONE
+        navAllBtn.visibility = navVoiceBtn.visibility
+        navFullBtn.visibility = navVoiceBtn.visibility
+        navIv.rotation = 0f
         val col = if (Trip.active) P.g else MUTED
         mapNote.text = note
         mapNote.setTextColor(col)
@@ -1350,7 +1696,7 @@ class MainActivity : Activity(), UiListener {
         navNote.setTextColor(col)
         mapSpeedTv.text = sp
         mapTitle.text = if (Trip.active) Trip.kmText() + " km" else "Volná jízda"
-        styleTrip(mapTripBtn, nv)
+        if (!gd) styleTrip(mapTripBtn, nv)
         if (nv) {
             planBtn.text = "Ukončit navigaci"
             planBtn.style(P.e, P.oe, R.drawable.i_x)
@@ -1382,6 +1728,25 @@ class MainActivity : Activity(), UiListener {
                 navBig.text = Nav.distText(Nav.nextTurnM)
                 navSub.text = Nav.turnText(t)
             }
+        } else if (gd) {
+            mapTitle.text = "Bez internetu"
+            mapNote.text = "Trasu teď spočítat nejde. Šipka ukazuje směr k domovu. Až bude signál, trasa se dopočítá sama."
+            mapNote.setTextColor(MUTED)
+            mapTripBtn.text = if (homeBusy) "Zkouším…" else "Zkusit znovu"
+            mapTripBtn.style(P.sc, P.osc, R.drawable.i_rep)
+            planBtn.text = "Ukončit"
+            planBtn.style(P.e, P.oe, R.drawable.i_x)
+            navCard.background = shape(0xFF5B2A99.toInt(), 28)
+            navBig.text = if (pos) Nav.distText(Home.distM(Trip.lat, Trip.lon)) else "–"
+            if (pos && Trip.bearing >= 0f) {
+                val rel = Home.relative(Trip.lat, Trip.lon, Trip.bearing.toDouble())
+                navIv.setImageResource(R.drawable.i_dir)
+                navIv.rotation = rel.toFloat()
+                navSub.text = "Vzdušnou čarou domů, " + Home.side(rel)
+            } else {
+                navIv.setImageResource(R.drawable.i_house)
+                navSub.text = if (pos) "Rozjeď se, ať poznám směr" else "Hledám GPS signál…"
+            }
         } else {
             planBtn.text = "Moje trasy"
             planBtn.style(P.sc, P.osc, R.drawable.i_book)
@@ -1392,8 +1757,12 @@ class MainActivity : Activity(), UiListener {
             carTv.text = if (n > 1) "Auta za tebou ($n)" else "Auto za tebou"
             carDistTv.text = if (n == 1 && RadarService.carDist >= 0) RadarService.carDist.toString() + " m" else ""
         } else carCard.visibility = View.GONE
+        homeCar?.invoke(if (alertOn && n > 0) carTv.text.toString() + (if (carDistTv.text.isNotEmpty()) "  " + carDistTv.text else "") else "")
         val w = mapWeb
         if (w == null || !mapReady) return
+        val hp = Home.pos
+        val hk = if (hp == null) "H()" else "H(${hp[0]},${hp[1]},$gd)"
+        if (hk != homeSent) { homeSent = hk; w.evaluateJavascript(hk, null) }
         if (navSent != Nav.version) {
             navSent = Nav.version
             if (Nav.active) {
@@ -1753,6 +2122,8 @@ class MainActivity : Activity(), UiListener {
         // dole: tlačítko plánování, auto za tebou, panel
         val bot = vbox()
         val side = vbox()
+        homeBtn = mapBtn(R.drawable.i_house, "Domů", P.opc) { goHome() }
+        homeBtn.background = ripple(shape(P.pc, 16), P.opc)
         offMapBtn = mapBtn(R.drawable.i_down, "Offline mapy", TXT) { showOffline() }
         navFullBtn = mapBtn(R.drawable.i_shrink, "Zmenšit", TXT) { navFull = !navFull; applyMode() }
         navVoiceBtn = mapBtn(R.drawable.i_vol, "Hlasové pokyny", TXT) {
@@ -1767,7 +2138,7 @@ class MainActivity : Activity(), UiListener {
             updateMap()
         }
         navAllBtn = mapBtn(R.drawable.i_list, "Celá trasa", TXT) { mapWeb?.evaluateJavascript("OV(${navTopDp()})", null) }
-        for (b in listOf(offMapBtn, navFullBtn, navVoiceBtn, navAllBtn, mapCenter))
+        for (b in listOf(homeBtn, offMapBtn, navFullBtn, navVoiceBtn, navAllBtn, mapCenter))
             side.addView(b, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(10) })
         bot.addView(side, LinearLayout.LayoutParams(WC, WC).also { it.gravity = Gravity.END; it.rightMargin = dp(16) })
         fab = MBtn(this).style(P.pc, P.opc, R.drawable.i_plan, 18)
@@ -1825,9 +2196,9 @@ class MainActivity : Activity(), UiListener {
         inn.addView(navBox, lp())
         val br = LinearLayout(this)
         mapTripBtn = MBtn(this)
-        mapTripBtn.setOnClickListener { onTripButton() }
+        mapTripBtn.setOnClickListener { if (Home.guide) retryHome(true) else onTripButton() }
         planBtn = MBtn(this)
-        planBtn.setOnClickListener { if (Nav.active) { Nav.stop(); updateMap() } else showRoutes() }
+        planBtn.setOnClickListener { if (Home.guide) { Home.guide = false; updateMap(); mapWeb?.evaluateJavascript("F()", null) } else if (Nav.active) { Nav.stop(); updateMap() } else showRoutes() }
         br.addView(mapTripBtn, LinearLayout.LayoutParams(0, dp(56), 1f))
         br.addView(planBtn, LinearLayout.LayoutParams(0, dp(56), 1.15f).also { it.leftMargin = dp(8) })
         inn.addView(br, lp(16))
@@ -1908,6 +2279,24 @@ class MainActivity : Activity(), UiListener {
             switchRow(R.drawable.i_pause, "Automatická pauza", "Zastaví čas, když stojíš", "autoPause"),
             pickRow(R.drawable.i_home, "Po spuštění zobrazit", arrayOf("Radar", "Tacho"), { prefs.getInt("startView", 0).coerceIn(0, 1) }, { prefs.edit().putInt("startView", it).apply() })
         ), lp())
+        c.addView(section("Domov"))
+        val hb = vbox()
+        fun fillHome() {
+            hb.removeAllViews()
+            val set = Home.pos != null
+            val rs = arrayListOf(
+                row(R.drawable.i_house, "Domov", if (set) "Nastaveno, klepnutím změníš" else "Nenastaveno, klepnutím nastavíš") { showHomeSetup() },
+                pickRow(R.drawable.i_plan, "Trasa domů", Home.PROF_NAMES.toTypedArray(), { Home.prof }, { Home.saveProf(prefs, it) }))
+            if (set) rs.add(row(R.drawable.i_trash, "Smazat domov", "") {
+                AlertDialog.Builder(this).setTitle("Smazat domov?").setMessage("Poloha domova se z telefonu smaže.")
+                    .setPositiveButton("Smazat") { _, _ -> Home.clear(prefs); fillHome(); updateMap() }
+                    .setNegativeButton("Zrušit", null).show()
+            })
+            hb.addView(group(*rs.toTypedArray()), lp())
+        }
+        homeRows = { fillHome() }
+        fillHome()
+        c.addView(hb, lp())
         c.addView(section("Zobrazení a mapa"))
         c.addView(group(
             pickRow(R.drawable.i_sun, "Vzhled", arrayOf("Tmavý", "Světlý", "Podle telefonu"), { prefs.getInt("look", 0).coerceIn(0, 2) }, {
@@ -1985,6 +2374,7 @@ class MainActivity : Activity(), UiListener {
         Trip.dir = filesDir
         OfflineMaps.dir = java.io.File(filesDir, "offline")
         Nav.load()
+        Home.load(prefs)
         Trip.load(prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
@@ -2243,6 +2633,11 @@ class MainActivity : Activity(), UiListener {
             if (hasLocPerm()) setMode(if (pendingMode > 0) pendingMode else 1) else android.widget.Toast.makeText(this, "Tacho a mapa potřebují polohu", android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        if (code == 4) {
+            if (hasLocPerm()) { homeOpen = true; applyMode(); homeGps?.invoke() }
+            else { homeGps = null; toast("Bez povolení polohy najdi domov na mapě nebo přes adresu.") }
+            return
+        }
         val bt = if (Build.VERSION.SDK_INT >= 31) {
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         } else {
@@ -2329,6 +2724,7 @@ class MainActivity : Activity(), UiListener {
 
     override fun onGps() {
         updateSpeed()
+        if (!Trip.lat.isNaN()) homeGps?.invoke()
     }
 
 

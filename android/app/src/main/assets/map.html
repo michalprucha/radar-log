@@ -30,6 +30,8 @@ if(!base)L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:1
 map.on('moveend',function(){if(window.Host&&Host.moved)Host.moved()});
 function RB(l,t,r,b){var a=map.containerPointToLatLng([l,t]),c=map.containerPointToLatLng([r,b]);return a.lng+','+c.lat+','+c.lng+','+a.lat}
 function GO(la,lo,z){map.setView([la,lo],z,{animate:false})}
+/* po otevření okna: mapa se dokreslí, i když se podklad načetl až po nastavení polohy */
+function RD(){[500,1500,3500].forEach(function(t){setTimeout(function(){if(map.dragging&&map.dragging.moving())return;map.invalidateSize();map.setView(map.getCenter(),map.getZoom(),{animate:false})},t)})}
 function FB(w,s,e,n,l,t,r,b){var W=document.documentElement.clientWidth,H=document.documentElement.clientHeight;map.fitBounds([[s,w],[n,e]],{paddingTopLeft:[l,t],paddingBottomRight:[W-r,H-b],animate:false})}
 function PB(n){document.querySelectorAll('.leaflet-bottom').forEach(function(e){e.style.marginBottom=n+'px'})}
 function B(){var b=map.getBounds();return b.getWest()+','+b.getSouth()+','+b.getEast()+','+b.getNorth()}
@@ -75,7 +77,7 @@ function nav(ll,brg,sp,turn,top){
 function P(lat,lon,brg,sp,turn,top){
   var ll=[lat,lon],n=sp!==undefined;
   if(!hasPos){hasPos=true;me.addTo(map);map.setView(ll,18)}
-  me.setLatLng(ll);
+  me.setLatLng(ll);hLine();
   var c=me.getElement()&&me.getElement().querySelector('.cone');
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
   if(n){nav(ll,brg,sp,turn,top);return}
@@ -104,6 +106,19 @@ function C(lat,lon){
   else car.setLatLng([lat,lon]);
 }
 function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
+/* domov: značka, čára vzdušnou cestou bez internetu */
+var hm=null,hl=null;
+var hIc='<svg width="40" height="51" viewBox="0 0 40 51"><path d="M20 49C15 41 2 34 2 20A18 18 0 1 1 38 20C38 34 25 41 20 49Z" fill="#7A3FC4" stroke="#fff" stroke-width="3"/><path d="M11 20L20 12L29 20M14 18.5V28H26V18.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function H(la,lo,g){
+  if(hm){map.removeLayer(hm);hm=null}
+  if(hl){map.removeLayer(hl);hl=null}
+  if(la===undefined)return;
+  hm=L.marker([la,lo],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[40,51],iconAnchor:[20,49],html:hIc})}).addTo(map);
+  if(g){hl=L.polyline([],{color:'#7A3FC4',weight:5,dashArray:'2 12',lineCap:'round'}).addTo(map);hLine()}
+}
+function hLine(){if(hl&&hasPos)hl.setLatLngs([me.getLatLng(),hm.getLatLng()])}
+function FH(t){if(!hm||!hasPos)return;setF(false);endGo();map.fitBounds([me.getLatLng(),hm.getLatLng()],{paddingTopLeft:[50,t||120],paddingBottomRight:[80,60],animate:false})}
+function ZH(runs){pfit=false;ZS(runs);map.fitBounds(navB.extend(hm.getLatLng()).extend(me.getLatLng()),{paddingTopLeft:[50,90],paddingBottomRight:[50,60],animate:false})}
 var routeLine=null;
 function R(a){
   var ll=[];for(var i=0;i+1<a.length;i+=2)ll.push([a[i],a[i+1]]);
