@@ -2611,8 +2611,8 @@ class MainActivity : Activity(), UiListener {
         val top = if (mode == 3 && navCard.visibility == View.VISIBLE && navCard.bottom > 0) navCard.bottom else sbar
         val bottom = if (mode == 3) sheet.height else 0
         val l = strip.layoutParams as android.widget.FrameLayout.LayoutParams
-        if (l.topMargin != top + dp(10) || l.bottomMargin != bottom + dp(12)) {
-            l.topMargin = top + dp(10)
+        if (l.topMargin != top + dp(16) || l.bottomMargin != bottom + dp(12)) {
+            l.topMargin = top + dp(16)
             l.bottomMargin = bottom + dp(12)
             strip.layoutParams = l
         }
