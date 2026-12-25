@@ -2176,7 +2176,7 @@ class MainActivity : Activity(), UiListener {
 
 
     private fun isConnected(s: String): Boolean =
-        s == "Radar běží" || s == "Spouštím radar…" || s.startsWith("Připojeno")
+        s == "Radar běží" || s == "Spouštím radar…" || s == "Z radaru nechodí data" || s.startsWith("Připojeno")
 
 
 

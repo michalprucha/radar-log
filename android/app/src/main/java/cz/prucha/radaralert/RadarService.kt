@@ -157,6 +157,7 @@ class RadarService : Service() {
 
     private val watch = object : Runnable {
         override fun run() {
+            if (instance !== this@RadarService) return
             val now = System.currentTimeMillis()
             val silent = now - lastData
             if (silent > 5000) {
@@ -362,11 +363,17 @@ class RadarService : Service() {
     override fun onDestroy() {
         try { unregisterReceiver(btRx) } catch (e: Exception) {}
         stopGps()
-        instance = null
+        // staré časovače nesmí přežít službu, jinak by hlásily „nechodí data“ vedle nově spuštěné
+        stopWatch()
+        cancelDisc()
+        main.removeCallbacksAndMessages(null)
+        linked = false
+        if (instance === this) instance = null
         stopScan()
         gatt?.close()
         gatt = null
         track?.release()
+        try { tts?.shutdown() } catch (e: Exception) {}
         super.onDestroy()
     }
 
