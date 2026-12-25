@@ -369,6 +369,10 @@ class RadarService : Service() {
         main.removeCallbacksAndMessages(null)
         linked = false
         if (instance === this) instance = null
+        // po ukončení nesmí zůstat staré „OK“
+        alert = false
+        noData = false
+        status = "Nepřipojeno"
         stopScan()
         gatt?.close()
         gatt = null
