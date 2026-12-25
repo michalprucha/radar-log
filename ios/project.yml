@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.38"
+    MARKETING_VERSION: "1.39"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   RadarAlert:

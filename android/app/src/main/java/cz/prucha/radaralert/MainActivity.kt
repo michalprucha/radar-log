@@ -80,6 +80,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var timeTv: TextView
     private lateinit var avgTv: TextView
     private lateinit var altTv: TextView
+    private lateinit var maxTv: TextView
+    private lateinit var upTv: TextView
     private lateinit var tripBtn: MBtn
 
     // Mapa
@@ -1599,6 +1601,8 @@ class MainActivity : Activity(), UiListener {
         kmTv.text = Trip.kmText() + " km"
         timeTv.text = Trip.timeText()
         avgTv.text = if (Trip.avgKmh() > 0) num1(Trip.avgKmh()) + " km/h" else "–"
+        maxTv.text = if (Trip.maxKmh > 0) Math.round(Trip.maxKmh).toString() + " km/h" else "–"
+        upTv.text = Math.round(Trip.ascent).toString() + " m"
         altTv.text = Trip.altText().let { if (it == "–") it else "$it m" }
         speedNote.text = when {
             Trip.active -> "Jízda běží" + (if (prefs.getBoolean("tripBg", true)) " · GPS běží i na pozadí" else "")
@@ -2057,7 +2061,7 @@ class MainActivity : Activity(), UiListener {
         g.background = bg(P.c, 28)
         g.setPadding(dp(8), dp(12), dp(8), dp(14))
         speedView = SpeedView(this, P)
-        g.addView(speedView, LinearLayout.LayoutParams(MW, dp((resources.configuration.screenHeightDp * 0.32).toInt().coerceIn(240, 380))))
+        g.addView(speedView, LinearLayout.LayoutParams(MW, dp((resources.configuration.screenHeightDp * 0.27).toInt().coerceIn(210, 360))))
         speedNote = med("", 14f, MUTED)
         speedNote.gravity = Gravity.CENTER
         g.addView(speedNote, lp(4))
@@ -2076,9 +2080,10 @@ class MainActivity : Activity(), UiListener {
             b.addView(v, LinearLayout.LayoutParams(MW, dp(40)))
             return Pair(b, v)
         }
-        val t = listOf(tile(R.drawable.i_list, "Vzdálenost"), tile(R.drawable.i_clock, "Čas jízdy"), tile(R.drawable.i_tacho, "Průměr"), tile(R.drawable.i_up, "Výška"))
-        kmTv = t[0].second; timeTv = t[1].second; avgTv = t[2].second; altTv = t[3].second
-        for (i in 0..1) {
+        val t = listOf(tile(R.drawable.i_list, "Vzdálenost"), tile(R.drawable.i_clock, "Čas jízdy"), tile(R.drawable.i_tacho, "Průměr"), tile(R.drawable.i_max, "Maximálka"),
+            tile(R.drawable.i_up, "Výška"), tile(R.drawable.i_climb, "Nastoupáno"))
+        kmTv = t[0].second; timeTv = t[1].second; avgTv = t[2].second; maxTv = t[3].second; altTv = t[4].second; upTv = t[5].second
+        for (i in 0..2) {
             val r = LinearLayout(this)
             r.addView(t[2 * i].first, LinearLayout.LayoutParams(0, WC, 1f))
             r.addView(t[2 * i + 1].first, LinearLayout.LayoutParams(0, WC, 1f).also { it.leftMargin = dp(8) })

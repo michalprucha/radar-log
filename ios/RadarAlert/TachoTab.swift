@@ -61,9 +61,11 @@ struct TachoTab: View {
                     VStack(spacing: 10) {
                         VStack(spacing: 0) {
                             TachoGauge(speed: trip.speed, has: has)
-                                .padding(.top, 20)
+                                .scaleEffect(0.85)
+                                .frame(width: 214, height: 214)
+                                .padding(.top, 14)
                             Text(note(has)).font(.footnote).foregroundColor(TH.muted)
-                                .padding(.bottom, 14)
+                                .padding(.bottom, 12)
                         }
                         .frame(maxWidth: .infinity)
                         .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(TH.panel))
@@ -73,7 +75,11 @@ struct TachoTab: View {
                         }
                         HStack(spacing: 10) {
                             card("Průměr", "gauge.medium", TH.green, trip.avgKmh > 0 ? czNum(trip.avgKmh) : "–", "km/h")
+                            card("Maximálka", "arrow.up.to.line", TH.green, trip.maxKmh > 0 ? "\(Int(trip.maxKmh.rounded()))" : "–", "km/h")
+                        }
+                        HStack(spacing: 10) {
                             card("Výška", "mountain.2", TH.violet, has ? (trip.altShown.map { "\(Int($0.rounded()))" } ?? "–") : "–", "m")
+                            card("Nastoupáno", "arrow.up.right", TH.violet, "\(Int(trip.ascent.rounded()))", "m")
                         }
                         Button(trip.active ? "Ukončit jízdu" : "Začít jízdu", action: tripTapped)
                             .buttonStyle(trip.active ? PillStyle.stop : PillStyle(bg: Tile.green))
