@@ -49,8 +49,7 @@ class MainActivity : Activity(), UiListener {
     private lateinit var linkTv: TextView
     private lateinit var lightTv: TextView
     private lateinit var modeSubTv: TextView
-    private lateinit var brakeRow: Row
-    private lateinit var brakeSw: MSwitch
+    private lateinit var brakeChip: TextView
     private lateinit var batteryTv: TextView
     private lateinit var btHint: TextView
     private lateinit var btBtn: MBtn
@@ -2053,13 +2052,19 @@ class MainActivity : Activity(), UiListener {
         val nr = row(R.drawable.i_radar, "Magene L508", "Připojeno", off)
         nameTv = nr.title
         linkTv = nr.sub
-        val mr = row(R.drawable.i_light, "Režim světla", "–", icon(R.drawable.i_drop, MUTED)) { onModeCard() }
+        brakeChip = med("Brzda", 14f, TXT)
+        brakeChip.gravity = Gravity.CENTER
+        brakeChip.minWidth = dp(76)
+        brakeChip.setPadding(dp(14), 0, dp(14), 0)
+        brakeChip.setOnClickListener { onBrakeChip() }
+        val right = hbox()
+        right.addView(brakeChip, LinearLayout.LayoutParams(WC, dp(40)).also { it.rightMargin = dp(8) })
+        right.addView(icon(R.drawable.i_drop, MUTED))
+        val mr = row(R.drawable.i_light, "Režim světla", "–", right) { onModeCard() }
         lightTv = mr.title
         modeSubTv = mr.sub
-        brakeSw = MSwitch(this, P)
-        brakeRow = row(R.drawable.i_brake, "Brzdové světlo", "Vypnuté", brakeSw) { onBrakeRow() }
         batteryTv = med("–", 16f, MUTED)
-        radarGroup = group(nr, mr, brakeRow, row(R.drawable.i_bat, "Baterie radaru", "", batteryTv))
+        radarGroup = group(nr, mr, row(R.drawable.i_bat, "Baterie radaru", "", batteryTv))
         c.addView(radarGroup, lp(12))
 
         btHint = med("Bluetooth je vypnutý, radar se bez něj nepřipojí.", 15f, P.o)
@@ -2649,24 +2654,24 @@ class MainActivity : Activity(), UiListener {
     private fun updateBrakeRow() {
         val m = RadarService.lightMode
         val mask = RadarService.brakeMask
-        brakeRow.box.visibility = if (modeConnected() && m <= 6 && mask >= 0) View.VISIBLE else View.GONE
-        if (brakeRow.box.visibility == View.GONE) return
+        brakeChip.visibility = if (modeConnected() && m <= 6 && mask >= 0) View.VISIBLE else View.GONE
+        if (brakeChip.visibility == View.GONE) return
         val saving = RadarService.brakeBusy
         val free = !saving && RadarService.modeBusy.isEmpty()
-        if (!saving) brakeSw.on = (mask shr m) and 1 == 1
-        brakeRow.sub.text = if (saving) "Ukládám…" else if (brakeSw.on) "Svítí při brzdění" else "Vypnuté"
-        brakeRow.box.isEnabled = free
-        brakeSw.alpha = if (free) 1f else 0.4f
-        brakeRow.box.contentDescription = "Brzdové světlo, " + if (brakeSw.on) "zapnuto" else "vypnuto"
+        val on = (mask shr m) and 1 == 1
+        brakeChip.text = if (saving) "Ukládám…" else if (on) "Brzda ✓" else "Brzda"
+        brakeChip.setTextColor(if (on && !saving) P.opc else MUTED)
+        brakeChip.background = if (on && !saving) ripple(bg(P.pc, 20), TXT) else ripple(bg(Color.TRANSPARENT, 20, P.ol), TXT)
+        brakeChip.isEnabled = free
+        brakeChip.alpha = if (free) 1f else 0.5f
+        brakeChip.contentDescription = "Brzdové světlo, " + if (on) "zapnuto" else "vypnuto"
     }
 
-    private fun onBrakeRow() {
+    private fun onBrakeChip() {
         val m = RadarService.lightMode
         val mask = RadarService.brakeMask
-        val svc = RadarService.instance ?: return
         if (!modeConnected() || m > 6 || mask < 0) return
-        svc.setBrake(mask xor (1 shl m))
-        if (RadarService.brakeBusy) brakeSw.on = !brakeSw.on
+        RadarService.instance?.setBrake(mask xor (1 shl m))
         updateBrakeRow()
     }
 

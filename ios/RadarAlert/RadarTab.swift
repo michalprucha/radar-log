@@ -96,7 +96,6 @@ struct RadarTab: View {
                 }
             }
             modeRow
-            brakeRow
             HStack {
                 RowLabel(title: "Baterie", symbol: "battery.75", color: Tile.green)
                 Spacer()
@@ -118,10 +117,20 @@ struct RadarTab: View {
                     .font(.footnote).foregroundColor(TH.muted)
             }
         } else if radar.lightMode >= 0 && radar.modesKnown {
-            Picker(selection: Binding(get: { radar.lightMode }, set: { radar.selectMode($0) })) {
-                ForEach(radar.modeList, id: \.self) { m in Text(RadarManager.lightName(m)).tag(m) }
-            } label: { label }
-            .pickerStyle(.menu)
+            HStack(spacing: 8) {
+                // název režimu je pod nadpisem, vedle tlačítka by se nevešel
+                VStack(alignment: .leading, spacing: 0) {
+                    label
+                    Picker("Režim světla", selection: Binding(get: { radar.lightMode }, set: { radar.selectMode($0) })) {
+                        ForEach(radar.modeList, id: \.self) { m in Text(RadarManager.lightName(m)).tag(m) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .padding(.leading, 30)
+                }
+                Spacer(minLength: 0)
+                brakeChip
+            }
         } else if radar.lightMode >= 0 {
             Button { radar.requestModes() } label: {
                 HStack {
@@ -135,15 +144,23 @@ struct RadarTab: View {
         }
     }
 
-    @ViewBuilder private var brakeRow: some View {
+    @ViewBuilder private var brakeChip: some View {
         let m = radar.lightMode
         if m >= 0 && m <= 6 && radar.brakeMask >= 0 {
-            Toggle(isOn: Binding(
-                get: { ((radar.brakeBusy ? radar.brakeWant : radar.brakeMask) >> m) & 1 == 1 },
-                set: { radar.setBrake(m, $0) })) {
-                RowLabel(title: "Brzdové světlo", symbol: "light.beacon.max.fill", color: Tile.red)
+            let on = (radar.brakeMask >> m) & 1 == 1
+            Button { radar.setBrake(m, !on) } label: {
+                Text(radar.brakeBusy ? "Ukládám…" : (on ? "Brzda ✓" : "Brzda"))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .foregroundColor(on && !radar.brakeBusy ? .white : TH.muted)
+                    .background(Capsule().fill(on && !radar.brakeBusy ? Tile.red : Color.gray.opacity(0.18)))
             }
+            .buttonStyle(.borderless)
             .disabled(radar.brakeBusy || !radar.modeBusy.isEmpty)
+            .accessibilityLabel("Brzdové světlo, " + (on ? "zapnuto" : "vypnuto"))
         }
     }
 
