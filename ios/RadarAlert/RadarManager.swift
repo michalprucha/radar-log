@@ -313,7 +313,6 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
     func copyLog() {
         UIPasteboard.general.string = logLines.joined(separator: "\n")
-        status = "Záznam zkopírován"
     }
 
     // MARK: název radaru (vlastní jméno je vázané na identifikátor radaru)

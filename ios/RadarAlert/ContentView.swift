@@ -21,8 +21,19 @@ struct ContentView: View {
     @State private var plannerEdit: Plan? = nil
     @State private var showRoutes = false
     @State private var navFull = true
+    @State private var showJoin = false
+    @State private var joining = false
+    @State private var joinTitle = ""
+    @State private var joinText = ""
+    @State private var joinError = ""
+    @State private var showJoinError = false
+    @State private var joinPlan: Plan? = nil
+    @State private var joinRoute: BResult? = nil
 
-    private func syncGps() { trip.displayWanted = (mode == 1 || mode == 3) && scenePhase == .active }
+    /// GPS jen když je vidět Tacho nebo Mapa. Stav aplikace se čte přímo ze systému, uložený scenePhase může být starý.
+    private func syncGps(_ active: Bool = UIApplication.shared.applicationState == .active) {
+        trip.displayWanted = (mode == 1 || mode == 3) && active
+    }
 
     private func setMode(_ m: Int) {
         if (m == 1 || m == 3) && !trip.hasPerm {
@@ -44,6 +55,40 @@ struct ContentView: View {
             trip.start()
         } else {
             tripInfo = true
+        }
+    }
+
+    private func go(_ p: Plan, _ r: BResult) {
+        nav.start(r, name: p.name, profile: p.profile, fallback: p.fallback)
+        if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
+    }
+
+    /// Uložená trasa začíná jinde, než stojíš: nabídne napojení. Uložená trasa se nemění.
+    private func askStart(_ p: Plan, _ r: BResult) {
+        guard let c = trip.coord, r.pts.count >= 2, BRouter.distM([c.latitude, c.longitude], r.pts[0]) >= 100 else { go(p, r); return }
+        let me = [c.latitude, c.longitude]
+        let j = BRouter.join(me, r.pts)
+        joinTitle = "Od začátku trasy jsi " + nav.distText(BRouter.distM(me, r.pts[0]))
+        joinText = "Napojit odsud: " + (j.dist > 40 ? "k trase \(nav.distText(j.dist)), " : "")
+            + (j.loop ? "objede celý okruh a vrátí tě sem." : (j.skip > 50 ? "přeskočí prvních \(nav.distText(j.skip))." : "pojedeš celou trasu."))
+        joinPlan = p
+        joinRoute = r
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showJoin = true }
+    }
+
+    private func connect(toStart: Bool) {
+        guard let p = joinPlan, let r = joinRoute, let c = trip.coord else { return }
+        joining = true
+        Task { @MainActor in
+            do {
+                let x = try await BRouter.fromHere([c.latitude, c.longitude], r, toStart: toStart, profile: p.profile, fallback: p.fallback)
+                joining = false
+                go(p, x)
+            } catch {
+                joining = false
+                joinError = error.localizedDescription
+                showJoinError = true
+            }
         }
     }
 
@@ -74,6 +119,16 @@ struct ContentView: View {
 
     var body: some View {
         tabs
+        .overlay {
+            if joining {
+                HStack(spacing: 12) { ProgressView(); Text("Počítám napojení…") }
+                    .padding(20)
+                    .glassPanel(24)
+            }
+        }
+        .modifier(JoinDialogs(title: joinTitle, text: joinText, error: joinError, show: $showJoin, showError: $showJoinError,
+                              connect: { connect(toStart: $0) },
+                              original: { if let p = joinPlan, let r = joinRoute { go(p, r) } }))
         .onChange(of: nav.active) { a in if a { navFull = true } }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
@@ -85,7 +140,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { p in
             trip.appActive = p == .active
             if p == .active { applyLook(look) }
-            syncGps()
+            syncGps(p == .active)
         }
         .onChange(of: trip.auth) { _ in
             if pendingMode > 0 && trip.hasPerm { mode = pendingMode; pendingMode = -1; syncGps() }
@@ -125,11 +180,8 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showRoutes) {
             RoutesView(onClose: { showRoutes = false }, onNavigate: { p in
-                if let r = Plans.load(p) {
-                    nav.start(r, name: p.name, profile: p.profile, fallback: p.fallback)
-                    if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
-                }
                 showRoutes = false
+                if let r = Plans.load(p) { askStart(p, r) }
             }, onEdit: { p in
                 plannerEdit = p
                 showRoutes = false
@@ -152,5 +204,30 @@ struct ContentView: View {
         .sheet(isPresented: $showRename) {
             NavigationStack { RadarNameView() }.environmentObject(radar)
         }
+    }
+}
+
+/// Dotaz při startu uložené trasy mimo její začátek.
+struct JoinDialogs: ViewModifier {
+    let title: String
+    let text: String
+    let error: String
+    @Binding var show: Bool
+    @Binding var showError: Bool
+    let connect: (Bool) -> Void
+    let original: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: $show) {
+                Button("Napojit odsud") { connect(false) }
+                Button("Dojet na začátek") { connect(true) }
+                Button("Nechat původní") { original() }
+                Button("Zrušit", role: .cancel) {}
+            } message: { Text(text) }
+            .alert("Napojení se nepovedlo", isPresented: $showError) {
+                Button("Jet původní trasu") { original() }
+                Button("Zrušit", role: .cancel) {}
+            } message: { Text(error) }
     }
 }

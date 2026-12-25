@@ -14,6 +14,7 @@ struct RadarApp: App {
                 .environmentObject(nav)
                 .onAppear {
                     nav.load()
+                    LiveRadar.shared.bind(radar)
                     nav.suppressVoice = { radar.carCount > 0 }
                     trip.onFix = { c in nav.update(c.latitude, c.longitude) }
                 }

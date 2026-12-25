@@ -13,9 +13,19 @@ struct MapTab: View {
     var tripTapped: () -> Void
     @State private var following = true
     @State private var recenter = 0
+    @State private var overview = 0
     @State private var navMsg: String? = nil
 
     private var full: Bool { nav.active && navFull }
+
+    private var navCam: NavCam? {
+        guard nav.active, let c = trip.coord else { return nil }
+        let win = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        let sa = win?.safeAreaInsets ?? UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
+        return NavCam(coord: c, course: trip.course, speed: trip.hasFix ? trip.speed : 0,
+                      turnM: nav.off ? -1 : nav.nextTurnM,
+                      top: sa.top + 110, bottom: sa.bottom + (navFull ? 190 : 245) + (radar.alert ? 80 : 0))
+    }
 
     private var carCoord: CLLocationCoordinate2D? {
         guard radar.alert, radar.carCount == 1, radar.carDist >= 0, let c = trip.coord, trip.course >= 0 else { return nil }
@@ -39,7 +49,7 @@ struct MapTab: View {
             // mapa žije jen na zobrazené záložce, aby na pozadí nebrala GPS
             if visible {
                 TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following,
-                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite)
+                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite, cam: navCam, overview: overview)
                     .ignoresSafeArea()
             } else {
                 TH.bg.ignoresSafeArea()
@@ -72,6 +82,7 @@ struct MapTab: View {
             }
             if nav.active {
                 RoundButton(symbol: nav.voiceOn ? "speaker.wave.2" : "speaker.slash", label: "Hlasové pokyny") { nav.voiceOn.toggle() }
+                RoundButton(symbol: "point.topleft.down.curvedto.point.bottomright.up", label: "Celá trasa") { overview += 1 }
                 RoundButton(symbol: navFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                             label: navFull ? "Zmenšit" : "Celá obrazovka") { navFull.toggle() }
             } else {

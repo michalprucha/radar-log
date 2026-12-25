@@ -51,6 +51,7 @@ struct SettingsView: View {
     @EnvironmentObject var trip: TripManager
     @Environment(\.dismiss) private var dismiss
     @AppStorage("look") private var look = 0
+    @ObservedObject private var live = LiveRadar.shared
     private let repeatNames = ["Jen první auto", "Jen nové auto", "Průběžně"]
     private let holdVals = [5, 10, 20, 30]
 
@@ -99,6 +100,13 @@ struct SettingsView: View {
                         Text("Podle telefonu").tag(2)
                     } label: { RowLabel(title: "Vzhled", symbol: "circle.lefthalf.filled", color: Tile.gray) }
                 } header: { Text("Zobrazení") } footer: { Text("Tmavý šetří baterii, světlý bývá čitelnější na slunci.") }
+                if LiveRadar.supported {
+                    Section {
+                        Toggle(isOn: $live.on) { RowLabel(title: "Živá aktivita", symbol: "lock.iphone", color: Tile.green) }
+                    } footer: {
+                        Text("Stav radaru a auto za tebou na zamčené obrazovce. Vzdálenost se může opozdit, spoléhej na zvuk." + (live.on && !live.note.isEmpty ? " \(live.note)" : ""))
+                    }
+                }
                 Section("Radar") {
                     NavigationLink { RadarNameView() } label: {
                         HStack {
@@ -127,12 +135,17 @@ struct SettingsView: View {
 
 struct LogView: View {
     @EnvironmentObject var radar: RadarManager
+    @State private var copied = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Čistí se při každém novém připojení. Pošli ho po jízdě, ať ho můžu rozebrat.")
                     .font(.footnote).foregroundColor(TH.muted)
-                Button("Kopírovat záznam") { radar.copyLog() }
+                Button(copied ? "Zkopírováno" : "Kopírovat záznam") {
+                    radar.copyLog()
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+                }
                     .buttonStyle(PillStyle.primary)
                 Text(radar.logLines.suffix(60).joined(separator: "\n"))
                     .font(.system(size: 11, design: .monospaced))

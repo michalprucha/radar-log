@@ -178,6 +178,69 @@ enum BRouter {
         return (dx * dx + dy * dy).squareRoot()
     }
 
+    /// Kde se na trasu napojit: bod, vzdálenost k němu vzduchem, okruh, kolik metrů se přeskočí.
+    static func join(_ me: [Double], _ pts: [[Double]]) -> (idx: Int, dist: Double, loop: Bool, skip: Double) {
+        var bd = Double.greatestFiniteMagnitude
+        for p in pts { bd = min(bd, distM(me, p)) }
+        // když trasa vede stejným místem dvakrát, bere se dřívější průjezd
+        let i = pts.firstIndex { distM(me, $0) <= bd + 30 } ?? 0
+        let loop = distM(pts[0], pts[pts.count - 1]) < 150
+        var sk = 0.0
+        if i > 0 { for k in 1...i { sk += distM(pts[k - 1], pts[k]) } }
+        return (i, distM(me, pts[i]), loop, loop ? 0 : sk)
+    }
+
+    private static func withCls(_ r: BResult) -> [Int] {
+        r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count)
+    }
+
+    /// Trasa z aktuální polohy: napojení v nejbližším bodě (nebo na začátku), okruh se objede celý a vrátí se zpět.
+    static func fromHere(_ me: [Double], _ r: BResult, toStart: Bool, profile: String, fallback: String?) async throws -> BResult {
+        let oc = withCls(r)
+        let j = join(me, r.pts)
+        let i = toStart ? 0 : j.idx
+        var pts: [[Double]] = Array(r.pts[i...])
+        var cls: [Int] = Array(oc[i...])
+        if !toStart && j.loop && i > 0 {
+            pts += Array(r.pts[1...i])
+            cls += Array(oc[1...i])
+        }
+        var asc = r.ascentM
+        let at = [r.pts[i][0], r.pts[i][1]]
+        if distM(me, at) > 40 {
+            let a = try await route([me, at], profile: profile, fallback: fallback)
+            pts = a.pts + pts
+            cls = withCls(a) + cls
+            asc += a.ascentM
+            if !toStart && j.loop {
+                let b = try await route([at, me], profile: profile, fallback: fallback)
+                pts += b.pts
+                cls += withCls(b)
+                asc += b.ascentM
+            }
+        }
+        // zdvojené body na spojích
+        var op: [[Double]] = []
+        var ocl: [Int] = []
+        var len = 0.0
+        for k in pts.indices {
+            if let l = op.last {
+                let d = distM(l, pts[k])
+                if d < 0.5 { continue }
+                len += d
+            }
+            op.append(pts[k])
+            ocl.append(cls[k])
+        }
+        var o = r
+        o.pts = op
+        o.cls = ocl
+        o.lengthM = len
+        o.ascentM = asc
+        o.overlap = -1
+        return o
+    }
+
     private static func nogosAlong(_ pts: [[Double]]) -> String? {
         if pts.count < 4 { return nil }
         var total = 0.0
