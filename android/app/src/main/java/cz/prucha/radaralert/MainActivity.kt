@@ -262,6 +262,39 @@ class MainActivity : Activity(), UiListener {
 
     private var routesRefresh: (() -> Unit)? = null
 
+    /** Uložená trasa začíná jinde, než stojíš: nabídne napojení. Uložená trasa se nemění. */
+    private fun askStart(r: BRouter.Result, name: String, prof: String, fb: String?) {
+        if (Trip.lat.isNaN() || r.pts.size < 2) { startRoute(r, name, prof, fb); return }
+        val me = doubleArrayOf(Trip.lat, Trip.lon)
+        val far = BRouter.distM(me, r.pts[0])
+        if (far < 100) { startRoute(r, name, prof, fb); return }
+        val j = BRouter.join(me, r.pts)
+        val a = (if (j.distM > 40) "Napojit odsud (k trase " + Nav.distText(j.distM) + ")" else "Napojit odsud") + "\n" +
+            (if (j.loop) "Objede celý okruh a vrátí tě sem" else if (j.skipM > 50) "Přeskočí prvních " + Nav.distText(j.skipM) else "Pojedeš celou trasu")
+        AlertDialog.Builder(this).setTitle("Od začátku trasy jsi " + Nav.distText(far))
+            .setItems(arrayOf(a, "Dojet na začátek\nPak celá trasa jako v originále", "Nechat původní\nBez napojení")) { _, w ->
+                if (w == 2) startRoute(r, name, prof, fb) else connectRoute(me, r, w == 1, name, prof, fb)
+            }
+            .setNegativeButton("Zrušit", null).show()
+    }
+
+    private fun connectRoute(me: DoubleArray, r: BRouter.Result, toStart: Boolean, name: String, prof: String, fb: String?) {
+        android.widget.Toast.makeText(this, "Počítám napojení…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val x = BRouter.fromHere(me, r, toStart, prof, fb)
+                runOnUiThread { if (!isDestroyed) startRoute(x, name, prof, fb) }
+            } catch (e: Exception) {
+                val msg = if (e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) "Bez připojení k serveru tras." else (e.message ?: e.javaClass.simpleName)
+                runOnUiThread {
+                    if (!isDestroyed) AlertDialog.Builder(this).setTitle("Napojení se nepovedlo").setMessage(msg)
+                        .setPositiveButton("Jet původní trasu") { _, _ -> startRoute(r, name, prof, fb) }
+                        .setNegativeButton("Zrušit", null).show()
+                }
+            }
+        }.start()
+    }
+
     private fun startRoute(r: BRouter.Result, name: String, prof: String, fb: String?) {
         Nav.start(r, name, prof, fb)
         if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
@@ -560,7 +593,7 @@ class MainActivity : Activity(), UiListener {
                 br.addView(small("Navigovat", P.op, true) {
                     val r = Plans.load(p)
                     if (r == null) android.widget.Toast.makeText(this, "Trasu se nepodařilo načíst", android.widget.Toast.LENGTH_SHORT).show()
-                    else { dlg.dismiss(); startRoute(r, p.name, p.profile, p.fallback) }
+                    else { dlg.dismiss(); askStart(r, p.name, p.profile, p.fallback) }
                 }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
                 br.addView(small("Upravit", TXT, false) {
                     dlg.dismiss()

@@ -29,6 +29,64 @@ object BRouter {
         return Result(p, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, r.overlap, c)
     }
 
+    /** Kde se na trasu napojit: bod, vzdálenost k němu vzduchem, jestli je to okruh a kolik metrů se přeskočí. */
+    class Join(val idx: Int, val distM: Double, val loop: Boolean, val skipM: Double)
+
+    fun join(me: DoubleArray, pts: List<DoubleArray>): Join {
+        var bd = Double.MAX_VALUE
+        for (p in pts) bd = Math.min(bd, distM(me, p))
+        // když trasa vede stejným místem dvakrát, bere se dřívější průjezd
+        val i = pts.indexOfFirst { distM(me, it) <= bd + 30 }
+        val loop = distM(pts[0], pts[pts.size - 1]) < 150
+        var sk = 0.0
+        for (k in 1..i) sk += distM(pts[k - 1], pts[k])
+        return Join(i, distM(me, pts[i]), loop, if (loop) 0.0 else sk)
+    }
+
+    /** Trasa z aktuální polohy: napojení v bodě j.idx (nebo na začátku), okruh se objede celý a vrátí se zpět. */
+    fun fromHere(me: DoubleArray, r: Result, toStart: Boolean, profile: String, fallback: String?): Result {
+        val n = r.pts.size
+        val oc = if (r.cls.size == n) r.cls else IntArray(n) { 3 }
+        val j = join(me, r.pts)
+        val i = if (toStart) 0 else j.idx
+        val pts = ArrayList<DoubleArray>(r.pts.subList(i, n))
+        val cls = ArrayList<Int>(oc.toList().subList(i, n))
+        if (!toStart && j.loop && i > 0) {
+            pts.addAll(r.pts.subList(1, i + 1))
+            cls.addAll(oc.toList().subList(1, i + 1))
+        }
+        var asc = r.ascentM
+        val at = r.pts[i]
+        if (distM(me, at) > 40) {
+            val a = route(listOf(me, at), profile, fallback)
+            val ac = if (a.cls.size == a.pts.size) a.cls.toList() else List(a.pts.size) { 3 }
+            pts.addAll(0, a.pts)
+            cls.addAll(0, ac)
+            asc += a.ascentM
+            if (!toStart && j.loop) {
+                val b = route(listOf(at, me), profile, fallback)
+                val bc = if (b.cls.size == b.pts.size) b.cls.toList() else List(b.pts.size) { 3 }
+                pts.addAll(b.pts)
+                cls.addAll(bc)
+                asc += b.ascentM
+            }
+        }
+        // zdvojené body na spojích
+        val op = ArrayList<DoubleArray>(pts.size)
+        val ocl = ArrayList<Int>(pts.size)
+        var len = 0.0
+        for (k in pts.indices) {
+            if (op.isNotEmpty()) {
+                val d = distM(op[op.size - 1], pts[k])
+                if (d < 0.5) continue
+                len += d
+            }
+            op.add(pts[k])
+            ocl.add(cls[k])
+        }
+        return Result(op, len, asc, r.timeS, r.surface, r.profile, r.fellBack, -1.0, ocl.toIntArray())
+    }
+
     /** wp: lat, lon dvojice (start, případně body mezi, cíl). */
     fun route(wp: List<DoubleArray>, profile: String, fallback: String?): Result {
         try {
@@ -153,7 +211,7 @@ object BRouter {
         return sb.toString()
     }
 
-    private fun distM(a: DoubleArray, b: DoubleArray): Double {
+    fun distM(a: DoubleArray, b: DoubleArray): Double {
         val dy = (a[0] - b[0]) * 111320.0
         val dx = (a[1] - b[1]) * 111320.0 * Math.cos(Math.toRadians((a[0] + b[0]) / 2))
         return Math.sqrt(dx * dx + dy * dy)
