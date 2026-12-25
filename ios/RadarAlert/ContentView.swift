@@ -91,7 +91,7 @@ struct ContentView: View {
         }
     }
 
-    /// Při autě za tebou překryje záložku červená obrazovka (mapa má vlastní pruh).
+    /// Při autě za tebou překryje záložku červená obrazovka (mapa a tacho mají svislý pruh).
     private func guarded<V: View>(_ v: V) -> some View {
         ZStack {
             v
@@ -103,7 +103,11 @@ struct ContentView: View {
         TabView(selection: Binding(get: { mode }, set: { setMode($0) })) {
             guarded(RadarTab(openSettings: { showSettings = true }, openTacho: { setMode(1) }))
                 .tabItem { Label("Radar", systemImage: "dot.radiowaves.up.forward") }.tag(0)
-            guarded(TachoTab(openSettings: { showSettings = true }, tripTapped: tripTapped))
+            HStack(spacing: 0) {
+                if radar.alert { LaneStrip().padding(.leading, 8).padding(.vertical, 8) }
+                TachoTab(openSettings: { showSettings = true }, tripTapped: tripTapped)
+            }
+            .background(Color(.systemGroupedBackground))
                 .tabItem { Label("Tacho", systemImage: "gauge.medium") }.tag(1)
             MapTab(visible: mode == 3,
                    plan: { plannerEdit = nil; showPlanner = true },
@@ -113,7 +117,7 @@ struct ContentView: View {
             guarded(TripsTab(openTacho: { setMode(1) }))
                 .tabItem { Label("Jízdy", systemImage: "point.topleft.down.curvedto.point.bottomright.up") }.tag(2)
         }
-        .tint(radar.alert && mode != 3 ? Color.white : TH.tint)
+        .tint(radar.alert && (mode == 0 || mode == 2) ? Color.white : TH.tint)
     }
 
     var body: some View {
@@ -188,6 +192,15 @@ struct ContentView: View {
                 .environmentObject(trip)
         }
         .onChange(of: radar.alert) { a in if a { showSettings = false } }
+        .onChange(of: nav.startCount) { _ in
+            guard !trip.active else { return }
+            if UserDefaults.standard.bool(forKey: "tripInfoShown") {
+                trip.start()
+            } else {
+                // dialog nejde ukázat, dokud se zavírá plánovač nebo náhled trasy
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { tripInfo = true }
+            }
+        }
         .alert("Připojen jiný radar", isPresented: $radar.diffPrompt) {
             Button("Je to v pořádku") {}
             Button("Pojmenovat jako nový") { showRename = true }

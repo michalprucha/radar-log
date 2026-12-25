@@ -66,6 +66,7 @@ class MainActivity : Activity(), UiListener {
     // Auto za tebou
     private lateinit var alertPage: LinearLayout
     private lateinit var alertSub: TextView
+    private lateinit var strip: LaneStrip
     private lateinit var road: RoadView
     private lateinit var carRow: LinearLayout
     private lateinit var carNote: TextView
@@ -113,9 +114,6 @@ class MainActivity : Activity(), UiListener {
     private lateinit var navVoiceBtn: android.widget.ImageView
     private lateinit var navAllBtn: android.widget.ImageView
     private lateinit var fab: MBtn
-    private lateinit var carCard: LinearLayout
-    private lateinit var carTv: TextView
-    private lateinit var carDistTv: TextView
     private lateinit var sheet: LinearLayout
     private lateinit var freeBox: LinearLayout
     private lateinit var navBox: LinearLayout
@@ -335,7 +333,7 @@ class MainActivity : Activity(), UiListener {
         if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
         if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
         updateMap()
-        android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
+        navStarted()
     }
 
     private fun vecOn(): Boolean = getSharedPreferences("radar", 0).getBoolean("vecMap", true)
@@ -1281,7 +1279,7 @@ class MainActivity : Activity(), UiListener {
                 if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
                 dlg.dismiss()
                 updateMap()
-                android.widget.Toast.makeText(this, "Navigace spuštěna. Záznam jízdy začni tlačítkem Začít jízdu.", android.widget.Toast.LENGTH_LONG).show()
+                navStarted()
             }
         }
         val row = LinearLayout(this)
@@ -1412,22 +1410,32 @@ class MainActivity : Activity(), UiListener {
             updateSpeed()
             applyMode()
         } else {
-            val go = {
-                send("tripStart")
-                Trip.reset()
-                Trip.active = true
-                updateSpeed()
-                applyMode()
-            }
-            if (prefs.getBoolean("tripInfoShown", false)) go() else {
-                AlertDialog.Builder(this)
-                    .setTitle("Počítat jízdu na pozadí?")
-                    .setMessage("Po stisku Začít jízdu používá aplikace GPS i při zhasnutém displeji, dokud jízdu neukončíš. Poloha se nikam neodesílá.\n\nGPS na pozadí zvyšuje spotřebu baterie. Po dobu jízdy bude vidět oznámení „Jízda běží“.")
-                    .setPositiveButton("Začít jízdu") { _, _ -> prefs.edit().putBoolean("tripInfoShown", true).apply(); go() }
-                    .setNegativeButton("Zrušit", null)
-                    .show()
-            }
+            startTrip()
         }
+    }
+
+    private fun startTrip(started: () -> Unit = {}) {
+        val go = {
+            send("tripStart")
+            Trip.reset()
+            Trip.active = true
+            updateSpeed()
+            applyMode()
+            started()
+        }
+        if (prefs.getBoolean("tripInfoShown", false)) go() else {
+            AlertDialog.Builder(this)
+                .setTitle("Počítat jízdu na pozadí?")
+                .setMessage("Po stisku Začít jízdu používá aplikace GPS i při zhasnutém displeji, dokud jízdu neukončíš. Poloha se nikam neodesílá.\n\nGPS na pozadí zvyšuje spotřebu baterie. Po dobu jízdy bude vidět oznámení „Jízda běží“.")
+                .setPositiveButton("Začít jízdu") { _, _ -> prefs.edit().putBoolean("tripInfoShown", true).apply(); go() }
+                .setNegativeButton("Zrušit", null)
+                .show()
+        }
+    }
+
+    private fun navStarted() {
+        android.widget.Toast.makeText(this, "Navigace spuštěna", android.widget.Toast.LENGTH_SHORT).show()
+        if (!Trip.active) startTrip { android.widget.Toast.makeText(this, "Jízda spuštěna", android.widget.Toast.LENGTH_SHORT).show() }
     }
 
 
@@ -1644,7 +1652,7 @@ class MainActivity : Activity(), UiListener {
     /** Barvy systémových lišt. */
     @Suppress("DEPRECATION")
     private fun applyBars() {
-        val red = alertOn && mode != 3 && screen == 0
+        val red = alertOn && (mode == 0 || mode == 2) && screen == 0
         val tabsOn = screen == 0 && navBar.visibility == View.VISIBLE
         val light = !P.dark && !red
         var f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -1660,7 +1668,7 @@ class MainActivity : Activity(), UiListener {
         RadarService.displayWanted = started && (mode == 1 || mode == 3 || homeOpen)
         RadarService.instance?.updateGps()
         lastNavActive = Nav.active
-        val red = alertOn && mode != 3
+        val red = alertOn && (mode == 0 || mode == 2)
         radarSv.visibility = if (mode == 0 && !red) View.VISIBLE else View.GONE
         tachoSv.visibility = if (mode == 1 && !red) View.VISIBLE else View.GONE
         tripsSv.visibility = if (mode == 2 && !red) View.VISIBLE else View.GONE
@@ -1678,6 +1686,7 @@ class MainActivity : Activity(), UiListener {
             t.box.isSelected = on
         }
         if (mode == 2) refreshTrips()
+        updateStrip()
         applyBars()
         updateSpeed()
     }
@@ -1854,12 +1863,9 @@ class MainActivity : Activity(), UiListener {
             planBtn.style(P.sc, P.osc, R.drawable.i_book)
         }
         val n = RadarService.carCount
-        if (alertOn && n > 0) {
-            carCard.visibility = View.VISIBLE
-            carTv.text = if (n > 1) "Auta za tebou ($n)" else "Auto za tebou"
-            carDistTv.text = if (n == 1 && RadarService.carDist >= 0) RadarService.carDist.toString() + " m" else ""
-        } else carCard.visibility = View.GONE
-        homeCar?.invoke(if (alertOn && n > 0) carTv.text.toString() + (if (carDistTv.text.isNotEmpty()) "  " + carDistTv.text else "") else "")
+        homeCar?.invoke(if (alertOn && n > 0) (if (n > 1) "Auta za tebou ($n)" else "Auto za tebou") +
+            (if (n == 1 && RadarService.carDist >= 0) "  " + RadarService.carDist + " m" else "") else "")
+        updateStrip()
         val w = mapWeb
         if (w == null || !mapReady) return
         val hp = Home.pos
@@ -2261,17 +2267,6 @@ class MainActivity : Activity(), UiListener {
         fab.setPadding(dp(16), 0, dp(20), 0)
         fab.setOnClickListener { showPlanner() }
         bot.addView(fab, LinearLayout.LayoutParams(WC, dp(56)).also { it.gravity = Gravity.END; it.rightMargin = dp(16); it.topMargin = dp(12) })
-        carCard = hbox()
-        carCard.background = bg(P.alert, 24)
-        carCard.elevation = dp(4).toFloat()
-        carCard.setPadding(dp(18), dp(14), dp(20), dp(14))
-        carCard.addView(icon(R.drawable.i_car, Color.WHITE), LinearLayout.LayoutParams(dp(30), dp(30)).also { it.rightMargin = dp(14) })
-        carTv = tv("", 22f, Color.WHITE, true)
-        carCard.addView(carTv, LinearLayout.LayoutParams(0, WC, 1f))
-        carDistTv = tv("", 30f, Color.WHITE, true)
-        carCard.addView(carDistTv)
-        carCard.visibility = View.GONE
-        bot.addView(carCard, LinearLayout.LayoutParams(MW, WC).also { it.leftMargin = dp(12); it.rightMargin = dp(12); it.topMargin = dp(12) })
 
         sheet = vbox()
         sheet.background = shape(P.bg, 28, 28, 0, 0)
@@ -2382,7 +2377,7 @@ class MainActivity : Activity(), UiListener {
         c.addView(group(
             toneRow(R.drawable.i_bell, "Auto za tebou", "tone", 0),
             pickRow(R.drawable.i_rep, "Opakování zvuku", arrayOf("Jen první auto", "Jen nové auto", "Průběžně"), { prefs.getInt("repeatMode", 1).coerceIn(0, 2) }, { prefs.edit().putInt("repeatMode", it).apply() }),
-            pickRow(R.drawable.i_clock, "Délka poplachu", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
+            pickRow(R.drawable.i_clock, "Pauza před novým zvukem", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
             toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
             toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
             row(R.drawable.i_bell, "Poplach přes celou obrazovku", "Oprávnění v systému") { openFsSettings() }
@@ -2512,6 +2507,10 @@ class MainActivity : Activity(), UiListener {
         logSv = buildLog()
         val content = android.widget.FrameLayout(this)
         for (v in listOf(radarSv, tachoSv, tripsSv, mapPage, alertPage)) content.addView(v, android.widget.FrameLayout.LayoutParams(MW, MW))
+        strip = LaneStrip(this, P.alert)
+        strip.visibility = View.GONE
+        strip.elevation = dp(8).toFloat()
+        content.addView(strip, android.widget.FrameLayout.LayoutParams(dp(64), MW, Gravity.START).also { it.leftMargin = dp(8) })
         shell = vbox()
         shell.addView(content, LinearLayout.LayoutParams(MW, 0, 1f))
         shell.addView(navBar, LinearLayout.LayoutParams(MW, WC))
@@ -2600,10 +2599,31 @@ class MainActivity : Activity(), UiListener {
         applyMode()
     }
 
+    private fun updateStrip() {
+        if (!::strip.isInitialized) return
+        val n = RadarService.carCount
+        if (n > 0) strip.set(n, RadarService.carDist)
+        val show = alertOn && (mode == 1 || mode == 3)
+        strip.visibility = if (show) View.VISIBLE else View.GONE
+        val left = if (show && mode == 1) dp(72) else 0
+        if (tachoSv.paddingLeft != left) tachoSv.setPadding(left, sbar, 0, 0)
+        if (!show) return
+        val top = if (mode == 3 && navCard.visibility == View.VISIBLE && navCard.bottom > 0) navCard.bottom else sbar
+        val bottom = if (mode == 3) sheet.height else 0
+        val l = strip.layoutParams as android.widget.FrameLayout.LayoutParams
+        if (l.topMargin != top + dp(10) || l.bottomMargin != bottom + dp(12)) {
+            l.topMargin = top + dp(10)
+            l.bottomMargin = bottom + dp(12)
+            strip.layoutParams = l
+        }
+    }
+
     private fun updateCars() {
         val n = RadarService.carCount
         alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-        road.dist(RadarService.carDist, n != 1)
+        // po projetí auta zůstane obrazovka 2 s na poslední poloze
+        if (n > 0) road.dist(RadarService.carDist, n != 1)
+        updateStrip()
         val show = alertOn && n > 0
         carRow.visibility = if (show) View.VISIBLE else View.GONE
         carNote.visibility = if (show && n > 1) View.VISIBLE else View.GONE

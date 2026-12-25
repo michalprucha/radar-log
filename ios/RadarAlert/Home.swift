@@ -434,7 +434,43 @@ struct HomePreviewView: View {
     }
 }
 
-/// Pruh Auto za tebou nad mapou.
+/// Svislý pruh na mapě a tachu: nahoře jezdec, zdola se blíží auto (0–140 m).
+struct LaneStrip: View {
+    @EnvironmentObject var radar: RadarManager
+
+    private var car: some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white).frame(width: 44, height: 40)
+            .overlay(Image(systemName: "car.fill").font(.system(size: 22, weight: .bold)).foregroundColor(TH.alert))
+    }
+
+    var body: some View {
+        let n = radar.shownCount, m = radar.shownDist
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            let room = max(0, h - 150)
+            let t = m < 0 ? 0.7 : min(1, max(0, CGFloat(m) / 140))
+            ZStack {
+                Capsule().fill(TH.alert)
+                Circle().fill(Color.white).frame(width: 40, height: 40)
+                    .overlay(Image(systemName: "location.north.fill").font(.system(size: 18, weight: .bold)).foregroundColor(TH.alert))
+                    .position(x: w / 2, y: 30)
+                if n > 1 {
+                    VStack(spacing: 8) { car; car }.position(x: w / 2, y: 58 + room * 0.55 + 44)
+                } else {
+                    car.position(x: w / 2, y: 58 + room * t + 20).animation(.easeOut(duration: 0.4), value: t)
+                }
+                Text(n > 4 ? "\(n) aut" : (n > 1 ? "\(n) auta" : (m >= 0 ? "\(m) m" : "")))
+                    .font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundColor(.white)
+                    .position(x: w / 2, y: h - 28)
+            }
+        }
+        .frame(width: 64)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(n > 1 ? "Auta za tebou: \(n)" : "Auto za tebou\(m >= 0 ? " \(m) metrů" : "")")
+    }
+}
+
+/// Vodorovné upozornění v náhledu trasy domů.
 struct CarStrip: View {
     @EnvironmentObject var radar: RadarManager
     var body: some View {

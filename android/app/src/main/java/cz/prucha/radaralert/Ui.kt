@@ -216,30 +216,89 @@ class RoadView(c: Context, private val red: Int) : View(c) {
         val h = height.toFloat()
         val k = (h / 300f).coerceIn(0.5f, 2f)
         val cx = width / 2f
+        val far = 70 * k
+        val near = minOf(170 * k, cx - 4 * k)
+        fun half(y: Float) = far + (near - far) * y / h
         p.style = Paint.Style.FILL
         p.color = Color.argb(36, 255, 255, 255)
         val r = Path()
-        r.moveTo(cx - 36 * k, 0f); r.lineTo(cx + 36 * k, 0f); r.lineTo(cx + 106 * k, h); r.lineTo(cx - 106 * k, h); r.close()
+        r.moveTo(cx - far, 0f); r.lineTo(cx + far, 0f); r.lineTo(cx + near, h); r.lineTo(cx - near, h); r.close()
         cv.drawPath(r, p)
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 5 * k
         p.color = Color.argb(150, 255, 255, 255)
-        var y = 80 * k
+        var y = 8 * k
         while (y < h - 16 * k) { cv.drawLine(cx, y, cx, minOf(y + 20 * k, h - 8 * k), p); y += 42 * k }
         p.style = Paint.Style.FILL
         p.color = Color.WHITE
-        cv.drawCircle(cx, 38 * k, 28 * k, p)
-        HeroView.drawArrow(cv, p, cx, 38 * k, k, red)
-        val top = 78 * k + (h - 170 * k).coerceAtLeast(0f) * shown
-        p.color = Color.WHITE
-        cv.drawRoundRect(RectF(cx - 44 * k, top, cx + 44 * k, top + 82 * k), 22 * k, 22 * k, p)
+        val me = cx + half(38 * k) / 2
+        cv.drawCircle(me, 38 * k, 28 * k, p)
+        HeroView.drawArrow(cv, p, me, 38 * k, k, red)
+        // auto jede v levém pruhu a s přiblížením se zmenšuje podle perspektivy
+        val top = 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown
+        val hw = half(top + 41 * k)
+        val c = minOf(k, hw * 0.86f / 88)
+        drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
+    }
+}
+
+/** Autíčko zepředu, široké 88 a vysoké 82 jednotek k. */
+fun drawCar(cv: Canvas, p: Paint, x: Float, top: Float, k: Float, body: Int, glass: Int) {
+    p.style = Paint.Style.FILL
+    p.color = body
+    cv.drawRoundRect(RectF(x - 44 * k, top, x + 44 * k, top + 82 * k), 22 * k, 22 * k, p)
+    p.color = glass
+    val w = Path()
+    w.moveTo(x - 30 * k, top + 26 * k); w.lineTo(x - 23 * k, top + 12 * k); w.lineTo(x + 23 * k, top + 12 * k); w.lineTo(x + 30 * k, top + 26 * k); w.close()
+    cv.drawPath(w, p)
+    cv.drawRoundRect(RectF(x - 34 * k, top + 44 * k, x - 17 * k, top + 55 * k), 5 * k, 5 * k, p)
+    cv.drawRoundRect(RectF(x + 17 * k, top + 44 * k, x + 34 * k, top + 55 * k), 5 * k, 5 * k, p)
+}
+
+/** Svislý pruh na mapě a tachu: nahoře jezdec, zdola se blíží auto (0 až 140 m). */
+class LaneStrip(c: Context, private val red: Int) : View(c) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var n = 1
+    private var m = -1
+    fun set(count: Int, meters: Int) {
+        if (count == n && meters == m) return
+        n = count
+        m = meters
+        contentDescription = if (n == 1) "Auto za tebou" + (if (m >= 0) " $m metrů" else "") else "Auta za tebou: $n"
+        invalidate()
+    }
+    override fun onDraw(cv: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val d = w / 64f
+        val cx = w / 2
+        p.style = Paint.Style.FILL
         p.color = red
-        val w = Path()
-        w.moveTo(cx - 30 * k, top + 26 * k); w.lineTo(cx - 23 * k, top + 12 * k); w.lineTo(cx + 23 * k, top + 12 * k); w.lineTo(cx + 30 * k, top + 26 * k); w.close()
-        cv.drawPath(w, p)
-        cv.drawRoundRect(RectF(cx - 34 * k, top + 44 * k, cx - 17 * k, top + 55 * k), 5 * k, 5 * k, p)
-        cv.drawRoundRect(RectF(cx + 17 * k, top + 44 * k, cx + 34 * k, top + 55 * k), 5 * k, 5 * k, p)
+        cv.drawRoundRect(RectF(0f, 0f, w, h), cx, cx, p)
+        p.color = Color.WHITE
+        cv.drawCircle(cx, 30 * d, 20 * d, p)
+        HeroView.drawArrow(cv, p, cx, 30 * d, 0.72f * d, red)
+        val label = when {
+            n > 4 -> "$n aut"
+            n > 1 -> "$n auta"
+            m >= 0 -> "$m m"
+            else -> ""
+        }
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        p.textSize = 17 * d
+        cv.drawText(label, cx, h - 22 * d, p)
+        val from = 58 * d
+        val room = (h - from - 90 * d).coerceAtLeast(0f)
+        val k = 0.5f * d
+        if (n > 1) {
+            drawCar(cv, p, cx, from + room * 0.55f, k, Color.WHITE, red)
+            drawCar(cv, p, cx, from + room * 0.55f + 48 * d, k, Color.WHITE, red)
+        } else {
+            val t = if (m < 0) 0.7f else (m / 140f).coerceIn(0f, 1f)
+            drawCar(cv, p, cx, from + room * t, k, Color.WHITE, red)
+        }
     }
 }
 

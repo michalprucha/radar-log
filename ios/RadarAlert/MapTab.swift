@@ -80,7 +80,7 @@ struct MapTab: View {
         let sa = win?.safeAreaInsets ?? UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
         return NavCam(coord: c, course: trip.course, speed: trip.hasFix ? trip.speed : 0,
                       turnM: nav.off ? -1 : nav.nextTurnM,
-                      top: sa.top + 110, bottom: sa.bottom + 245 + (radar.alert ? 80 : 0))
+                      top: sa.top + 110, bottom: sa.bottom + 245)
     }
 
     private var carCoord: CLLocationCoordinate2D? {
@@ -113,12 +113,12 @@ struct MapTab: View {
             }
             VStack(spacing: 10) {
                 if nav.active { navCard } else if home.guide { guideCard }
-                HStack {
+                HStack(alignment: .top) {
+                    if radar.alert { LaneStrip() }
                     Spacer()
                     buttons
                 }
-                Spacer(minLength: 0)
-                if radar.alert { CarStrip() }
+                .frame(maxHeight: .infinity, alignment: .top)
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     if nav.active { navPanel } else if home.guide { guidePanel } else { panel }
                 }

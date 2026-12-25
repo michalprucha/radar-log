@@ -18,23 +18,24 @@ struct RadarLiveActivity: Widget {
             let s = ctx.state.shown(ctx.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: s.symbol).font(.system(size: 30, weight: .bold)).foregroundColor(s.color)
+                    Image(systemName: s.islandSymbol).font(.system(size: 30, weight: .bold)).foregroundColor(s.islandColor)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        Text(s.title).font(.headline).lineLimit(1)
-                        Text(s.sub).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        Text(s.mode == 2 || s.nav == 0 ? s.title : (s.nav == 1 ? s.turnText : s.navLine)).font(.headline).lineLimit(1)
+                        Text(s.mode == 2 ? (s.nav > 0 ? s.navLine : s.sub) : (s.nav > 0 ? "do cíle \(s.toGo) km" : (s.trip ? "Jízda · \(s.time)" : s.sub)))
+                            .font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(s.short).font(.title2.bold()).monospacedDigit().foregroundColor(s.color)
+                    Text(s.islandShort).font(.title2.bold()).monospacedDigit().foregroundColor(s.islandColor)
                 }
             } compactLeading: {
-                Image(systemName: s.symbol).foregroundColor(s.color)
+                Image(systemName: s.islandSymbol).foregroundColor(s.islandColor)
             } compactTrailing: {
-                Text(s.short).font(.headline).monospacedDigit().foregroundColor(s.color)
+                Text(s.islandShort).font(.headline).monospacedDigit().foregroundColor(s.islandColor)
             } minimal: {
-                Image(systemName: s.symbol).foregroundColor(s.color)
+                Image(systemName: s.islandSymbol).foregroundColor(s.islandColor)
             }
         }
     }

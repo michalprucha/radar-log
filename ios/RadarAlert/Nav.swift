@@ -49,6 +49,7 @@ final class NavManager: ObservableObject {
         didSet { UserDefaults.standard.set(voiceOn, forKey: "navVoice") }
     }
     @Published var rerouting = false
+    @Published private(set) var startCount = 0
 
     var name = ""
     var profile = "gravel"
@@ -203,6 +204,7 @@ final class NavManager: ObservableObject {
         active = true
         setRoute(r.pts, r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count))
         save()
+        startCount += 1
         if voiceOn { Speaker.shared.speak("Navigace spuštěna") }
     }
 

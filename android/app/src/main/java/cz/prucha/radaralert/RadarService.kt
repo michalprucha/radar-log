@@ -125,6 +125,7 @@ class RadarService : Service() {
                 main.removeCallbacks(batTick)
                 stopWatch()
                 setAlert(false)
+                episode = false
                 linked = false
                 started = false
                 c02 = null
@@ -148,6 +149,8 @@ class RadarService : Service() {
     private val foundMap = LinkedHashMap<String, String>()
 
     private var lastHit = 0L
+    // obrazovka zhasne hned po projetí, zvuk bere vracející se auto jako nové až po holdSec
+    private var episode = false
     private var lastBeep = 0L
     private var lastNotif = 0L
     private var lastHex = ""
@@ -206,6 +209,7 @@ class RadarService : Service() {
                 main.removeCallbacks(batTick)
                 stopWatch()
                 setAlert(false)
+                episode = false
                 setStatus("Radar odpojen, nehlídá!")
                 warnDisconnected()
                 if (!userDisconnected) reconnectLater(dev, 500)
@@ -377,6 +381,7 @@ class RadarService : Service() {
         if (instance === this) instance = null
         // po ukončení nesmí zůstat staré „OK“
         alert = false
+        episode = false
         noData = false
         status = "Nepřipojeno"
         stopScan()
@@ -628,7 +633,6 @@ class RadarService : Service() {
     }
 
     private fun setAlert(a: Boolean) {
-        if (a && !alert && Trip.active) Trip.warns += 1
         alert = a
         ui?.onAlert(a)
     }
@@ -856,6 +860,7 @@ class RadarService : Service() {
             if (g == null) setStatus("Odpojeno")
         }
         setAlert(false)
+        episode = false
     }
 
     private fun quitAll() {
@@ -918,6 +923,7 @@ class RadarService : Service() {
                     c02 = null
                     c03 = null
                     setAlert(false)
+                    episode = false
                     val dev = g.device
                     g.close()
                     if (userDisconnected) {
@@ -1333,8 +1339,10 @@ class RadarService : Service() {
                 log((if (alert) "zmena    " else "DETEKCE  ") + h)
                 lastHex = h
             }
-            val first = !alert
-            if (first) setAlert(true)
+            val first = !episode
+            if (first && Trip.active) Trip.warns += 1
+            episode = true
+            if (!alert) setAlert(true)
             val unitsNow = if (carCount == 1) bytes[6].toInt() and 0xff else -1
             val isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             val dur = (Tones.duration(toneDetect()) * 1000).toLong() + 400
@@ -1355,8 +1363,10 @@ class RadarService : Service() {
         if (isStatus) {
             idleCount += 1
             if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
-            if (alert && System.currentTimeMillis() - lastHit > prefs.getInt("holdSec", 10) * 1000L) {
-                setAlert(false)
+            val quiet = System.currentTimeMillis() - lastHit
+            if (alert && quiet > 2000L) setAlert(false)
+            if (episode && quiet > prefs.getInt("holdSec", 10) * 1000L) {
+                episode = false
                 lastHex = ""
                 nm.cancel(2)
                 log("konec detekce")

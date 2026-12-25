@@ -71,6 +71,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var carSpeed = -1
     @Published var carEta = -1
     private var lastUnits = -1
+    // obrazovka zhasne hned po projetí, zvuk bere vracející se auto jako nové až po holdSec
+    private var episode = false
+    private(set) var episodes = 0
+    private(set) var shownCount = 1
+    private(set) var shownDist = -1
 
     private func clearCars() {
         if carCount != 0 || carSpeed != -1 {
@@ -94,6 +99,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             carDist = -1
             carEta = -1
         }
+        shownCount = n
+        shownDist = carDist
         carCount = n
     }
     private var lastData = Date()
@@ -454,6 +461,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             }
         }
         alert = false
+        episode = false
         status = "Odpojeno"
     }
 
@@ -482,6 +490,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         diffPrompt = false
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["diffradar"])
         alert = false
+        episode = false
         linked = false
         c02 = nil
         c03 = nil
@@ -780,11 +789,13 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                 log((alert ? "zmena    " : "DETEKCE  ") + h)
                 lastHex = h
             }
-            let first = !alert
+            let first = !episode
             if first {
-                alert = true
+                episode = true
+                episodes += 1
                 NotificationCenter.default.post(name: .radarAlertStarted, object: nil)
             }
+            if !alert { alert = true }
             let unitsNow = carCount == 1 ? Int(b[6]) : -1
             let isNew = first || carCount > prevN || (carCount == 1 && prevU >= 0 && unitsNow > prevU + 3)
             let gap: TimeInterval = first ? (players[tone]?.duration ?? 0.45) + 0.4 : 4
@@ -802,8 +813,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if isStatus {
             idleCount += 1
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
-            if alert && Date().timeIntervalSince(lastHit) > holdSeconds {
-                alert = false
+            let quiet = Date().timeIntervalSince(lastHit)
+            if alert && quiet > 2 { alert = false }
+            if episode && quiet > holdSeconds {
+                episode = false
                 lastHex = ""
                 log("konec detekce")
             }
@@ -836,6 +849,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     }
 
     private func fire() {
+        // běžící živá aktivita upozorní sama, dvě upozornění najednou by se překrývala
+        if #available(iOS 16.2, *), LiveRadar.alerting { return }
         let content = UNMutableNotificationContent()
         content.title = "Auto za tebou!"
         content.body = "Radar zachytil přijíždějící vozidlo."

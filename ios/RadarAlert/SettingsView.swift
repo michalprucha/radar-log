@@ -81,7 +81,7 @@ struct SettingsView: View {
                     } label: { RowLabel(title: "Opakování", symbol: "repeat", color: Tile.orange) }
                     Picker(selection: $radar.holdSec) {
                         ForEach(holdVals, id: \.self) { Text("\($0) s").tag($0) }
-                    } label: { RowLabel(title: "Délka poplachu", symbol: "timer", color: Tile.blue) }
+                    } label: { RowLabel(title: "Pauza před novým zvukem", symbol: "timer", color: Tile.blue) }
                     tone("Připojení", "link", Tile.green, $radar.toneConnect)
                     tone("Odpojení", "xmark", Tile.gray, $radar.toneDisconnect)
                 }

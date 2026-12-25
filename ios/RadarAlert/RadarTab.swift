@@ -253,33 +253,40 @@ struct AlertScreen: View {
 
     /// Auto se na silnici posouvá podle vzdálenosti (0–140 m).
     private var near: CGFloat {
-        guard radar.carCount == 1, radar.carDist >= 0 else { return 0.7 }
-        return min(1, max(0, CGFloat(radar.carDist) / 140))
+        guard radar.shownCount == 1, radar.shownDist >= 0 else { return 0.7 }
+        return min(1, max(0, CGFloat(radar.shownDist) / 140))
     }
 
+    /// Dva pruhy: jezdec vpravo, auto vlevo a s přiblížením se perspektivně zmenšuje.
     private var road: some View {
         GeometryReader { g in
-            let w = g.size.width, h = g.size.height
+            let w = g.size.width, h = max(1, g.size.height)
+            let far: CGFloat = 70, wide = min(170, w / 2 - 4)
+            let half = { (y: CGFloat) -> CGFloat in far + (wide - far) * y / h }
+            let top = 60 + max(0, h - 152) * near
+            let hw = half(top + 38)
+            let k = min(1, hw * 0.86 / 84)
             ZStack {
                 Path { p in
-                    p.move(to: CGPoint(x: w / 2 - 36, y: 0))
-                    p.addLine(to: CGPoint(x: w / 2 + 36, y: 0))
-                    p.addLine(to: CGPoint(x: w / 2 + 104, y: h))
-                    p.addLine(to: CGPoint(x: w / 2 - 104, y: h))
+                    p.move(to: CGPoint(x: w / 2 - far, y: 0))
+                    p.addLine(to: CGPoint(x: w / 2 + far, y: 0))
+                    p.addLine(to: CGPoint(x: w / 2 + wide, y: h))
+                    p.addLine(to: CGPoint(x: w / 2 - wide, y: h))
                     p.closeSubpath()
                 }
                 .fill(Color.white.opacity(0.13))
                 Path { p in
-                    p.move(to: CGPoint(x: w / 2, y: 74))
+                    p.move(to: CGPoint(x: w / 2, y: 8))
                     p.addLine(to: CGPoint(x: w / 2, y: h - 10))
                 }
                 .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [20, 22]))
                 Circle().fill(Color.white).frame(width: 54, height: 54)
                     .overlay(Image(systemName: "location.north.fill").font(.system(size: 25, weight: .bold)).foregroundColor(TH.alert))
-                    .position(x: w / 2, y: 36)
+                    .position(x: w / 2 + half(36) / 2, y: 36)
                 RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
                     .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(TH.alert))
-                    .position(x: w / 2, y: 112 + max(0, h - 156) * near)
+                    .scaleEffect(k)
+                    .position(x: w / 2 - hw / 2, y: top + 38)
                     .animation(.easeOut(duration: 0.4), value: near)
             }
         }
