@@ -23,7 +23,10 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var speed: Double = -1
     @Published var alt: Double? = nil
     private var altDate = Date.distantPast
-    private var altJump = 0
+    private var altF = AltFilter()
+    private var climb = Climb()
+    private var top = TopSpeed()
+    private let baro = Baro()
     /// Výška jen když je čerstvá (jinak by zůstala viset stará nebo chybná hodnota).
     var altShown: Double? { Date().timeIntervalSince(altDate) < 30 ? alt : nil }
     @Published var lastFix = Date.distantPast
@@ -136,7 +139,6 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var running = false
     private var startDate = Date()
     private var lastLoc: CLLocation?
-    private var refAlt: Double?
     private var saveAt = Date.distantPast
 
     override init() {
@@ -181,16 +183,20 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             lm.allowsBackgroundLocationUpdates = false
             speed = -1
             alt = nil
-            altJump = 0
+            altF.reset()
+            climb.skip()
+            top.reset()
             coord = nil
             course = -1
         }
+        if running && active { baro.start() } else { baro.stop() }
     }
 
     func start() {
         km = 0; movingSec = 0; maxKmh = 0; ascent = 0; warns = 0
         lastLoc = nil
-        refAlt = nil
+        climb.reset()
+        top.reset()
         startDate = Date()
         ud.set(startDate, forKey: "trip_start")
         active = true
@@ -262,16 +268,9 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
         }
         if l.verticalAccuracy >= 0 && l.verticalAccuracy <= 20 {
-            let a = l.altitude
-            if let cur = alt, abs(a - cur) > 40 {
-                // skok výšky: bere se až když se potvrdí několika měřeními po sobě
-                altJump += 1
-                if altJump >= 6 { alt = a; altJump = 0; altDate = Date() }
-            } else {
-                altJump = 0
-                alt = alt == nil ? a : alt! * 0.7 + a * 0.3
-                altDate = Date()
-            }
+            let r = altF.add(l.altitude)
+            if r.used { alt = altF.alt; altDate = Date() }
+            if r.jumped && baro.alt == nil { climb.skip() }
         }
         if active && acc <= 25 {
             if let p = prev {
@@ -283,14 +282,19 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                     if kmh <= 120 && (!autoPause || mv >= 1.5) {
                         km += d / 1000
                         movingSec += dt
-                        if v > maxKmh && v <= 120 { maxKmh = v }
+                    }
+                } else if dt > 20 {
+                    top.reset()
+                    if let mv = Gap.moving(dist: d, dt: dt, autoPause: autoPause) {
+                        km += d / 1000
+                        movingSec += mv
                     }
                 }
             }
-            if let a = alt {
-                if refAlt == nil { refAlt = a }
-                else if a - refAlt! >= 3 { ascent += a - refAlt!; refAlt = a }
-                else if a < refAlt! - 3 { refAlt = a }
+            if l.speed >= 0 && v >= 0 { maxKmh = max(maxKmh, top.add(v)) } else { top.reset() }
+            if v >= 0 {
+                let b = baro.alt
+                if let a = b ?? alt { ascent += climb.add(a, baro: b != nil, moving: v >= 1.5) }
             }
         }
         if acc <= 25 { lastLoc = l }

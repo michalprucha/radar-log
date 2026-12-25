@@ -1599,7 +1599,7 @@ class MainActivity : Activity(), UiListener {
         kmTv.text = Trip.kmText() + " km"
         timeTv.text = Trip.timeText()
         avgTv.text = if (Trip.avgKmh() > 0) num1(Trip.avgKmh()) + " km/h" else "–"
-        altTv.text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString() + " m"
+        altTv.text = Trip.altText().let { if (it == "–") it else "$it m" }
         speedNote.text = when {
             Trip.active -> "Jízda běží" + (if (prefs.getBoolean("tripBg", true)) " · GPS běží i na pozadí" else "")
             has -> "Jízda neběží · GPS jen pro rychloměr"
@@ -1701,7 +1701,7 @@ class MainActivity : Activity(), UiListener {
             // odhad z průměru jízdy, na začátku z 18 km/h
             val v = if (Trip.active && Trip.movingMs > 300000 && Trip.avgKmh() > 5) Trip.avgKmh() else 18.0
             navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
-            navStats[3].text = if (Trip.alt.isNaN() || !has) "–" else Math.round(Trip.alt).toString()
+            navStats[3].text = Trip.altText()
             navIv.scaleX = 1f
             if (Nav.off) {
                 navCard.background = shape(0xFF8A4A00.toInt(), 28)

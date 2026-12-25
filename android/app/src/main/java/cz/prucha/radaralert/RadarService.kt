@@ -363,6 +363,7 @@ class RadarService : Service() {
     override fun onDestroy() {
         try { unregisterReceiver(btRx) } catch (e: Exception) {}
         stopGps()
+        updateBaro()
         // staré časovače nesmí přežít službu, jinak by hlásily „nechodí data“ vedle nově spuštěné
         stopWatch()
         cancelDisc()
@@ -385,7 +386,44 @@ class RadarService : Service() {
     // ---------- GPS a jízda ----------
     private var gpsOn = false
     private var lastLoc: android.location.Location? = null
-    private var refAlt = Double.NaN
+    private val altF = AltFilter()
+    private val climb = Climb()
+    private val top = TopSpeed()
+    private val geoid by lazy { Geoid(try { assets.open("geoid.bin").use { it.readBytes() } } catch (e: Exception) { ByteArray(0) }) }
+
+    // barometr běží jen během jízdy spolu s GPS
+    private var baroOn = false
+    private var baroAlt = Double.NaN
+    private var baroAt = 0L
+    private val baroListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val p = e.values[0].toDouble()
+            if (p < 300 || p > 1100) return
+            val a = Gap.pressureAlt(p)
+            val now = android.os.SystemClock.elapsedRealtime()
+            baroAlt = if (baroAlt.isNaN() || now - baroAt > 10000) a else baroAlt + (a - baroAlt) * 0.2
+            baroAt = now
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
+    private fun updateBaro() {
+        val want = gpsOn && Trip.active
+        if (want == baroOn) return
+        val sm = getSystemService(Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        if (want) {
+            baroOn = true
+            baroAlt = Double.NaN
+            climb.skip()
+            val s = sm.getDefaultSensor(android.hardware.Sensor.TYPE_PRESSURE)
+            val ok = s != null && sm.registerListener(baroListener, s, android.hardware.SensorManager.SENSOR_DELAY_NORMAL)
+            log(if (ok) "stoupání: barometr" else "stoupání: z GPS, zařízení nemá barometr")
+        } else {
+            baroOn = false
+            sm.unregisterListener(baroListener)
+            baroAlt = Double.NaN
+        }
+    }
     private var saveAt = 0L
 
     private val locListener = object : android.location.LocationListener {
@@ -405,6 +443,7 @@ class RadarService : Service() {
     fun updateGps() {
         val want = wantGps() && hasLocPerm()
         if (want && !gpsOn) startGps() else if (!want && gpsOn) stopGps()
+        updateBaro()
     }
 
     private fun startGps() {
@@ -439,6 +478,10 @@ class RadarService : Service() {
         Trip.lat = Double.NaN
         Trip.lon = Double.NaN
         Trip.bearing = -1f
+        Trip.alt = Double.NaN
+        altF.reset()
+        climb.skip()
+        top.reset()
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(1, fgNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -449,16 +492,19 @@ class RadarService : Service() {
         ui?.onGps()
     }
 
+    private fun baroFresh(): Boolean = !baroAlt.isNaN() && android.os.SystemClock.elapsedRealtime() - baroAt < 10000
+
     private fun onFix(l: android.location.Location) {
         val now = System.currentTimeMillis()
         // stará poloha z paměti (hned po startu GPS) se zahodí
-        if (l.time > 0 && now - l.time > 10000) return
+        // stáří se měří od startu zařízení, aby nevadily špatně nastavené hodiny
+        if ((android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1000000 > 10000) return
         val acc = if (l.hasAccuracy()) l.accuracy else 99f
         val prev = lastLoc
         // rychlost: nejdřív od GPS, jinak dopočet z dvou přesných poloh s rozumným odstupem
         var v = if (l.hasSpeed()) l.speed * 3.6f else -1f
         if (v < 0f && prev != null && acc <= 50f && prev.accuracy <= 50f) {
-            val dt = (l.time - prev.time) / 1000f
+            val dt = (l.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9f
             if (dt in 0.5f..5f) v = prev.distanceTo(l) / dt * 3.6f
         }
         if (v > 120f) v = -1f
@@ -485,12 +531,15 @@ class RadarService : Service() {
                 if (far && t.size < 20000) Trip.addPoint(l.latitude, l.longitude)
             }
         }
-        if (l.hasAltitude() && acc < 40f) {
-            Trip.alt = if (Trip.alt.isNaN()) l.altitude else Trip.alt * 0.7 + l.altitude * 0.3
+        if (l.hasAltitude() && acc < 40f && (!l.hasVerticalAccuracy() || l.verticalAccuracyMeters <= 20f)) {
+            // Android udává výšku nad elipsoidem, převede se na metry nad mořem
+            if (altF.add(l.altitude - geoid.sep(l.latitude, l.longitude)) && !baroFresh()) climb.skip()
+            Trip.alt = altF.alt
+            Trip.altAt = now
         }
         if (Trip.active && acc <= 25f) {
             if (prev != null) {
-                val dt = l.time - prev.time
+                val dt = (l.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1000000
                 val d = prev.distanceTo(l)
                 if (dt in 1..20000) {
                     val kmh = d / (dt / 1000.0) * 3.6
@@ -499,15 +548,19 @@ class RadarService : Service() {
                     if (kmh <= 120 && (!auto || mv >= 1.5f)) {
                         Trip.km += d / 1000.0
                         Trip.movingMs += dt
-                        if (v > Trip.maxKmh && v <= 120f) Trip.maxKmh = v.toDouble()
+                    }
+                } else if (dt > 20000) {
+                    top.reset()
+                    val mv = Gap.movingMs(d.toDouble(), dt, prefs.getBoolean("autoPause", true))
+                    if (mv >= 0) {
+                        Trip.km += d / 1000.0
+                        Trip.movingMs += mv
                     }
                 }
             }
-            if (!Trip.alt.isNaN()) {
-                if (refAlt.isNaN()) refAlt = Trip.alt
-                else if (Trip.alt - refAlt >= 3.0) { Trip.ascent += Trip.alt - refAlt; refAlt = Trip.alt }
-                else if (Trip.alt < refAlt - 3.0) refAlt = Trip.alt
-            }
+            if (l.hasSpeed() && v >= 0f) Trip.maxKmh = maxOf(Trip.maxKmh, top.add(v.toDouble())) else top.reset()
+            val fresh = baroFresh()
+            if (v >= 0f && (fresh || !Trip.alt.isNaN())) Trip.ascent += climb.add(if (fresh) baroAlt else Trip.alt, fresh, v >= 1.5f)
         }
         if (acc <= 25f) lastLoc = l
         if (Trip.active && now - saveAt > 10000) {
@@ -522,7 +575,8 @@ class RadarService : Service() {
         Trip.reset()
         Trip.active = true
         lastLoc = null
-        refAlt = Double.NaN
+        climb.reset()
+        top.reset()
         Trip.save(prefs)
         log("jízda: start")
         updateGps()

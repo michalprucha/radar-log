@@ -14,6 +14,7 @@ object Trip {
     var warns = 0
     var speed = -1f
     var alt = Double.NaN
+    var altAt = 0L
     var lastFixMs = 0L
     var lat = Double.NaN
     var lon = Double.NaN
@@ -52,6 +53,9 @@ object Trip {
     }
 
     fun hasFix(): Boolean = speed >= 0f && System.currentTimeMillis() - lastFixMs < 6000
+
+    /** Výška jen když je čerstvá, stará hodnota by mátla. */
+    fun altText(): String = if (alt.isNaN() || !hasFix() || System.currentTimeMillis() - altAt > 30000) "–" else Math.round(alt).toString()
 
     fun reset() {
         km = 0.0; movingMs = 0L; maxKmh = 0.0; ascent = 0.0; warns = 0

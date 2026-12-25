@@ -5,7 +5,7 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "1.37"
+    MARKETING_VERSION: "1.38"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   RadarAlert:
@@ -30,6 +30,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSBluetoothAlwaysUsageDescription: Aplikace se připojuje k radaru na kolo a upozorňuje na přijíždějící auta.
         NSLocationWhenInUseUsageDescription: Poloha se používá pro rychloměr a počítání ujeté vzdálenosti. Nikam se neodesílá.
+        NSMotionUsageDescription: Barometr v telefonu zpřesní počítání nastoupaných metrů během jízdy. Nic se neodesílá.
         UIBackgroundModes:
           - bluetooth-central
           - audio
