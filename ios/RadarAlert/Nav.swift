@@ -16,6 +16,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "cs-CZ") ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
         u.rate = AVSpeechUtteranceDefaultSpeechRate
+        // po přepnutí zvuku se výstup (hlavně Bluetooth) chvíli ladí a začátek hlášky by se zadrhl
+        if pending == 0 { u.preUtteranceDelay = 0.5 }
         pending += 1
         syn.speak(u)
     }
