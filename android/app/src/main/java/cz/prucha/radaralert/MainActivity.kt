@@ -90,7 +90,6 @@ class MainActivity : Activity(), UiListener {
     private var mapFollow = true
     private var navSent = -1
     private var rerouting = false
-    private var navFull = true
     private var lastNavActive = false
     private lateinit var navCard: LinearLayout
     private lateinit var navIv: android.widget.ImageView
@@ -108,7 +107,6 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapCenter: android.widget.ImageView
     private lateinit var navVoiceBtn: android.widget.ImageView
     private lateinit var navAllBtn: android.widget.ImageView
-    private lateinit var navFullBtn: android.widget.ImageView
     private lateinit var fab: MBtn
     private lateinit var carCard: LinearLayout
     private lateinit var carTv: TextView
@@ -1570,7 +1568,6 @@ class MainActivity : Activity(), UiListener {
     private fun applyMode() {
         RadarService.displayWanted = started && (mode == 1 || mode == 3 || homeOpen)
         RadarService.instance?.updateGps()
-        if (Nav.active && !lastNavActive) navFull = true
         lastNavActive = Nav.active
         val red = alertOn && mode != 3
         radarSv.visibility = if (mode == 0 && !red) View.VISIBLE else View.GONE
@@ -1579,7 +1576,6 @@ class MainActivity : Activity(), UiListener {
         mapPage.visibility = if (mode == 3) View.VISIBLE else View.GONE
         alertPage.visibility = if (red) View.VISIBLE else View.GONE
         if (mode == 3) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
-        navBar.visibility = if (mode == 3 && Nav.active && navFull) View.GONE else View.VISIBLE
         navBar.setBackgroundColor(if (red) P.alertNav else P.c)
         for (t in tabs) {
             val on = t.m == mode
@@ -1659,8 +1655,7 @@ class MainActivity : Activity(), UiListener {
 
     private fun updateMap() {
         if (!::sheet.isInitialized) return
-        val fullNow = mode == 3 && Nav.active && navFull
-        if (Nav.active != lastNavActive || fullNow != (navBar.visibility == View.GONE)) { applyMode(); return }
+        if (Nav.active != lastNavActive) { applyMode(); return }
         if (mode != 3) return
         val has = Trip.hasFix()
         val pos = !Trip.lat.isNaN()
@@ -1687,7 +1682,6 @@ class MainActivity : Activity(), UiListener {
         navCard.visibility = if (nv || gd) View.VISIBLE else View.GONE
         navVoiceBtn.visibility = if (nv) View.VISIBLE else View.GONE
         navAllBtn.visibility = navVoiceBtn.visibility
-        navFullBtn.visibility = navVoiceBtn.visibility
         navIv.rotation = 0f
         val col = if (Trip.active) P.g else MUTED
         mapNote.text = note
@@ -1701,8 +1695,6 @@ class MainActivity : Activity(), UiListener {
             planBtn.text = "Ukončit navigaci"
             planBtn.style(P.e, P.oe, R.drawable.i_x)
             navVoiceBtn.setImageResource(if (prefs.getBoolean("navVoice", true)) R.drawable.i_vol else R.drawable.i_mute)
-            navFullBtn.setImageResource(if (navFull) R.drawable.i_shrink else R.drawable.i_grow)
-            navFullBtn.contentDescription = if (navFull) "Zmenšit" else "Celá obrazovka"
             val left = Math.max(0.0, Nav.totalM - Nav.progressM)
             navStats[0].text = sp
             navStats[1].text = num1(left / 1000.0)
@@ -2125,7 +2117,6 @@ class MainActivity : Activity(), UiListener {
         homeBtn = mapBtn(R.drawable.i_house, "Domů", P.opc) { goHome() }
         homeBtn.background = ripple(shape(P.pc, 16), P.opc)
         offMapBtn = mapBtn(R.drawable.i_down, "Offline mapy", TXT) { showOffline() }
-        navFullBtn = mapBtn(R.drawable.i_shrink, "Zmenšit", TXT) { navFull = !navFull; applyMode() }
         navVoiceBtn = mapBtn(R.drawable.i_vol, "Hlasové pokyny", TXT) {
             val on = !prefs.getBoolean("navVoice", true)
             prefs.edit().putBoolean("navVoice", on).apply()
@@ -2138,7 +2129,7 @@ class MainActivity : Activity(), UiListener {
             updateMap()
         }
         navAllBtn = mapBtn(R.drawable.i_list, "Celá trasa", TXT) { mapWeb?.evaluateJavascript("OV(${navTopDp()})", null) }
-        for (b in listOf(homeBtn, offMapBtn, navFullBtn, navVoiceBtn, navAllBtn, mapCenter))
+        for (b in listOf(homeBtn, offMapBtn, navVoiceBtn, navAllBtn, mapCenter))
             side.addView(b, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(10) })
         bot.addView(side, LinearLayout.LayoutParams(WC, WC).also { it.gravity = Gravity.END; it.rightMargin = dp(16) })
         fab = MBtn(this).style(P.pc, P.opc, R.drawable.i_plan, 18)

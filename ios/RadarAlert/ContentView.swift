@@ -20,7 +20,6 @@ struct ContentView: View {
     @State private var showPlanner = false
     @State private var plannerEdit: Plan? = nil
     @State private var showRoutes = false
-    @State private var navFull = true
     @State private var showJoin = false
     @State private var joining = false
     @State private var joinTitle = ""
@@ -106,7 +105,7 @@ struct ContentView: View {
                 .tabItem { Label("Radar", systemImage: "dot.radiowaves.up.forward") }.tag(0)
             guarded(TachoTab(openSettings: { showSettings = true }, tripTapped: tripTapped))
                 .tabItem { Label("Tacho", systemImage: "gauge.medium") }.tag(1)
-            MapTab(navFull: $navFull, visible: mode == 3,
+            MapTab(visible: mode == 3,
                    plan: { plannerEdit = nil; showPlanner = true },
                    routes: { showRoutes = true },
                    tripTapped: tripTapped)
@@ -129,7 +128,6 @@ struct ContentView: View {
         .modifier(JoinDialogs(title: joinTitle, text: joinText, error: joinError, show: $showJoin, showError: $showJoinError,
                               connect: { connect(toStart: $0) },
                               original: { if let p = joinPlan, let r = joinRoute { go(p, r) } }))
-        .onChange(of: nav.active) { a in if a { navFull = true } }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             applyLook(look)

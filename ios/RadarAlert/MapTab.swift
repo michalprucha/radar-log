@@ -6,7 +6,6 @@ struct MapTab: View {
     @EnvironmentObject var trip: TripManager
     @EnvironmentObject var nav: NavManager
     @AppStorage("mapSat") private var satellite = false
-    @Binding var navFull: Bool
     let visible: Bool
     var plan: () -> Void
     var routes: () -> Void
@@ -75,15 +74,13 @@ struct MapTab: View {
         if Date().timeIntervalSince(home.lastTry) > 20 { retryHome(manual: false) }
     }
 
-    private var full: Bool { nav.active && navFull }
-
     private var navCam: NavCam? {
         guard nav.active, let c = trip.coord else { return nil }
         let win = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
         let sa = win?.safeAreaInsets ?? UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
         return NavCam(coord: c, course: trip.course, speed: trip.hasFix ? trip.speed : 0,
                       turnM: nav.off ? -1 : nav.nextTurnM,
-                      top: sa.top + 110, bottom: sa.bottom + (navFull ? 190 : 245) + (radar.alert ? 80 : 0))
+                      top: sa.top + 110, bottom: sa.bottom + 245 + (radar.alert ? 80 : 0))
     }
 
     private var carCoord: CLLocationCoordinate2D? {
@@ -130,7 +127,6 @@ struct MapTab: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
         }
-        .toolbar(full ? .hidden : .visible, for: .tabBar)
         .onChange(of: nav.active) { a in navMsg = nil; if a { home.guide = false } }
         .onReceive(Self.homeTick) { _ in homeCheck() }
         .fullScreenCover(item: $homeFrom) { s in HomePreviewView(me: s.me, onGo: startHome, onGuide: startGuide) }
@@ -191,8 +187,6 @@ struct MapTab: View {
             if nav.active {
                 RoundButton(symbol: nav.voiceOn ? "speaker.wave.2" : "speaker.slash", label: "Hlasové pokyny") { nav.voiceOn.toggle() }
                 RoundButton(symbol: "point.topleft.down.curvedto.point.bottomright.up", label: "Celá trasa") { overview += 1 }
-                RoundButton(symbol: navFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                            label: navFull ? "Zmenšit" : "Celá obrazovka") { navFull.toggle() }
             } else {
                 RoundButton(symbol: satellite ? "map" : "square.3.layers.3d", label: "Mapa nebo satelit") { satellite.toggle() }
             }
