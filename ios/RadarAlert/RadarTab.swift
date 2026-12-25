@@ -96,6 +96,7 @@ struct RadarTab: View {
                 }
             }
             modeRow
+            brakeRow
             HStack {
                 RowLabel(title: "Baterie", symbol: "battery.75", color: Tile.green)
                 Spacer()
@@ -103,6 +104,7 @@ struct RadarTab: View {
             }
             Button(role: .destructive) { radar.disconnect() } label: { Text("Odpojit radar").foregroundColor(TH.warn) }
         } footer: {
+            if !radar.brakeNote.isEmpty { Text(radar.brakeNote) }
             if radar.diffRadar { Text("Tohle není „\(radar.radarCustom)“, ale \(radar.radarHw).") }
         }
     }
@@ -130,6 +132,18 @@ struct RadarTab: View {
             }
         } else {
             HStack { label; Spacer(); Text("–").foregroundColor(TH.muted) }
+        }
+    }
+
+    @ViewBuilder private var brakeRow: some View {
+        let m = radar.lightMode
+        if m >= 0 && m <= 6 && radar.brakeMask >= 0 {
+            Toggle(isOn: Binding(
+                get: { ((radar.brakeBusy ? radar.brakeWant : radar.brakeMask) >> m) & 1 == 1 },
+                set: { radar.setBrake(m, $0) })) {
+                RowLabel(title: "Brzdové světlo", symbol: "light.beacon.max.fill", color: Tile.red)
+            }
+            .disabled(radar.brakeBusy || !radar.modeBusy.isEmpty)
         }
     }
 

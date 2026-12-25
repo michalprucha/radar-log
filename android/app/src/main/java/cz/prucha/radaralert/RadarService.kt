@@ -1222,7 +1222,7 @@ class RadarService : Service() {
         brakeReading = false
         main.removeCallbacks(brakeTimeout)
         when {
-            brakeMask == brakeWant -> brakeDone("Brzdové světlo nastaveno.")
+            brakeMask == brakeWant -> brakeDone("")
             brakeMask != brakeOld -> brakeDone("Radar nastavil něco jiného, stav zkontroluj v oficiální appce.")
             brakeForm == 0 -> { brakeForm = 1; brakeSend() }
             else -> brakeDone("Radar příkaz nepřijal, nic se nezměnilo.")
@@ -1234,7 +1234,7 @@ class RadarService : Service() {
         brakeBusy = false
         brakeReading = false
         main.removeCallbacks(brakeTimeout)
-        log("brzdové světlo: $msg (maska " + Integer.toHexString(brakeMask) + ")")
+        log("brzdové světlo: " + msg.ifEmpty { "nastaveno" } + " (maska " + Integer.toHexString(brakeMask) + ")")
         ui?.onBrake(msg)
     }
 
@@ -1310,7 +1310,7 @@ class RadarService : Service() {
         // během zápisu platí jen odpověď na následné čtení, potvrzení zápisu by mohlo vypadat stejně
         if (bytes.size >= 4 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x0c && (!brakeBusy || brakeReading)) {
             brakeMask = bytes[3].toInt() and 0xff
-            if (brakeReading) brakeCheck()
+            if (brakeReading) brakeCheck() else ui?.onModeInfo()
         }
 
         if (bytes.size >= 2 && bytes[0].toInt() == 0x57 && bytes[1].toInt() == 0x09) streamSeen += 1

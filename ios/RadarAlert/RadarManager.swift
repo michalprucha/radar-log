@@ -49,7 +49,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     @Published var brakeBusy = false
     @Published var brakeNote = ""
     private var brakeReading = false
-    private var brakeWant = 0
+    private(set) var brakeWant = 0
     private var brakeOld = 0
     private var brakeForm = 0
     private var brakeToken = 0
@@ -614,7 +614,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let want = on ? brakeMask | (1 << mode) : brakeMask & ~(1 << mode)
         if want == brakeMask { return }
         brakeBusy = true
-        brakeNote = "Ukládám do radaru…"
+        brakeNote = ""
         brakeWant = want
         brakeOld = brakeMask
         brakeForm = 0
@@ -644,7 +644,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     private func brakeCheck() {
         brakeReading = false
-        if brakeMask == brakeWant { brakeDone("Brzdové světlo nastaveno.") }
+        if brakeMask == brakeWant { brakeDone("") }
         else if brakeMask != brakeOld { brakeDone("Radar nastavil něco jiného, stav zkontroluj v oficiální appce.") }
         else if brakeForm == 0 { brakeForm = 1; brakeSend() }
         else { brakeDone("Radar příkaz nepřijal, nic se nezměnilo.") }
@@ -656,7 +656,12 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         brakeReading = false
         brakeToken += 1
         brakeNote = msg
-        log("brzdové světlo: \(msg) (maska \(String(brakeMask, radix: 16)))")
+        if !msg.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                if self?.brakeNote == msg { self?.brakeNote = "" }
+            }
+        }
+        log("brzdové světlo: \(msg.isEmpty ? "nastaveno" : msg) (maska \(String(brakeMask, radix: 16)))")
     }
 
     // MARK: přepínání režimu světla

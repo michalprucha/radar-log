@@ -49,6 +49,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var linkTv: TextView
     private lateinit var lightTv: TextView
     private lateinit var modeSubTv: TextView
+    private lateinit var brakeRow: Row
+    private lateinit var brakeSw: MSwitch
     private lateinit var batteryTv: TextView
     private lateinit var btHint: TextView
     private lateinit var btBtn: MBtn
@@ -2054,8 +2056,10 @@ class MainActivity : Activity(), UiListener {
         val mr = row(R.drawable.i_light, "Režim světla", "–", icon(R.drawable.i_drop, MUTED)) { onModeCard() }
         lightTv = mr.title
         modeSubTv = mr.sub
+        brakeSw = MSwitch(this, P)
+        brakeRow = row(R.drawable.i_brake, "Brzdové světlo", "Vypnuté", brakeSw) { onBrakeRow() }
         batteryTv = med("–", 16f, MUTED)
-        radarGroup = group(nr, mr, row(R.drawable.i_bat, "Baterie radaru", "", batteryTv))
+        radarGroup = group(nr, mr, brakeRow, row(R.drawable.i_bat, "Baterie radaru", "", batteryTv))
         c.addView(radarGroup, lp(12))
 
         btHint = med("Bluetooth je vypnutý, radar se bez něj nepřipojí.", 15f, P.o)
@@ -2411,8 +2415,7 @@ class MainActivity : Activity(), UiListener {
             row(R.drawable.i_light, "Načíst režimy z radaru", "") {
                 if (RadarService.lightMode >= 0) { setMode(0); showScreen(0); RadarService.instance?.requestModes() }
                 else android.widget.Toast.makeText(this, "Nejdřív připoj radar", android.widget.Toast.LENGTH_SHORT).show()
-            },
-            row(R.drawable.i_light, "Brzdové světlo", "U kterých režimů svítí při brzdění") { editBrake() }
+            }
         ), lp())
         c.addView(section("Aplikace"))
         val upd = row(R.drawable.i_down, "Aktualizace", "Kontroluji…") { if (updateInfo != null) doUpdate() }
@@ -2640,6 +2643,31 @@ class MainActivity : Activity(), UiListener {
             else -> RadarService.lightName(RadarService.lightMode)
         }
         if (busy.isNotEmpty() || !modeConnected()) modeDlg?.dismiss()
+        updateBrakeRow()
+    }
+
+    private fun updateBrakeRow() {
+        val m = RadarService.lightMode
+        val mask = RadarService.brakeMask
+        brakeRow.box.visibility = if (modeConnected() && m <= 6 && mask >= 0) View.VISIBLE else View.GONE
+        if (brakeRow.box.visibility == View.GONE) return
+        val saving = RadarService.brakeBusy
+        val free = !saving && RadarService.modeBusy.isEmpty()
+        if (!saving) brakeSw.on = (mask shr m) and 1 == 1
+        brakeRow.sub.text = if (saving) "Ukládám…" else if (brakeSw.on) "Svítí při brzdění" else "Vypnuté"
+        brakeRow.box.isEnabled = free
+        brakeSw.alpha = if (free) 1f else 0.4f
+        brakeRow.box.contentDescription = "Brzdové světlo, " + if (brakeSw.on) "zapnuto" else "vypnuto"
+    }
+
+    private fun onBrakeRow() {
+        val m = RadarService.lightMode
+        val mask = RadarService.brakeMask
+        val svc = RadarService.instance ?: return
+        if (!modeConnected() || m > 6 || mask < 0) return
+        svc.setBrake(mask xor (1 shl m))
+        if (RadarService.brakeBusy) brakeSw.on = !brakeSw.on
+        updateBrakeRow()
     }
 
     private fun onModeCard() {
@@ -2909,22 +2937,9 @@ class MainActivity : Activity(), UiListener {
         updateModeCard()
     }
 
-    override fun onBrake(msg: String) = toast(msg)
-
-    private fun editBrake() {
-        val cur = RadarService.brakeMask
-        if (RadarService.lightMode < 0 || cur < 0) { toast("Nejdřív připoj radar"); return }
-        val modes = (if (RadarService.modeList.isEmpty()) (0..6).toList() else RadarService.modeList).filter { it <= 6 }
-        val on = BooleanArray(modes.size) { (cur shr modes[it]) and 1 == 1 }
-        AlertDialog.Builder(this).setTitle("Brzdové světlo")
-            .setMultiChoiceItems(modes.map { RadarService.lightName(it) }.toTypedArray(), on) { _, i, v -> on[i] = v }
-            .setPositiveButton("Uložit do radaru") { _, _ ->
-                var mask = RadarService.brakeMask
-                if (mask < 0) return@setPositiveButton
-                for ((i, m) in modes.withIndex()) mask = if (on[i]) mask or (1 shl m) else mask and (1 shl m).inv()
-                RadarService.instance?.setBrake(mask)
-            }
-            .setNegativeButton("Zrušit", null).show()
+    override fun onBrake(msg: String) {
+        updateModeCard()
+        if (msg.isNotEmpty()) toast(msg)
     }
 
     private fun modeConnected(): Boolean = RadarService.lightMode >= 0 && isConnected(statusStr)
