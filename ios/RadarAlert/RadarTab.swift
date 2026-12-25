@@ -76,6 +76,7 @@ struct RadarTab: View {
                     ExpiryView().frame(maxWidth: .infinity)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 34)
             .navigationTitle("Radar")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -96,6 +97,7 @@ struct RadarTab: View {
                 }
             }
             modeRow
+            brakeRow
             HStack {
                 RowLabel(title: "Baterie", symbol: "battery.75", color: Tile.green)
                 Spacer()
@@ -117,20 +119,10 @@ struct RadarTab: View {
                     .font(.footnote).foregroundColor(TH.muted)
             }
         } else if radar.lightMode >= 0 && radar.modesKnown {
-            HStack(spacing: 8) {
-                // název režimu je pod nadpisem, vedle tlačítka by se nevešel
-                VStack(alignment: .leading, spacing: 0) {
-                    label
-                    Picker("Režim světla", selection: Binding(get: { radar.lightMode }, set: { radar.selectMode($0) })) {
-                        ForEach(radar.modeList, id: \.self) { m in Text(RadarManager.lightName(m)).tag(m) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .padding(.leading, 30)
-                }
-                Spacer(minLength: 0)
-                brakeChip
-            }
+            Picker(selection: Binding(get: { radar.lightMode }, set: { radar.selectMode($0) })) {
+                ForEach(radar.modeList, id: \.self) { m in Text(RadarManager.lightName(m)).tag(m) }
+            } label: { label }
+            .pickerStyle(.menu)
         } else if radar.lightMode >= 0 {
             Button { radar.requestModes() } label: {
                 HStack {
@@ -144,23 +136,24 @@ struct RadarTab: View {
         }
     }
 
-    @ViewBuilder private var brakeChip: some View {
+    // samostatný řádek: s dalším ovládacím prvkem ve stejném řádku nešlo přepnout režim
+    @ViewBuilder private var brakeRow: some View {
         let m = radar.lightMode
         if m >= 0 && m <= 6 && radar.brakeMask >= 0 {
-            let on = (radar.brakeMask >> m) & 1 == 1
-            Button { radar.setBrake(m, !on) } label: {
-                Text(radar.brakeBusy ? "Ukládám…" : (on ? "Brzda ✓" : "Brzda"))
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .foregroundColor(on && !radar.brakeBusy ? .white : TH.muted)
-                    .background(Capsule().fill(on && !radar.brakeBusy ? Tile.red : Color.gray.opacity(0.18)))
+            HStack {
+                Text(radar.brakeBusy ? "Ukládám…" : "Brzdové světlo")
+                    .font(.subheadline)
+                    .padding(.leading, 42)
+                Spacer()
+                Toggle("Brzdové světlo", isOn: Binding(
+                    get: { ((radar.brakeBusy ? radar.brakeWant : radar.brakeMask) >> m) & 1 == 1 },
+                    set: { radar.setBrake(m, $0) }))
+                    .labelsHidden()
+                    .scaleEffect(0.8, anchor: .trailing)
+                    .disabled(radar.brakeBusy || !radar.modeBusy.isEmpty)
             }
-            .buttonStyle(.borderless)
-            .disabled(radar.brakeBusy || !radar.modeBusy.isEmpty)
-            .accessibilityLabel("Brzdové světlo, " + (on ? "zapnuto" : "vypnuto"))
+            .frame(height: 30)
+            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
         }
     }
 
