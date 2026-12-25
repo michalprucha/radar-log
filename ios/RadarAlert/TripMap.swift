@@ -41,6 +41,10 @@ struct TripMap: UIViewRepresentable {
     /// Kamera navigace; nil = běžné sledování polohy.
     var cam: NavCam? = nil
     var overview = 0
+    var home: CLLocationCoordinate2D? = nil
+    var homeVersion = 0
+    /// Přerušovaná čára z polohy domů (bez internetu); nil = nekreslí se.
+    var homeFrom: CLLocationCoordinate2D? = nil
 
     func makeCoordinator() -> Coord { Coord(self) }
 
@@ -99,6 +103,12 @@ struct TripMap: UIViewRepresentable {
             m.addOverlays(c.navLines)
             m.addAnnotations(c.navMarks)
         }
+        if c.homeV != homeVersion {
+            c.homeV = homeVersion
+            if let a = c.homePin { m.removeAnnotation(a); c.homePin = nil }
+            if let h = home { let a = HomeAnn(h); m.addAnnotation(a); c.homePin = a }
+        }
+        c.guide(m, homeFrom, home)
         if c.lastRecenter != recenter {
             c.lastRecenter = recenter
             c.endOverview()
@@ -125,6 +135,10 @@ struct TripMap: UIViewRepresentable {
         var drawn = -1
         var line: MKPolyline?
         var carPin: MKPointAnnotation?
+        var homeV = -1
+        var homePin: HomeAnn?
+        var homeLine: HomeLine?
+        var homeAt: CLLocationCoordinate2D?
         var lastRecenter = 0
         var zoomed = false
         var navV = -1
@@ -143,6 +157,25 @@ struct TripMap: UIViewRepresentable {
         var lastOverview = 0
         var ovTimer: Timer?
         init(_ p: TripMap) { parent = p }
+
+        /// Čára vzdušnou cestou domů. Na začátku ukáže polohu i domov naráz.
+        func guide(_ m: MKMapView, _ from: CLLocationCoordinate2D?, _ home: CLLocationCoordinate2D?) {
+            guard let f = from, let h = home else {
+                if let l = homeLine { m.removeOverlay(l); homeLine = nil; homeAt = nil; zoomIn(m) }
+                return
+            }
+            if let a = homeAt, a.latitude == f.latitude, a.longitude == f.longitude { return }
+            homeAt = f
+            let first = homeLine == nil
+            if let l = homeLine { m.removeOverlay(l) }
+            let l = HomeLine(coordinates: [f, h], count: 2)
+            m.addOverlay(l)
+            homeLine = l
+            if first {
+                m.setUserTrackingMode(.none, animated: false)
+                m.setVisibleMapRect(l.boundingMapRect, edgePadding: UIEdgeInsets(top: 220, left: 50, bottom: 340, right: 80), animated: true)
+            }
+        }
 
         func setFollowing(_ f: Bool) {
             DispatchQueue.main.async { [weak self] in
@@ -262,6 +295,7 @@ struct TripMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let r = RouteDraw.renderer(overlay) { return r }
+            if let r = HomeLine.renderer(overlay) { return r }
             if let l = overlay as? MKPolyline {
                 let r = MKPolylineRenderer(polyline: l)
                 r.strokeColor = UIColor(red: 61 / 255, green: 220 / 255, blue: 151 / 255, alpha: 0.92)
@@ -275,6 +309,7 @@ struct TripMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
+            if annotation is HomeAnn { return HomeAnn.view(annotation) }
             if annotation.title == "start" || annotation.title == "cil" { return RouteDraw.markerView(annotation) }
             let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
             v.frame = CGRect(x: 0, y: 0, width: 22, height: 22)

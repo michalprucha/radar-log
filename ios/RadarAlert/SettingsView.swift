@@ -93,6 +93,7 @@ struct SettingsView: View {
                     Toggle(isOn: $trip.tripBg) { RowLabel(title: "Trasa na pozadí", symbol: "location.fill", color: Tile.blue) }
                     Toggle(isOn: $trip.autoPause) { RowLabel(title: "Automatická pauza", symbol: "pause.fill", color: Tile.orange) }
                 }
+                HomeSettings()
                 Section {
                     Picker(selection: $look) {
                         Text("Tmavý").tag(0)

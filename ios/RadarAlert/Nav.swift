@@ -228,11 +228,22 @@ final class NavManager: ObservableObject {
     func reroute(lat: Double, lon: Double, completion: @escaping (String?) -> Void) {
         if rerouting || !active { return }
         rerouting = true
+        let prof = profile, fb = fallback
+        if HomeStore.shared.navigating(self), let h = HomeStore.shared.pos {
+            Task { @MainActor in
+                do {
+                    let r = try await BRouter.route([[lat, lon], [h.latitude, h.longitude]], profile: prof, fallback: fb)
+                    self.rerouting = false
+                    if self.active { self.replace(r) }
+                    completion(nil)
+                } catch { self.rerouting = false; completion(error.localizedDescription) }
+            }
+            return
+        }
         let t = rejoinIndex(lat, lon)
         let target = pts[t]
         let restPts = Array(pts[t...])
         let restCls: [Int] = cls.count == pts.count ? Array(cls[t...]) : [Int](repeating: 3, count: restPts.count)
-        let prof = profile, fb = fallback
         Task {
             do {
                 let r = try await BRouter.route([[lat, lon], [target[0], target[1]]], profile: prof, fallback: fb)

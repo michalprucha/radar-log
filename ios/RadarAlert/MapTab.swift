@@ -15,6 +15,65 @@ struct MapTab: View {
     @State private var recenter = 0
     @State private var overview = 0
     @State private var navMsg: String? = nil
+    @ObservedObject private var home = HomeStore.shared
+    @State private var homeSetup = false
+    @State private var homeFrom: HomeStart? = nil
+    @State private var homeNote: String? = nil
+    // static: jinak by se časovač s každým překreslením spustil od začátku
+    private static let homeTick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+
+    private struct HomeStart: Identifiable {
+        let id = UUID()
+        let me: CLLocationCoordinate2D
+    }
+
+    private func goHome() {
+        guard home.pos != nil else { homeSetup = true; return }
+        guard let c = trip.coord else { homeNote = "Ještě nemám polohu z GPS. Zkus to za chvíli."; return }
+        if home.dist(c) < HomeStore.nearM { homeNote = "Už jsi doma."; return }
+        homeFrom = HomeStart(me: c)
+    }
+
+    private func startHome(_ r: BResult) {
+        home.guide = false
+        nav.start(r, name: HomeStore.name, profile: r.profile, fallback: PlannerModel.profs[home.prof].1)
+        if let c = trip.coord { nav.update(c.latitude, c.longitude) }
+    }
+
+    private func startGuide() {
+        home.lastTry = Date()
+        home.guide = true
+        if nav.voiceOn { Speaker.shared.speak("Bez internetu, ukazuju směr domů") }
+    }
+
+    /// Ukazatel směru běží: zkusí znovu spočítat trasu a rovnou ji spustí.
+    private func retryHome(manual: Bool) {
+        guard home.guide, !home.busy, let c = trip.coord else { return }
+        home.busy = true
+        home.lastTry = Date()
+        Task { @MainActor in
+            do {
+                let r = try await home.route(from: c, prof: home.prof)
+                home.busy = false
+                if home.guide { startHome(r) }
+            } catch {
+                home.busy = false
+                if manual && home.guide { homeNote = (error as? BError)?.net == true ? "Pořád bez internetu." : "Trasu se nepodařilo spočítat." }
+            }
+        }
+    }
+
+    private func homeCheck() {
+        guard visible, home.guide else { return }
+        if nav.active { home.guide = false; return }
+        if let c = trip.coord, home.dist(c) < HomeStore.nearM {
+            home.guide = false
+            homeNote = "Jsi doma."
+            if nav.voiceOn { Speaker.shared.speak("Jsi doma") }
+            return
+        }
+        if Date().timeIntervalSince(home.lastTry) > 20 { retryHome(manual: false) }
+    }
 
     private var full: Bool { nav.active && navFull }
 
@@ -49,21 +108,22 @@ struct MapTab: View {
             // mapa žije jen na zobrazené záložce, aby na pozadí nebrala GPS
             if visible {
                 TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following,
-                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite, cam: navCam, overview: overview)
+                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite, cam: navCam, overview: overview,
+                        home: home.pos, homeVersion: home.version, homeFrom: home.guide && !nav.active ? trip.coord : nil)
                     .ignoresSafeArea()
             } else {
                 TH.bg.ignoresSafeArea()
             }
             VStack(spacing: 10) {
-                if nav.active { navCard }
+                if nav.active { navCard } else if home.guide { guideCard }
                 HStack {
                     Spacer()
                     buttons
                 }
                 Spacer(minLength: 0)
-                if radar.alert { carAlert }
+                if radar.alert { CarStrip() }
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    if nav.active { navPanel } else { panel }
+                    if nav.active { navPanel } else if home.guide { guidePanel } else { panel }
                 }
             }
             .padding(.horizontal, 12)
@@ -71,7 +131,55 @@ struct MapTab: View {
             .padding(.bottom, 10)
         }
         .toolbar(full ? .hidden : .visible, for: .tabBar)
-        .onChange(of: nav.active) { _ in navMsg = nil }
+        .onChange(of: nav.active) { a in navMsg = nil; if a { home.guide = false } }
+        .onReceive(Self.homeTick) { _ in homeCheck() }
+        .fullScreenCover(item: $homeFrom) { s in HomePreviewView(me: s.me, onGo: startHome, onGuide: startGuide) }
+        .fullScreenCover(isPresented: $homeSetup) { HomeSetupView(onSaved: afterSetup) }
+        .alert(homeNote ?? "", isPresented: Binding(get: { homeNote != nil }, set: { if !$0 { homeNote = nil } })) { Button("OK") {} }
+    }
+
+    private func afterSetup() {
+        guard let c = trip.coord, home.dist(c) >= HomeStore.nearM else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { goHome() }
+    }
+
+    private var guideCard: some View {
+        HStack(spacing: 16) {
+            if let c = trip.coord, trip.course >= 0 {
+                Image(systemName: "location.north.fill").font(.system(size: 36, weight: .bold)).frame(width: 50)
+                    .rotationEffect(.degrees(home.relative(c, course: trip.course)))
+            } else {
+                Image(systemName: "house.fill").font(.system(size: 34, weight: .bold)).frame(width: 50)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trip.coord.map { nav.distText(home.dist($0)) } ?? "–").font(.system(size: 32, weight: .bold)).lineLimit(1)
+                Text(guideText).foregroundColor(Color(white: 0.9))
+            }
+            Spacer()
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color(red: 91 / 255, green: 42 / 255, blue: 153 / 255)))
+    }
+
+    private var guideText: String {
+        guard let c = trip.coord else { return "Hledám GPS signál…" }
+        if trip.course < 0 { return "Rozjeď se, ať poznám směr" }
+        return "Vzdušnou čarou domů, " + HomeStore.side(home.relative(c, course: trip.course))
+    }
+
+    private var guidePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Bez internetu").font(.title2.bold())
+            Text("Trasu teď spočítat nejde. Šipka ukazuje směr k domovu. Až bude signál, trasa se dopočítá sama.")
+                .font(.subheadline).foregroundColor(TH.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button(home.busy ? "Zkouším…" : "Zkusit znovu") { retryHome(manual: true) }.buttonStyle(PillStyle.gray)
+                Button("Ukončit") { home.guide = false }.buttonStyle(PillStyle.stop)
+            }
+        }
+        .padding(16)
+        .glassPanel()
     }
 
     private var buttons: some View {
@@ -88,19 +196,15 @@ struct MapTab: View {
             } else {
                 RoundButton(symbol: satellite ? "map" : "square.3.layers.3d", label: "Mapa nebo satelit") { satellite.toggle() }
             }
+            if !home.guide && !home.navigating(nav) {
+                Button(action: goHome) {
+                    Image(systemName: "house.fill").font(.system(size: 19, weight: .medium)).foregroundColor(.white)
+                        .frame(width: 48, height: 48).background(Circle().fill(TH.fill)).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Domů")
+            }
         }
-    }
-
-    private var carAlert: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "car.fill").font(.title2)
-            Text(radar.carCount > 1 ? "Auta za tebou (\(radar.carCount))" : "Auto za tebou").font(.title3.bold())
-            Spacer()
-            if radar.carCount == 1 && radar.carDist >= 0 { Text("\(radar.carDist) m").font(.title2.bold()).monospacedDigit() }
-        }
-        .foregroundColor(.white)
-        .padding(.horizontal, 18).padding(.vertical, 16)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(TH.alert))
     }
 
     private func turnSymbol(_ t: Int) -> String {
