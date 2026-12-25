@@ -320,6 +320,9 @@ struct PlannerView: View {
     var onGo: (BResult, String, String, String?) -> Void   // trasa, název, profil, záložní profil
     @State private var shareURL: URL? = nil
     @State private var toast: String? = nil
+    @State private var naming = false
+    @State private var newName = ""
+    @State private var saveJob: ((String) -> Bool)? = nil
 
     init(edit: Plan?, onClose: @escaping () -> Void, onGo: @escaping (BResult, String, String, String?) -> Void) {
         _m = StateObject(wrappedValue: PlannerModel(edit: edit))
@@ -467,6 +470,11 @@ struct PlannerView: View {
         }
         .background(TH.bg.ignoresSafeArea())
         .onAppear { m.startAt(trip.coord) }
+        .alert("Název trasy", isPresented: $naming) {
+            TextField(routeName, text: $newName)
+            Button("Uložit") { finishSave() }
+            Button("Zrušit", role: .cancel) { saveJob = nil }
+        }
         .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { if $0 == nil { shareURL = nil } })) { s in
             ShareSheet(url: s.url)
         }
@@ -480,8 +488,22 @@ struct PlannerView: View {
     private func saveKeep() {
         guard let r = m.result else { show("Nejdřív naplánuj trasu"); return }
         let p = PlannerModel.profs[m.prof]
-        let nm = routeName
-        Plans.save(name: nm, pts: r.pts, cls: r.cls, profile: r.profile, fallback: p.1, lengthM: r.lengthM, ascentM: r.ascentM, wp: m.base, loop: m.loop)
+        // hodnoty se zapamatují hned, pod otevřeným oknem se trasa může přepočítat
+        let wp = m.base
+        let lp = m.loop
+        saveJob = { n in
+            Plans.save(name: n, pts: r.pts, cls: r.cls, profile: r.profile, fallback: p.1, lengthM: r.lengthM, ascentM: r.ascentM, wp: wp, loop: lp) != nil
+        }
+        newName = routeName
+        naming = true
+    }
+
+    private func finishSave() {
+        guard let job = saveJob else { return }
+        saveJob = nil
+        let t = String(newName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        let nm = t.isEmpty ? routeName : t
+        guard job(nm) else { show("Trasu se nepodařilo uložit"); return }
         if let e = m.edit { Plans.delete(e); m.edit = nil }
         show("Uloženo do Moje trasy: \(nm)")
     }

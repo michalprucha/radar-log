@@ -1248,9 +1248,15 @@ class MainActivity : Activity(), UiListener {
                 var nm = names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km" + (if (loop) " okruh" else "")
                 if (destName.isNotEmpty()) nm += " → " + destName
                 if (edit != null) nm = edit.name
-                Plans.save(nm, r.pts, r.cls, r.profile, profs[prof].second, r.lengthM, r.ascentM, base, loop)
-                if (edit != null) Plans.delete(edit)
-                android.widget.Toast.makeText(this, (if (edit != null) "Trasa upravena: " else "Uloženo do Moje trasy: ") + nm, android.widget.Toast.LENGTH_LONG).show()
+                // hodnoty se zapamatují hned, pod otevřeným oknem se trasa může přepočítat
+                val pf = profs[prof].second
+                val wp = base?.map { it.copyOf() }
+                val lp = loop
+                askRouteName(nm) { n ->
+                    val ok = Plans.save(n, r.pts, r.cls, r.profile, pf, r.lengthM, r.ascentM, wp, lp) != null
+                    if (ok && edit != null) Plans.delete(edit)
+                    android.widget.Toast.makeText(this, if (!ok) "Trasu se nepodařilo uložit" else (if (edit != null) "Trasa upravena: " else "Uloženo do Moje trasy: ") + n, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
         saveBtn.text = "GPX"
@@ -1262,6 +1268,32 @@ class MainActivity : Activity(), UiListener {
         dlg.setContentView(fl)
         dlg.setOnDismissListener { seq++; w.destroy() }
         dlg.show()
+    }
+
+    /** Název trasy před uložením. Předvyplněný návrh je označený, psaním se rovnou přepíše. */
+    private fun askRouteName(def: String, save: (String) -> Unit) {
+        val et = android.widget.EditText(this)
+        et.setText(def)
+        et.hint = def
+        et.setSingleLine(true)
+        et.filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+        et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        et.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        et.selectAll()
+        val box = android.widget.FrameLayout(this)
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        box.addView(et)
+        val d = AlertDialog.Builder(this).setTitle("Název trasy")
+            .setView(box)
+            .setPositiveButton("Uložit") { _, _ -> save(et.text.toString().trim().ifEmpty { def }) }
+            .setNegativeButton("Zrušit", null)
+            .create()
+        et.setOnEditorActionListener { _, a, _ ->
+            if (a == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true } else false
+        }
+        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        d.show()
+        et.requestFocus()
     }
 
     private fun saveGpxData(name: String, data: String) {
