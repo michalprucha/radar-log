@@ -142,6 +142,7 @@ class MainActivity : Activity(), UiListener {
 
     private var updateChecked = false
     private var updateInfo: Updater.Info? = null
+    private var updReady = false
     private val windows = ArrayList<java.lang.ref.WeakReference<android.app.Dialog>>()
     private var awaitingResult = false
     private var noData = false
@@ -2527,6 +2528,7 @@ class MainActivity : Activity(), UiListener {
 
     private fun doUpdate() {
         val info = updateInfo ?: return
+        updReady = false
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             updSay("Povol instalaci z této aplikace a klepni znovu")
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -2586,6 +2588,7 @@ class MainActivity : Activity(), UiListener {
         subTv.setTextColor(fg)
         updateCars()
         updateModeCard()
+        showUpdReady()
         applyMode()
     }
 
@@ -2729,6 +2732,16 @@ class MainActivity : Activity(), UiListener {
     private fun currentBuild(): Long =
         try { buildCode(packageManager.getPackageInfo(packageName, 0)) } catch (e: Exception) { 0L }
 
+    private fun showUpdReady() {
+        val info = updateInfo ?: return
+        if (!updReady || !::updRowTv.isInitialized) return
+        // s připojeným radarem se sama neinstaluje
+        val how = if (!silentUpdate(info.build)) "Klepni pro instalaci"
+            else if (Updater.idle()) "Nainstaluje se po opuštění appky"
+            else "Klepni pro instalaci, nebo se nainstaluje po ukončení appky"
+        updRowTv.text = "Máš ${currentBuild()}, staženo ${info.build}\n$how"
+    }
+
     private fun checkUpdate() {
         if (updateChecked) return
         updateChecked = true
@@ -2737,11 +2750,12 @@ class MainActivity : Activity(), UiListener {
                 updateInfo = info
                 updateBtn.text = "Aktualizovat na build ${info.build}"
                 updateBtn.visibility = View.VISIBLE
-                updRowTv.text = "Build ${info.build} k dispozici"
+                updRowTv.text = "Máš ${currentBuild()}, k dispozici ${info.build}"
                 if (prefs.getBoolean("autoUpd", true)) Updater.download(applicationContext, info) { err ->
                     if (err == null) {
                         updateBtn.text = "Nainstalovat build ${info.build}"
-                        updRowTv.text = "Build ${info.build} stažen, " + (if (silentUpdate(info.build)) "nainstaluje se po opuštění appky" else "klepni pro instalaci")
+                        updReady = true
+                        showUpdReady()
                     }
                 }
             } else {

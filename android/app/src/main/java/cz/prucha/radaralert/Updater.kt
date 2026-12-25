@@ -1,5 +1,8 @@
 package cz.prucha.radaralert
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -113,10 +116,9 @@ object Updater {
                     }
                 }
                 if (silent && (foreground || !idle())) { session.abandon(); return@Thread }
-                if (silent && RadarService.instance != null && RadarService.status != "Odpojeno") {
-                    // po instalaci znovu spustit hlídání radaru
-                    ctx.getSharedPreferences("radar", 0).edit().putBoolean("updRestart", true).commit()
-                }
+                // po instalaci znovu spustit hlídání radaru, po ruční i dát vědět
+                val restart = RadarService.instance != null && RadarService.status != "Odpojeno"
+                ctx.getSharedPreferences("radar", 0).edit().putBoolean("updRestart", restart).putBoolean("updNotify", !silent).commit()
                 val i = Intent(ctx, UpdateReceiver::class.java).setAction(ACTION).putExtra("silent", silent).putExtra("build", build)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 val pending = PendingIntent.getBroadcast(ctx, id, i, flags)
@@ -135,9 +137,21 @@ class ReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val p = c.getSharedPreferences("radar", 0)
-        if (!p.getBoolean("updRestart", false)) return
-        p.edit().remove("updRestart").apply()
-        try { c.startForegroundService(Intent(c, RadarService::class.java).setAction("auto")) } catch (e: Exception) {}
+        val restart = p.getBoolean("updRestart", false)
+        val notify = p.getBoolean("updNotify", false)
+        p.edit().remove("updRestart").remove("updNotify").apply()
+        if (restart) try { c.startForegroundService(Intent(c, RadarService::class.java).setAction("auto")) } catch (e: Exception) {}
+        if (notify) sayUpdated(c)
+    }
+
+    /** Android nedovolí appku po instalaci otevřít samu, proto oznámení. */
+    private fun sayUpdated(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("update", "Aktualizace", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(21, Notification.Builder(c, "update").setSmallIcon(R.drawable.i_radar)
+            .setContentTitle("Aktualizováno").setContentText("Klepni pro otevření")
+            .setContentIntent(open).setAutoCancel(true).build())
     }
 }
 
@@ -159,6 +173,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 c.startActivity(confirm)
             }
         } else if (st != PackageInstaller.STATUS_SUCCESS) {
+            c.getSharedPreferences("radar", 0).edit().remove("updRestart").remove("updNotify").apply()
             val m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "chyba $st"
             Toast.makeText(c, "Aktualizace: $m", Toast.LENGTH_LONG).show()
         }
