@@ -15,25 +15,27 @@ enum RouteDraw {
     }
 
     /// Index bodu obratu u okruhu (nejvzdálenější od startu), jinak nil.
-    static func turnIndex(_ pts: [[Double]]) -> Int? {
-        guard pts.count > 1, BRouter.distM(pts[0], pts[pts.count - 1]) < 150 else { return nil }
+    static func turnIndex(_ pts: [[Double]], origin: [Double]? = nil) -> Int? {
+        guard pts.count > 1 else { return nil }
+        let o = origin ?? pts[0]
+        guard BRouter.distM(o, pts[pts.count - 1]) < 150 else { return nil }
         var md = 0.0, ei = pts.count - 1
         for (k, p) in pts.enumerated() {
-            let d = BRouter.distM(pts[0], p)
+            let d = BRouter.distM(o, p)
             if d > md { md = d; ei = k }
         }
         return ei
     }
 
     /// Všechny čáry trasy ve správném pořadí kreslení (lem, růžová, povrchy).
-    static func lines(_ pts: [[Double]], _ cls: [Int]) -> [RunLine] {
+    static func lines(_ pts: [[Double]], _ cls: [Int], origin: [Double]? = nil) -> [RunLine] {
         guard pts.count >= 2 else { return [] }
         var out: [RunLine] = []
         var all = coords(pts)
         let cas = RunLine(coordinates: &all, count: all.count)
         cas.kind = -1
         out.append(cas)
-        if let ei = turnIndex(pts) {
+        if let ei = turnIndex(pts, origin: origin) {
             var back = Array(all[ei...])
             if back.count >= 2 {
                 let b = RunLine(coordinates: &back, count: back.count)
@@ -65,12 +67,13 @@ enum RouteDraw {
     }
 
     /// Start (zelený) a cíl / bod obratu (oranžový).
-    static func markers(_ pts: [[Double]]) -> [MKPointAnnotation] {
+    static func markers(_ pts: [[Double]], origin: [Double]? = nil) -> [MKPointAnnotation] {
         guard pts.count >= 2 else { return [] }
         let s = MKPointAnnotation()
-        s.coordinate = CLLocationCoordinate2D(latitude: pts[0][0], longitude: pts[0][1])
+        let o = origin ?? pts[0]
+        s.coordinate = CLLocationCoordinate2D(latitude: o[0], longitude: o[1])
         s.title = "start"
-        let ei = turnIndex(pts) ?? (pts.count - 1)
+        let ei = turnIndex(pts, origin: origin) ?? (pts.count - 1)
         let e = MKPointAnnotation()
         e.coordinate = CLLocationCoordinate2D(latitude: pts[ei][0], longitude: pts[ei][1])
         e.title = "cil"

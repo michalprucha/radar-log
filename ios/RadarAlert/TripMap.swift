@@ -37,6 +37,7 @@ struct TripMap: UIViewRepresentable {
     var navPts: [[Double]] = []
     var navCls: [Int] = []
     var navVersion: Int = 0
+    var navDone: [NavManager.Part] = []
     var satellite = false
     /// Kamera navigace; nil = běžné sledování polohy.
     var cam: NavCam? = nil
@@ -101,8 +102,10 @@ struct TripMap: UIViewRepresentable {
             c.navV = navVersion
             m.removeOverlays(c.navLines)
             m.removeAnnotations(c.navMarks)
-            c.navLines = RouteDraw.lines(navPts, navCls)
-            c.navMarks = RouteDraw.markers(navPts)
+            let origin = navDone.first?.pts.first
+            c.navLines = navDone.flatMap { RouteDraw.lines($0.pts, $0.cls, origin: origin) }
+                + RouteDraw.lines(navPts, navCls, origin: origin)
+            c.navMarks = RouteDraw.markers(navPts, origin: origin)
             m.addOverlays(c.navLines)
             m.addAnnotations(c.navMarks)
         }

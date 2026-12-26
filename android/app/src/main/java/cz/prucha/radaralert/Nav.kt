@@ -13,6 +13,10 @@ object Nav {
     var cls = IntArray(0)
     var version = 0                           // zvýší se, když se trasa změní (překreslení mapy)
     private var cum = DoubleArray(0)
+    class Part(val pts: List<DoubleArray>, val cls: IntArray)
+    /** Projeté úseky z doby před přepočtem, jen pro zobrazení. */
+    var done: List<Part> = emptyList()
+        private set
     private class Turn(val idx: Int, val type: Int)
     private var turns: List<Turn> = emptyList()
 
@@ -289,7 +293,19 @@ object Nav {
     var sim = false
         private set
 
+    private fun keepRidden() {
+        if (!matched || progressM < 20 || idx > pts.size - 2) return
+        val part = ArrayList<DoubleArray>(pts.subList(0, idx + 1))
+        val len = cum[idx + 1] - cum[idx]
+        val f = if (len < 0.01) 0.0 else ((progressM - cum[idx]) / len).coerceIn(0.0, 1.0)
+        val a = pts[idx]
+        val b = pts[idx + 1]
+        part.add(doubleArrayOf(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]))
+        done = done + Part(part, IntArray(part.size) { if (it < cls.size) cls[it] else 3 })
+    }
+
     fun start(r: BRouter.Result, nm: String, prof: String, fb: String?, simulate: Boolean = false) {
+        done = emptyList()
         sim = simulate
         profile = prof
         fallback = fb
@@ -301,11 +317,13 @@ object Nav {
 
     /** Nová trasa po přepočtu, zachová jméno a profil. */
     fun replace(r: BRouter.Result) {
+        keepRidden()
         setRoute(r.pts, if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 })
         save()
     }
 
     fun stop() {
+        done = emptyList()
         sim = false
         active = false
         pts = emptyList()
@@ -326,6 +344,9 @@ object Nav {
             if (p.size > 3) sb.append(',').append(p[3].toInt())
             sb.append('\n')
             }
+            // projeté úseky: ^ začíná úsek, ~ pokračuje
+            for (part in done) for (i in part.pts.indices)
+                sb.append(if (i == 0) '^' else '~').append(String.format(Locale.US, "%.6f,%.6f,%d\n", part.pts[i][0], part.pts[i][1], part.cls[i]))
             f.writeText(sb.toString())
         } catch (e: Exception) {}
     }
@@ -336,7 +357,14 @@ object Nav {
         try {
             val p = ArrayList<DoubleArray>()
             val c = ArrayList<Int>()
+            val old = ArrayList<Pair<ArrayList<DoubleArray>, ArrayList<Int>>>()
             for (ln in f.readLines()) {
+                if (ln.startsWith("^") || ln.startsWith("~")) {
+                    if (ln[0] == '^') old.add(Pair(ArrayList(), ArrayList()))
+                    val s = ln.substring(1).split(',')
+                    old.lastOrNull()?.let { it.first.add(doubleArrayOf(s[0].toDouble(), s[1].toDouble(), 0.0)); it.second.add(s[2].toInt()) }
+                    continue
+                }
                 if (ln.startsWith("#")) {
                     val h = ln.substring(1).split(',')
                     profile = h.getOrElse(0) { "gravel" }
@@ -350,7 +378,7 @@ object Nav {
                 p.add(if (s.size > 4) q + s[4].toDouble() else q)
                 c.add(s[3].toInt())
             }
-            if (p.size >= 2) { active = true; setRoute(p, c.toIntArray()) }
+            if (p.size >= 2) { active = true; done = old.map { Part(it.first, it.second.toIntArray()) }; setRoute(p, c.toIntArray()) }
         } catch (e: Exception) {}
     }
 

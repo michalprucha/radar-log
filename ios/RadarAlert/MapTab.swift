@@ -106,7 +106,7 @@ struct MapTab: View {
             // mapa žije jen na zobrazené záložce, aby na pozadí nebrala GPS
             if visible {
                 TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following,
-                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite, cam: navCam, overview: overview,
+                        navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, navDone: nav.done, satellite: satellite, cam: navCam, overview: overview,
                         home: home.pos, homeVersion: home.version, homeFrom: home.guide && !nav.active ? trip.coord : nil,
                         sim: sim.on ? trip.coord : nil)
                     .ignoresSafeArea()

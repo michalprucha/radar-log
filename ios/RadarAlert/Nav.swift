@@ -52,6 +52,9 @@ final class NavManager: ObservableObject {
     }
     @Published var rerouting = false
     @Published private(set) var startCount = 0
+    struct Part { var pts: [[Double]]; var cls: [Int] }
+    /// Projeté úseky z doby před přepočtem, jen pro zobrazení.
+    private(set) var done: [Part] = []
     /// Zkušební jízda: neukládá se a nespouští záznam jízdy.
     private(set) var sim = false
 
@@ -244,6 +247,7 @@ final class NavManager: ObservableObject {
 
     func start(_ r: BResult, name nm: String, profile prof: String, fallback fb: String?, sim s: Bool = false) {
         sim = s
+        done = []
         profile = prof
         fallback = fb
         name = nm
@@ -325,12 +329,24 @@ final class NavManager: ObservableObject {
         }
     }
 
+    private func keepRidden() {
+        if !matched || progressM < 20 || idx > pts.count - 2 { return }
+        var part = Array(pts[0...idx])
+        let len = cum[idx + 1] - cum[idx]
+        let f = len < 0.01 ? 0 : max(0, min(1, (progressM - cum[idx]) / len))
+        let a = pts[idx], b = pts[idx + 1]
+        part.append([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2]])
+        done.append(Part(pts: part, cls: part.indices.map { $0 < cls.count ? cls[$0] : 3 }))
+    }
+
     func replace(_ r: BResult) {
+        keepRidden()
         setRoute(r.pts, r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count))
         save()
     }
 
     func stop() {
+        done = []
         sim = false
         active = false
         pts = []
@@ -347,6 +363,12 @@ final class NavManager: ObservableObject {
             s += String(format: "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
             s += p.count > 3 ? ",\(Int(p[3]))\n" : "\n"
         }
+        // projeté úseky: ^ začíná úsek, ~ pokračuje
+        for part in done {
+            for (i, p) in part.pts.enumerated() {
+                s += (i == 0 ? "^" : "~") + String(format: "%.6f,%.6f,%d\n", p[0], p[1], part.cls[i])
+            }
+        }
         try? s.write(to: Self.file, atomically: true, encoding: .utf8)
     }
 
@@ -355,6 +377,7 @@ final class NavManager: ObservableObject {
         guard let txt = try? String(contentsOf: Self.file, encoding: .utf8) else { return }
         var p: [[Double]] = []
         var c: [Int] = []
+        var old: [Part] = []
         var prof = "gravel", fb: String? = "trekking", nm = ""
         for ln in txt.split(separator: "\n") {
             if ln.hasPrefix("#") {
@@ -362,6 +385,15 @@ final class NavManager: ObservableObject {
                 if h.count > 0 { prof = h[0] }
                 if h.count > 1 { fb = h[1].isEmpty ? nil : h[1] }
                 if h.count > 2 { nm = h[2] }
+                continue
+            }
+            if ln.hasPrefix("^") || ln.hasPrefix("~") {
+                if ln.hasPrefix("^") { old.append(Part(pts: [], cls: [])) }
+                let s = ln.dropFirst().split(separator: ",").map(String.init)
+                if !old.isEmpty, s.count > 2, let a = Double(s[0]), let b = Double(s[1]), let k = Int(s[2]) {
+                    old[old.count - 1].pts.append([a, b, 0])
+                    old[old.count - 1].cls.append(k)
+                }
                 continue
             }
             let s = ln.split(separator: ",").map(String.init)
@@ -372,6 +404,7 @@ final class NavManager: ObservableObject {
         if p.count >= 2 {
             profile = prof; fallback = fb; name = nm
             active = true
+            done = old
             setRoute(p, c)
         }
     }

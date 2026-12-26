@@ -1868,7 +1868,8 @@ class MainActivity : Activity(), UiListener {
             navSent = Nav.version
             if (Nav.active) {
                 val r = BRouter.Result(Nav.pts, 0.0, 0.0, 0.0, DoubleArray(4), "", false, -1.0, Nav.cls)
-                w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true)", null)
+                val past = Nav.done.joinToString(",", "[", "]") { BRouter.runsJs(BRouter.Result(it.pts, 0.0, 0.0, 0.0, DoubleArray(4), "", false, -1.0, it.cls)) }
+                w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ",true," + past + ")", null)
             } else w.evaluateJavascript("Y()", null)
         }
         if (pos) {
