@@ -1835,7 +1835,7 @@ class MainActivity : Activity(), UiListener {
             } else {
                 navCard.background = shape(P.nav, 28)
                 val t = Nav.nextTurnType
-                navIv.setImageResource(if (t == 0) R.drawable.i_flag else if (t > 0) R.drawable.i_right else R.drawable.i_left)
+                navIv.setImageResource(if (t == 0) R.drawable.i_flag else if (t >= 100) R.drawable.i_rep else if (t > 0) R.drawable.i_right else R.drawable.i_left)
                 navBig.text = Nav.distText(Nav.nextTurnM)
                 navSub.text = Nav.turnText(t)
             }

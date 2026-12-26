@@ -117,7 +117,7 @@ final class NavManager: ObservableObject {
             while a > 0 && cum[k] - cum[a] < L { a -= 1 }
             var b = k
             while b < n - 1 && cum[b] - cum[k] < L { b += 1 }
-            if a == k || b == k { continue }
+            if a == k || b == k || pts[k].count > 3 { continue }
             var d = bearing(pts[k], pts[b]) - bearing(pts[a], pts[k])
             while d > 180 { d -= 360 }
             while d < -180 { d += 360 }
@@ -143,6 +143,8 @@ final class NavManager: ObservableObject {
                 while j < cand.count && cum[cand[j].0] - cum[k] < 40 { j += 1 }
             } else { j += 1 }
         }
+        for k in 0..<n where pts[k].count > 3 && pts[k][3] != 0 { res.append(Turn(idx: k, type: Int(pts[k][3]))) }
+        res.sort { $0.idx < $1.idx }
         return res
     }
 
@@ -280,7 +282,8 @@ final class NavManager: ObservableObject {
         var s = "#\(profile),\(fallback ?? ""),\(name.replacingOccurrences(of: ",", with: " "))\n"
         for i in 0..<pts.count {
             let p = pts[i]
-            s += String(format: "%.6f,%.6f,%.0f,%d\n", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
+            s += String(format: "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
+            s += p.count > 3 ? ",\(Int(p[3]))\n" : "\n"
         }
         try? s.write(to: Self.file, atomically: true, encoding: .utf8)
     }
@@ -302,7 +305,7 @@ final class NavManager: ObservableObject {
             let s = ln.split(separator: ",").map(String.init)
             if s.count < 4 { continue }
             guard let a = Double(s[0]), let b = Double(s[1]), let e = Double(s[2]), let k = Int(s[3]) else { continue }
-            p.append([a, b, e]); c.append(k)
+            p.append(s.count > 4 ? [a, b, e, Double(s[4]) ?? 0] : [a, b, e]); c.append(k)
         }
         if p.count >= 2 {
             profile = prof; fallback = fb; name = nm
@@ -346,6 +349,7 @@ final class NavManager: ObservableObject {
     }
 
     func turnText(_ t: Int) -> String {
+        if t >= 100 { return t > 100 ? "Kruhový objezd, \(t - 100). výjezd" : "Kruhový objezd" }
         switch t {
         case 0: return "Cíl"
         case 1: return "Mírně doprava"

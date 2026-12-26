@@ -44,7 +44,9 @@ object Plans {
         }
         for (i in pts.indices) {
             val p = pts[i]
-            sb.append(String.format(Locale.US, "%.6f,%.6f,%.0f,%d\n", p[0], p[1], p[2], if (i < cls.size) cls[i] else 3))
+            sb.append(String.format(Locale.US, "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], if (i < cls.size) cls[i] else 3))
+            if (p.size > 3) sb.append(',').append(p[3].toInt())
+            sb.append('\n')
         }
         f.writeText(sb.toString())
         return f
@@ -75,7 +77,8 @@ object Plans {
                 if (ln.startsWith("#") || ln.isBlank()) continue
                 val s = ln.split(',')
                 if (s.size < 4) continue
-                pts.add(doubleArrayOf(s[0].toDouble(), s[1].toDouble(), s[2].toDouble()))
+                val q = doubleArrayOf(s[0].toDouble(), s[1].toDouble(), s[2].toDouble())
+                pts.add(if (s.size > 4) q + s[4].toDouble() else q)
                 c.add(s[3].toInt())
             }
             if (pts.size < 2) return null

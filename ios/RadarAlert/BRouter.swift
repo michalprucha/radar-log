@@ -34,7 +34,8 @@ enum BRouter {
     static func reversed(_ r: BResult) -> BResult {
         let n = r.pts.count
         var o = r
-        o.pts = r.pts.reversed()
+        // po otočení by pokyny platily pro opačný směr
+        o.pts = r.pts.reversed().map { Array($0.prefix(3)) }
         if r.cls.count == n && n > 1 {
             o.cls = (0..<n).map { i in i == 0 ? r.cls[n - 1] : r.cls[n - i] }
         }
@@ -53,7 +54,7 @@ enum BRouter {
 
     private static func call(_ wp: [[Double]], profile: String, fb: Bool, nogos: String?) async throws -> BResult {
         let ll = wp.map { String(format: "%.6f,%.6f", $0[1], $0[0]) }.joined(separator: "|")
-        var s = "\(server)?lonlats=\(ll)&profile=\(profile)&alternativeidx=0&format=geojson"
+        var s = "\(server)?lonlats=\(ll)&profile=\(profile)&alternativeidx=0&format=geojson&timode=2"
         if let n = nogos { s += "&nogos=\(n)" }
         guard let url = URL(string: s) else { throw BError(msg: "Špatná adresa") }
         var rq = URLRequest(url: url)
@@ -82,6 +83,16 @@ enum BRouter {
         let pr = f["properties"] as? [String: Any] ?? [:]
         var pts: [[Double]] = []
         for p in co where p.count >= 2 { pts.append([p[1], p[0], p.count > 2 ? p[2] : 0]) }
+        // pokyny z mapy jako 4. prvek bodu (0 nic, ±1..±3 odbočka, 100+n kruhový objezd), takže s body
+        // projdou skládáním i ukládáním trasy; body bez něj odbočky odhadnou z tvaru
+        if let hints = pr["voicehints"] as? [[Any]] {
+            var code = [Int](repeating: 0, count: pts.count)
+            for h in hints {
+                let v = h.compactMap { ($0 as? NSNumber)?.doubleValue }
+                if v.count >= 5 && v[0] >= 0 && Int(v[0]) < pts.count { code[Int(v[0])] = hintCode(Int(v[1]), abs(Int(v[2])), v[4]) }
+            }
+            for i in pts.indices { pts[i].append(Double(code[i])) }
+        }
         func num(_ k: String) -> Double {
             if let s = pr[k] as? String { return Double(s) ?? 0 }
             if let d = pr[k] as? Double { return d }
@@ -117,6 +128,18 @@ enum BRouter {
         }
         return BResult(pts: pts, lengthM: num("track-length"), ascentM: num("filtered ascend"), timeS: num("total-time"),
                        surface: sf, profile: profile, fellBack: fb, overlap: -1, cls: cls)
+    }
+
+    /// Čísla příkazů podle VoiceHint.java v BRouteru.
+    private static func hintCode(_ cmd: Int, _ exit: Int, _ angle: Double) -> Int {
+        let t = [3, 6, 8, 9].contains(cmd) ? 1 : (abs(angle) >= 130 ? 3 : 2)
+        switch cmd {
+        case 2, 3, 4, 8: return -t
+        case 5, 6, 7, 9: return t
+        case 10, 11, 15: return angle > 0 ? 3 : -3
+        case 13, 14: return 100 + exit
+        default: return 0
+        }
     }
 
     /// 0 asfalt, 1 štěrk, 2 terén, 3 neznámé

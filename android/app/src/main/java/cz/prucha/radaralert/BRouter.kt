@@ -24,7 +24,7 @@ object BRouter {
     /** Stejná trasa v opačném směru (pro okruh: objede se na druhou stranu). */
     fun reversed(r: Result): Result {
         val n = r.pts.size
-        val p = r.pts.reversed()
+        val p = r.pts.reversed().map { if (it.size > 3) it.copyOf(3) else it }
         val c = if (r.cls.size == n && n > 1) IntArray(n) { i -> if (i == 0) r.cls[n - 1] else r.cls[n - i] } else r.cls
         return Result(p, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, r.overlap, c)
     }
@@ -99,7 +99,7 @@ object BRouter {
 
     private fun call(wp: List<DoubleArray>, profile: String, fb: Boolean, nogos: String?): Result {
         val ll = wp.joinToString("|") { String.format(Locale.US, "%.6f,%.6f", it[1], it[0]) }
-        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson" + (if (nogos != null) "&nogos=$nogos" else ""))
+        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson&timode=2" + (if (nogos != null) "&nogos=$nogos" else ""))
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 45000
@@ -124,6 +124,7 @@ object BRouter {
             val p = co.getJSONArray(i)
             pts.add(doubleArrayOf(p.getDouble(1), p.getDouble(0), if (p.length() > 2) p.getDouble(2) else 0.0))
         }
+        addHints(pts, pr.optJSONArray("voicehints"))
         fun num(k: String): Double = pr.optString(k, "0").toDoubleOrNull() ?: 0.0
         val sf = DoubleArray(4)
         val cls = IntArray(pts.size) { 3 }
@@ -156,6 +157,34 @@ object BRouter {
             }
         }
         return Result(pts, num("track-length"), num("filtered ascend"), num("total-time"), sf, profile, fb, -1.0, cls)
+    }
+
+    /**
+     * Pokyny z mapy se ukládají jako 4. prvek bodu (0 nic, ±1..±3 odbočka, 100+n kruhový objezd),
+     * takže s body projdou skládáním i ukládáním trasy. Body bez 4. prvku odbočky odhadnou z tvaru.
+     */
+    private fun addHints(pts: ArrayList<DoubleArray>, hints: org.json.JSONArray?) {
+        if (hints == null) return
+        val code = IntArray(pts.size)
+        for (i in 0 until hints.length()) {
+            val h = hints.getJSONArray(i)
+            val at = h.getInt(0)
+            if (at in pts.indices) code[at] = hintCode(h.getInt(1), Math.abs(h.getInt(2)), h.getDouble(4))
+        }
+        for (i in pts.indices) pts[i] = pts[i] + code[i].toDouble()
+    }
+
+    /** Čísla příkazů podle VoiceHint.java v BRouteru. */
+    private fun hintCode(cmd: Int, exit: Int, angle: Double): Int {
+        val a = Math.abs(angle)
+        val t = if (cmd == 3 || cmd == 6 || cmd == 8 || cmd == 9) 1 else if (a >= 130) 3 else 2
+        return when (cmd) {
+            2, 3, 4, 8 -> -t
+            5, 6, 7, 9 -> t
+            10, 11, 15 -> if (angle > 0) 3 else -3
+            13, 14 -> 100 + exit
+            else -> 0
+        }
     }
 
     /** 0 asfalt, 1 štěrk, 2 terén, 3 neznámé */

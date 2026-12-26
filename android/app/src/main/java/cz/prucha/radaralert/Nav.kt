@@ -81,7 +81,7 @@ object Nav {
             while (a > 0 && cum[k] - cum[a] < L) a--
             var b = k
             while (b < n - 1 && cum[b] - cum[k] < L) b++
-            if (a == k || b == k) continue
+            if (a == k || b == k || pts[k].size > 3) continue
             var d = bearing(pts[k], pts[b]) - bearing(pts[a], pts[k])
             while (d > 180) d -= 360
             while (d < -180) d += 360
@@ -108,6 +108,11 @@ object Nav {
             } else j++
         }
         i = 0
+        for (k in 0 until n) {
+            val h = if (pts[k].size > 3) pts[k][3].toInt() else 0
+            if (h != 0) res.add(Turn(k, h))
+        }
+        res.sortBy { it.idx }
         return res
     }
 
@@ -218,7 +223,9 @@ object Nav {
             sb.append("#").append(profile).append(',').append(fallback ?: "").append(',').append(name.replace(',', ' ')).append('\n')
             for (i in pts.indices) {
                 val p = pts[i]
-                sb.append(String.format(Locale.US, "%.6f,%.6f,%.0f,%d\n", p[0], p[1], p[2], if (i < cls.size) cls[i] else 3))
+                sb.append(String.format(Locale.US, "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], if (i < cls.size) cls[i] else 3))
+            if (p.size > 3) sb.append(',').append(p[3].toInt())
+            sb.append('\n')
             }
             f.writeText(sb.toString())
         } catch (e: Exception) {}
@@ -240,7 +247,8 @@ object Nav {
                 }
                 val s = ln.split(',')
                 if (s.size < 4) continue
-                p.add(doubleArrayOf(s[0].toDouble(), s[1].toDouble(), s[2].toDouble()))
+                val q = doubleArrayOf(s[0].toDouble(), s[1].toDouble(), s[2].toDouble())
+                p.add(if (s.size > 4) q + s[4].toDouble() else q)
                 c.add(s[3].toInt())
             }
             if (p.size >= 2) { active = true; setRoute(p, c.toIntArray()) }
@@ -280,7 +288,8 @@ object Nav {
         if (m >= 1000.0) String.format(Locale("cs"), "%.1f km", m / 1000.0)
         else if (m >= 100.0) "${Math.round(m / 10.0) * 10} m" else "${Math.round(m / 5.0) * 5} m"
 
-    fun turnText(t: Int): String = when (t) {
+    fun turnText(t: Int): String = if (t > 100) "Kruhový objezd, ${t - 100}. výjezd" else when (t) {
+        100 -> "Kruhový objezd"
         0 -> "Cíl"
         1 -> "Mírně doprava"
         2 -> "Doprava"

@@ -49,7 +49,8 @@ enum Plans {
         }
         for i in 0..<pts.count {
             let p = pts[i]
-            s += String(format: "%.6f,%.6f,%.0f,%d\n", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
+            s += String(format: "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
+            s += p.count > 3 ? ",\(Int(p[3]))\n" : "\n"
         }
         do { try s.write(to: f, atomically: true, encoding: .utf8) } catch { return nil }
         return f
@@ -77,7 +78,7 @@ enum Plans {
             let s = ln.split(separator: ",").map(String.init)
             if s.count < 4 { continue }
             guard let a = Double(s[0]), let b = Double(s[1]), let e = Double(s[2]), let k = Int(s[3]) else { continue }
-            pts.append([a, b, e]); c.append(k)
+            pts.append(s.count > 4 ? [a, b, e, Double(s[4]) ?? 0] : [a, b, e]); c.append(k)
         }
         if pts.count < 2 { return nil }
         var sf: [Double] = [0, 0, 0, 0]
