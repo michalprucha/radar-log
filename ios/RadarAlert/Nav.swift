@@ -52,6 +52,8 @@ final class NavManager: ObservableObject {
     }
     @Published var rerouting = false
     @Published private(set) var startCount = 0
+    /// Zkušební jízda: neukládá se a nespouští záznam jízdy.
+    private(set) var sim = false
 
     var name = ""
     var profile = "gravel"
@@ -240,14 +242,15 @@ final class NavManager: ObservableObject {
         }
     }
 
-    func start(_ r: BResult, name nm: String, profile prof: String, fallback fb: String?) {
+    func start(_ r: BResult, name nm: String, profile prof: String, fallback fb: String?, sim s: Bool = false) {
+        sim = s
         profile = prof
         fallback = fb
         name = nm
         active = true
         setRoute(r.pts, r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count))
         save()
-        startCount += 1
+        if !s { startCount += 1 }
         if voiceOn { Speaker.shared.speak("Navigace spuštěna") }
     }
 
@@ -327,6 +330,7 @@ final class NavManager: ObservableObject {
     }
 
     func stop() {
+        sim = false
         active = false
         pts = []
         cls = []
@@ -335,6 +339,7 @@ final class NavManager: ObservableObject {
     }
 
     private func save() {
+        if sim { return }
         var s = "#\(profile),\(fallback ?? ""),\(name.replacingOccurrences(of: ",", with: " "))\n"
         for i in 0..<pts.count {
             let p = pts[i]

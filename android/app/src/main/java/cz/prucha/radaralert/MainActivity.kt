@@ -120,6 +120,9 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapNote: TextView
     private lateinit var navNote: TextView
     private val navStats = ArrayList<TextView>()
+    private lateinit var simRow: LinearLayout
+    private lateinit var simAway: TextView
+    private val simChips = ArrayList<TextView>()
     private lateinit var mapTripBtn: MBtn
     private lateinit var planBtn: MBtn
 
@@ -1282,6 +1285,22 @@ class MainActivity : Activity(), UiListener {
             for (b in listOf(keepBtn, saveBtn, goBtn)) { b.isEnabled = !on; b.alpha = if (on) 0.4f else 1f }
         }
         panel.addView(row, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(12) })
+        val simBtn = tv("Simulovat jízdu (zkouška)", 15f, TXT, true)
+        simBtn.gravity = Gravity.CENTER
+        simBtn.background = bg(P.sc, 25)
+        simBtn.setOnClickListener {
+            val r = res
+            if (r == null) toast("Nejdřív naplánuj trasu")
+            else if (Trip.active) toast("Nejdřív ukonči jízdu")
+            else {
+                Home.guide = false
+                NavSim.start(r, "Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.profile, profs[prof].second)
+                if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
+                dlg.dismiss()
+                updateMap()
+            }
+        }
+        panel.addView(simBtn, LinearLayout.LayoutParams(-1, dp(46)).also { it.topMargin = dp(8) })
         fl.addView(panel, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dlg.setContentView(fl)
         dlg.setOnDismissListener { seq++; calc.stop(); w.destroy() }
@@ -1768,6 +1787,7 @@ class MainActivity : Activity(), UiListener {
         navNote.setTextColor(col)
         mapSpeedTv.text = sp
         mapTitle.text = if (Trip.active) Trip.kmText() + " km" else "Volná jízda"
+        if (!nv) mapTripBtn.visibility = View.VISIBLE
         if (!gd) styleTrip(mapTripBtn, nv)
         if (nv) {
             planBtn.text = "Ukončit navigaci"
@@ -1780,6 +1800,15 @@ class MainActivity : Activity(), UiListener {
             val v = if (Trip.active && Trip.movingMs > 300000 && Trip.avgKmh() > 5) Trip.avgKmh() else 18.0
             navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
             navStats[3].text = Trip.altText()
+            simRow.visibility = if (NavSim.on) View.VISIBLE else View.GONE
+            mapTripBtn.visibility = if (NavSim.on) View.GONE else View.VISIBLE
+            if (NavSim.on) {
+                planBtn.text = "Ukončit simulaci"
+                navNote.text = "SIMULACE · jízda se neukládá"
+                for ((i, b) in simChips.withIndex()) b.background = bg(if (NavSim.kmh == listOf(15.0, 25.0, 50.0)[i]) P.pc else P.sc, 20)
+                simAway.text = if (NavSim.away) "Zpět na trasu" else "Sjet z trasy"
+                simAway.background = bg(P.sc, 20)
+            }
             navIv.scaleX = 1f
             if (Nav.rerouting) {
                 val long = System.currentTimeMillis() - Nav.rerouteAt >= CalcCard.SLOW_MS
@@ -2266,6 +2295,23 @@ class MainActivity : Activity(), UiListener {
         navNote = tv("", 14f, MUTED)
         navNote.gravity = Gravity.CENTER
         navBox.addView(navNote, lp(8))
+        simRow = hbox()
+        fun chip(t: String, fn: () -> Unit): TextView {
+            val b = tv(t, 14f, TXT, true)
+            b.gravity = Gravity.CENTER
+            b.setPadding(0, dp(12), 0, dp(12))
+            b.setOnClickListener { fn(); updateMap() }
+            return b
+        }
+        simChips.clear()
+        for (k in listOf(15, 25, 50)) {
+            val b = chip(k.toString()) { NavSim.kmh = k.toDouble() }
+            simChips.add(b)
+            simRow.addView(b, LinearLayout.LayoutParams(0, WC, 1f).also { it.rightMargin = dp(8) })
+        }
+        simAway = chip("Sjet z trasy") { NavSim.leave() }
+        simRow.addView(simAway, LinearLayout.LayoutParams(0, WC, 2f))
+        navBox.addView(simRow, lp(8))
         inn.addView(navBox, lp())
         val br = LinearLayout(this)
         mapTripBtn = MBtn(this)
@@ -2808,6 +2854,7 @@ class MainActivity : Activity(), UiListener {
 
     override fun onStart() {
         super.onStart()
+        NavSim.onTick = { updateMap() }
         Updater.foreground = true
         Updater.cancel()
         RadarService.ui = this
@@ -2834,6 +2881,7 @@ class MainActivity : Activity(), UiListener {
     }
 
     override fun onStop() {
+        NavSim.onTick = null
         Updater.foreground = false
         val up = updateInfo
         // ne při otevřeném okně (rozdělaná trasa, stahování map) ani při výběru souboru

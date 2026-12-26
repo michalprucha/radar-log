@@ -286,7 +286,12 @@ object Nav {
         }.start()
     }
 
-    fun start(r: BRouter.Result, nm: String, prof: String, fb: String?) {
+    /** Zkušební jízda: neukládá se a nespouští záznam jízdy. */
+    var sim = false
+        private set
+
+    fun start(r: BRouter.Result, nm: String, prof: String, fb: String?, simulate: Boolean = false) {
+        sim = simulate
         profile = prof
         fallback = fb
         name = nm
@@ -302,6 +307,7 @@ object Nav {
     }
 
     fun stop() {
+        sim = false
         active = false
         pts = emptyList()
         cls = IntArray(0)
@@ -310,6 +316,7 @@ object Nav {
     }
 
     private fun save() {
+        if (sim) return
         val f = file() ?: return
         try {
             val sb = StringBuilder()

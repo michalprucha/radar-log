@@ -507,6 +507,7 @@ class RadarService : Service() {
     private var posSaved = 0L
 
     private fun onFix(l: android.location.Location) {
+        if (NavSim.on) return
         val now = System.currentTimeMillis()
         // stará poloha z paměti (hned po startu GPS) se zahodí
         // stáří se měří od startu zařízení, aby nevadily špatně nastavené hodiny

@@ -376,16 +376,19 @@ struct PlannerView: View {
     @EnvironmentObject var trip: TripManager
     var onClose: () -> Void
     var onGo: (BResult, String, String, String?) -> Void   // trasa, název, profil, záložní profil
+    var onSim: (BResult, String, String, String?) -> Void
     @State private var shareURL: URL? = nil
     @State private var toast: String? = nil
     @State private var naming = false
     @State private var newName = ""
     @State private var saveJob: ((String) -> Bool)? = nil
 
-    init(edit: Plan?, onClose: @escaping () -> Void, onGo: @escaping (BResult, String, String, String?) -> Void) {
+    init(edit: Plan?, onClose: @escaping () -> Void, onGo: @escaping (BResult, String, String, String?) -> Void,
+         onSim: @escaping (BResult, String, String, String?) -> Void) {
         _m = StateObject(wrappedValue: PlannerModel(edit: edit))
         self.onClose = onClose
         self.onGo = onGo
+        self.onSim = onSim
     }
 
     private func pill(_ t: String, _ on: Bool, _ fn: @escaping () -> Void) -> some View {
@@ -515,6 +518,7 @@ struct PlannerView: View {
                     }
                     .disabled(m.busy)
                     .opacity(m.busy ? 0.4 : 1)
+                    Button("Simulovat jízdu (zkouška)") { go(sim: true) }.buttonStyle(PillStyle.gray).disabled(m.busy)
                 }
                 .padding(16)
                 .glassPanel()
@@ -583,10 +587,11 @@ struct PlannerView: View {
         shareURL = gpxFileURL(nm, r.pts)
     }
 
-    private func go() {
+    private func go(sim: Bool = false) {
         guard let r = m.result else { show("Nejdřív naplánuj trasu"); return }
         let p = PlannerModel.profs[m.prof]
-        onGo(r, "Trasa \(PlannerModel.names[m.prof]) \(Int((r.lengthM / 1000).rounded())) km", r.profile, p.1)
+        if sim && trip.active { show("Nejdřív ukonči jízdu"); return }
+        (sim ? onSim : onGo)(r, "Trasa \(PlannerModel.names[m.prof]) \(Int((r.lengthM / 1000).rounded())) km", r.profile, p.1)
     }
 }
 

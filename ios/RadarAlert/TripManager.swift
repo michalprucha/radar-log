@@ -162,14 +162,37 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         update()
     }
 
+    /// Zkušební jízda: skutečná GPS se zahazuje (běží dál jen kvůli běhu na pozadí).
+    var simulating = false {
+        didSet {
+            if simulating == oldValue { return }
+            coord = nil
+            course = -1
+            speed = -1
+            alt = nil
+            altF.reset()
+            lastFix = .distantPast
+            lastLoc = nil
+            update()
+        }
+    }
+
+    func simFix(_ c: CLLocationCoordinate2D, course co: Double, kmh: Double) {
+        coord = c
+        course = co
+        speed = kmh
+        lastFix = Date()
+        onFix?(c)
+    }
+
     private func update() {
-        let want = displayWanted || (active && (tripBg || appActive))
+        let want = simulating || displayWanted || (active && (tripBg || appActive))
         if want && hasPerm {
             lm.desiredAccuracy = kCLLocationAccuracyBest
             lm.distanceFilter = kCLDistanceFilterNone
             lm.activityType = .fitness
             lm.pausesLocationUpdatesAutomatically = false
-            let bgOK = active && tripBg
+            let bgOK = (active && tripBg) || simulating
             lm.allowsBackgroundLocationUpdates = bgOK
             lm.showsBackgroundLocationIndicator = bgOK
             if !running {
@@ -193,6 +216,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func start() {
+        simulating = false
         km = 0; movingSec = 0; maxKmh = 0; ascent = 0; warns = 0
         lastLoc = nil
         climb.reset()
@@ -236,6 +260,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if simulating { return }
         for l in locations { process(l) }
     }
 

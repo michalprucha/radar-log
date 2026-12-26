@@ -174,6 +174,10 @@ struct ContentView: View {
                 if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
                 showPlanner = false
                 plannerEdit = nil
+            }, onSim: { r, name, prof, fb in
+                NavSim.shared.start(r, name: name, profile: prof, fallback: fb, trip: trip, nav: nav)
+                showPlanner = false
+                plannerEdit = nil
             })
         }
         .sheet(isPresented: $showRoutes) {

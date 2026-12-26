@@ -45,6 +45,8 @@ struct TripMap: UIViewRepresentable {
     var homeVersion = 0
     /// Přerušovaná čára z polohy domů (bez internetu); nil = nekreslí se.
     var homeFrom: CLLocationCoordinate2D? = nil
+    /// Poloha zkušební jízdy místo skutečné.
+    var sim: CLLocationCoordinate2D? = nil
 
     func makeCoordinator() -> Coord { Coord(self) }
 
@@ -110,6 +112,21 @@ struct TripMap: UIViewRepresentable {
             if let h = home { let a = HomeAnn(h); m.addAnnotation(a); c.homePin = a }
         }
         c.guide(m, homeFrom, home)
+        if let s = sim {
+            if m.showsUserLocation { m.showsUserLocation = false }
+            if let a = c.simPin { a.coordinate = s }
+            else {
+                let a = MKPointAnnotation()
+                a.coordinate = s
+                a.title = "sim"
+                m.addAnnotation(a)
+                c.simPin = a
+            }
+        } else if let a = c.simPin {
+            m.removeAnnotation(a)
+            c.simPin = nil
+            m.showsUserLocation = true
+        }
         if c.lastRecenter != recenter {
             c.lastRecenter = recenter
             c.endOverview()
@@ -136,6 +153,7 @@ struct TripMap: UIViewRepresentable {
         var drawn = -1
         var line: MKPolyline?
         var carPin: MKPointAnnotation?
+        var simPin: MKPointAnnotation?
         var homeV = -1
         var homePin: HomeAnn?
         var homeLine: HomeLine?
@@ -341,10 +359,10 @@ struct TripMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
-            if annotation.title == "last" {
+            if annotation.title == "last" || annotation.title == "sim" {
                 let v = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
                 v.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
-                v.backgroundColor = .systemGray
+                v.backgroundColor = annotation.title == "sim" ? .systemBlue : .systemGray
                 v.layer.cornerRadius = 10
                 v.layer.borderWidth = 3
                 v.layer.borderColor = UIColor.white.cgColor

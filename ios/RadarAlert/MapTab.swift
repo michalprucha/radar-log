@@ -15,6 +15,7 @@ struct MapTab: View {
     @State private var overview = 0
     @State private var navMsg: String? = nil
     @ObservedObject private var home = HomeStore.shared
+    @ObservedObject private var sim = NavSim.shared
     @State private var homeSetup = false
     @State private var homeFrom: HomeStart? = nil
     @State private var homeNote: String? = nil
@@ -106,7 +107,8 @@ struct MapTab: View {
             if visible {
                 TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following,
                         navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, satellite: satellite, cam: navCam, overview: overview,
-                        home: home.pos, homeVersion: home.version, homeFrom: home.guide && !nav.active ? trip.coord : nil)
+                        home: home.pos, homeVersion: home.version, homeFrom: home.guide && !nav.active ? trip.coord : nil,
+                        sim: sim.on ? trip.coord : nil)
                     .ignoresSafeArea()
             } else {
                 TH.bg.ignoresSafeArea()
@@ -303,12 +305,25 @@ struct MapTab: View {
                 stat(etaText(left), "do cíle")
                 stat(trip.altShown.map { "\(Int($0.rounded()))" } ?? "–", "m n. m.")
             }
-            Text(navMsg ?? gpsNote).font(.footnote)
-                .foregroundColor(navMsg != nil ? TH.warn : (trip.active ? TH.green : TH.muted))
-            HStack(spacing: 10) {
-                Button(trip.active ? "Ukončit jízdu" : "Začít jízdu", action: tripTapped)
-                    .buttonStyle(trip.active ? PillStyle.gray : PillStyle.go)
-                Button("Ukončit navigaci") { nav.stop() }.buttonStyle(PillStyle.stop)
+            if sim.on {
+                Text(navMsg ?? "SIMULACE · jízda se neukládá").font(.footnote.bold()).foregroundColor(TH.warn)
+                HStack(spacing: 8) {
+                    ForEach([15.0, 25.0, 50.0], id: \.self) { k in
+                        Button("\(Int(k))") { sim.kmh = k }.buttonStyle(sim.kmh == k ? PillStyle.primary : PillStyle.gray)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button(sim.away ? "Zpět na trasu" : "Sjet z trasy") { sim.leave() }.buttonStyle(PillStyle.gray)
+                    Button("Ukončit simulaci") { sim.stop() }.buttonStyle(PillStyle.stop)
+                }
+            } else {
+                Text(navMsg ?? gpsNote).font(.footnote)
+                    .foregroundColor(navMsg != nil ? TH.warn : (trip.active ? TH.green : TH.muted))
+                HStack(spacing: 10) {
+                    Button(trip.active ? "Ukončit jízdu" : "Začít jízdu", action: tripTapped)
+                        .buttonStyle(trip.active ? PillStyle.gray : PillStyle.go)
+                    Button("Ukončit navigaci") { nav.stop() }.buttonStyle(PillStyle.stop)
+                }
             }
         }
         .padding(16)
