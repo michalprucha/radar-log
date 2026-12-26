@@ -1757,7 +1757,7 @@ class MainActivity : Activity(), UiListener {
         navVoiceBtn.visibility = if (nv) View.VISIBLE else View.GONE
         navAllBtn.visibility = navVoiceBtn.visibility
         navIv.rotation = 0f
-        val calcNav = nv && rerouting
+        val calcNav = nv && Nav.rerouting
         navIv.visibility = if (calcNav) View.GONE else View.VISIBLE
         navSpin.visibility = if (calcNav) View.VISIBLE else View.GONE
         navBig.textSize = if (calcNav) 24f else 34f
