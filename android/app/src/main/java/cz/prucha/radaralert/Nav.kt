@@ -254,19 +254,16 @@ object Nav {
                     var pickT = 0
                     var pickM = Double.MAX_VALUE
                     var err: Exception? = null
-                    // server bývá pomalý, proto se na všechny body ptáme najednou
-                    val asks = targets.map { t ->
-                        java.util.concurrent.FutureTask {
-                            BRouter.route(listOf(me, doubleArrayOf(old[t][0], old[t][1])), prof, fb, dir)
-                        }.also { Thread(it).start() }
-                    }
+                    // veřejný server souběžné dotazy zabíjí, proto po řadě; když je pomalý, stačí první nalezená
+                    val began = System.currentTimeMillis()
                     for ((i, t) in targets.withIndex()) {
+                        if (pick != null && System.currentTimeMillis() - began > 6000) break
                         try {
-                            val r = asks[i].get()
+                            val r = BRouter.route(listOf(me, doubleArrayOf(old[t][0], old[t][1])), prof, fb, dir)
                             val m = r.lengthM + remaining[i]
                             // vzdálenější bod jen když ušetří znatelný kus
                             if (m < pickM - 100.0) { pick = r; pickT = t; pickM = m }
-                        } catch (e: java.util.concurrent.ExecutionException) { err = e.cause as? Exception ?: e }
+                        } catch (e: Exception) { err = e }
                     }
                     val r = pick ?: throw err ?: java.io.IOException("trasa nenalezena")
                     val p = ArrayList<DoubleArray>(r.pts)

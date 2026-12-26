@@ -292,13 +292,12 @@ final class NavManager: ObservableObject {
                 } else {
                     var pick: (r: BResult, t: Int, m: Double)? = nil
                     var fail: Error? = nil
-                    // server bývá pomalý, proto se na všechny body ptáme najednou
-                    let asks = targets.map { t in
-                        Task { try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir) }
-                    }
+                    // veřejný server souběžné dotazy zabíjí, proto po řadě; když je pomalý, stačí první nalezená
+                    let began = Date()
                     for (i, t) in targets.enumerated() {
+                        if pick != nil && Date().timeIntervalSince(began) > 6 { break }
                         do {
-                            let r = try await asks[i].value
+                            let r = try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir)
                             let m = r.lengthM + remaining[i]
                             // vzdálenější bod jen když ušetří znatelný kus
                             if pick == nil || m < pick!.m - 100 { pick = (r, t, m) }
