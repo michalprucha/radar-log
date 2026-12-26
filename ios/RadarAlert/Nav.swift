@@ -293,7 +293,7 @@ final class NavManager: ObservableObject {
                 if let h = home {
                     all = try await BRouter.route([[lat, lon], [h.latitude, h.longitude]], profile: prof, fallback: fb, heading: dir)
                 } else {
-                    var pick: (r: BResult, t: Int, m: Double)? = nil
+                    var pick: (r: BResult, j: (pts: [[Double]], cls: [Int], cutM: Double), m: Double)? = nil
                     var fail: Error? = nil
                     // veřejný server souběžné dotazy zabíjí, proto po řadě; když je pomalý, stačí první nalezená
                     let began = Date()
@@ -301,16 +301,17 @@ final class NavManager: ObservableObject {
                         if pick != nil && Date().timeIntervalSince(began) > 6 { break }
                         do {
                             let r = try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir)
-                            let m = r.lengthM + remaining[i]
+                            let c = r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count)
+                            let j = Spur.join(r.pts, c, Array(old[t...]), Array(oldCls[t...]))
+                            let m = r.lengthM + remaining[i] - 2 * j.cutM
                             // vzdálenější bod jen když ušetří znatelný kus
-                            if pick == nil || m < pick!.m - 100 { pick = (r, t, m) }
+                            if pick == nil || m < pick!.m - 100 { pick = (r, j, m) }
                         } catch { fail = error }
                     }
                     guard let p = pick else { throw fail ?? BError(msg: "Trasa nenalezena") }
                     var joined = p.r
-                    joined.pts = p.r.pts + old.dropFirst(p.t + 1)
-                    let c = p.r.cls.count == p.r.pts.count ? p.r.cls : [Int](repeating: 3, count: p.r.pts.count)
-                    joined.cls = c + oldCls.dropFirst(p.t + 1)
+                    joined.pts = p.j.pts
+                    joined.cls = p.j.cls
                     joined.overlap = -1
                     all = joined
                 }

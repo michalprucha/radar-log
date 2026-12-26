@@ -251,7 +251,7 @@ object Nav {
             try {
                 val all = if (home != null) BRouter.route(listOf(me, home), prof, fb, dir) else {
                     var pick: BRouter.Result? = null
-                    var pickT = 0
+                    var pickJ: Spur.Joined? = null
                     var pickM = Double.MAX_VALUE
                     var err: Exception? = null
                     // veřejný server souběžné dotazy zabíjí, proto po řadě; když je pomalý, stačí první nalezená
@@ -260,17 +260,16 @@ object Nav {
                         if (pick != null && System.currentTimeMillis() - began > 6000) break
                         try {
                             val r = BRouter.route(listOf(me, doubleArrayOf(old[t][0], old[t][1])), prof, fb, dir)
-                            val m = r.lengthM + remaining[i]
+                            val c = if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 }
+                            val j = Spur.join(r.pts, c, old.subList(t, old.size), oldCls.copyOfRange(t, old.size))
+                            val m = r.lengthM + remaining[i] - 2 * j.cutM
                             // vzdálenější bod jen když ušetří znatelný kus
-                            if (m < pickM - 100.0) { pick = r; pickT = t; pickM = m }
+                            if (m < pickM - 100.0) { pick = r; pickJ = j; pickM = m }
                         } catch (e: Exception) { err = e }
                     }
                     val r = pick ?: throw err ?: java.io.IOException("trasa nenalezena")
-                    val p = ArrayList<DoubleArray>(r.pts)
-                    p.addAll(old.subList(pickT + 1, old.size))
-                    val c = if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 }
-                    BRouter.Result(p, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, -1.0,
-                        c + oldCls.copyOfRange(pickT + 1, old.size))
+                    val j = pickJ!!
+                    BRouter.Result(j.pts, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, -1.0, j.cls)
                 }
                 main.post {
                     rerouting = false
