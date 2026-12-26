@@ -308,7 +308,7 @@ struct MapTab: View {
             if sim.on {
                 Text(navMsg ?? "SIMULACE · jízda se neukládá").font(.footnote.bold()).foregroundColor(TH.warn)
                 HStack(spacing: 8) {
-                    ForEach([15.0, 25.0, 50.0], id: \.self) { k in
+                    ForEach([15.0, 25.0, 50.0, 100.0], id: \.self) { k in
                         Button("\(Int(k))") { sim.kmh = k }.buttonStyle(sim.kmh == k ? PillStyle.primary : PillStyle.gray)
                     }
                 }

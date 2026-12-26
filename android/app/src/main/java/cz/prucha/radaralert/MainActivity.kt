@@ -1805,7 +1805,7 @@ class MainActivity : Activity(), UiListener {
             if (NavSim.on) {
                 planBtn.text = "Ukončit simulaci"
                 navNote.text = "SIMULACE · jízda se neukládá"
-                for ((i, b) in simChips.withIndex()) b.background = bg(if (NavSim.kmh == listOf(15.0, 25.0, 50.0)[i]) P.pc else P.sc, 20)
+                for ((i, b) in simChips.withIndex()) b.background = bg(if (NavSim.kmh == listOf(15.0, 25.0, 50.0, 100.0)[i]) P.pc else P.sc, 20)
                 simAway.text = if (NavSim.away) "Zpět na trasu" else "Sjet z trasy"
                 simAway.background = bg(P.sc, 20)
             }
@@ -2304,7 +2304,7 @@ class MainActivity : Activity(), UiListener {
             return b
         }
         simChips.clear()
-        for (k in listOf(15, 25, 50)) {
+        for (k in listOf(15, 25, 50, 100)) {
             val b = chip(k.toString()) { NavSim.kmh = k.toDouble() }
             simChips.add(b)
             simRow.addView(b, LinearLayout.LayoutParams(0, WC, 1f).also { it.rightMargin = dp(8) })
