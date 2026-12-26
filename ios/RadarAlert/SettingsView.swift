@@ -148,6 +148,9 @@ struct LogView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }
                     .buttonStyle(PillStyle.primary)
+                if FileManager.default.fileExists(atPath: TripManager.altLogFile.path) {
+                    ShareLink("Poslat záznam výšky", item: TripManager.altLogFile)
+                }
                 Text(radar.logLines.suffix(60).joined(separator: "\n"))
                     .font(.system(size: 11, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)

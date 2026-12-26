@@ -240,6 +240,31 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private var posSaved = Date.distantPast
+    private var altLogAt = Date.distantPast
+    static var altLogFile: URL { docs.appendingPathComponent("vyska_log.csv") }
+
+    /// Syrová data o výšce pro hledání chyb, bez polohy.
+    private func logAlt(_ l: CLLocation, _ v: Double) {
+        if Date().timeIntervalSince(altLogAt) < 2 { return }
+        altLogAt = Date()
+        let f = Self.altLogFile
+        let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? Int) ?? 0
+        if size == 0 || size > 1_000_000 {
+            try? "cas;gps;elipsoid;presnost_vysky;presnost_polohy;rychlost;barometr;zobrazeno;nastoupano;jizda;prislusenstvi;simulace\n"
+                .write(to: f, atomically: true, encoding: .utf8)
+        }
+        let n = { (x: Double?) in x.map { String(format: "%.1f", $0) } ?? "" }
+        let src = l.sourceInformation
+        let line = [ISO8601DateFormatter().string(from: l.timestamp), n(l.altitude), n(l.ellipsoidalAltitude),
+                    n(l.verticalAccuracy), n(l.horizontalAccuracy), n(v), n(baro.alt), n(altShown), n(ascent),
+                    active ? "1" : "0", src?.isProducedByAccessory == true ? "1" : "0",
+                    src?.isSimulatedBySoftware == true ? "1" : "0"].joined(separator: ";") + "\n"
+        if let h = try? FileHandle(forWritingTo: f) {
+            defer { try? h.close() }
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: Data(line.utf8))
+        }
+    }
 
     private func process(_ l: CLLocation) {
         guard l.horizontalAccuracy >= 0 else { return }
@@ -279,6 +304,7 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
             if r.used { alt = altF.alt; altDate = Date() }
             if r.jumped && baro.alt == nil { climb.skip() }
         }
+        logAlt(l, v)
         if active && acc <= 25 {
             if let p = prev {
                 let dt = l.timestamp.timeIntervalSince(p.timestamp)
