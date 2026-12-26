@@ -1,0 +1,6 @@
+12-26 21:07:54.329  3284  3284 I UITEST  : run on=true away=false lat=50.07837763949075 lon=14.41941225794209 prog=194 total=5324 off=false trip=false
+12-26 21:07:59.329  3284  3284 I UITEST  : leave on=true away=true lat=50.07807962004807 lon=14.41855981585507 prog=263 total=5324 off=false trip=false
+12-26 21:08:08.486  3284  3284 I UITEST  : off on=true away=true lat=50.07896077248239 lon=14.4178292206022 prog=267 total=5324 off=true trip=false
+12-26 21:08:16.439  3284  3284 I UITEST  : reroute offM=187 dir=331 total=5324
+12-26 21:08:24.437  3284  3284 I UITEST  : done err=null total=5309 off=false
+12-26 21:08:39.341  3284  3284 I UITEST  : after on=true away=false lat=50.0785618742346 lon=14.417305661871843 prog=226 total=5309 off=false trip=false
