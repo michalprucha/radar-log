@@ -292,16 +292,17 @@ final class NavManager: ObservableObject {
                 } else {
                     var pick: (r: BResult, t: Int, m: Double)? = nil
                     var fail: Error? = nil
+                    // server bývá pomalý, proto se na všechny body ptáme najednou
+                    let asks = targets.map { t in
+                        Task { try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir) }
+                    }
                     for (i, t) in targets.enumerated() {
                         do {
-                            let r = try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir)
+                            let r = try await asks[i].value
                             let m = r.lengthM + remaining[i]
                             // vzdálenější bod jen když ušetří znatelný kus
                             if pick == nil || m < pick!.m - 100 { pick = (r, t, m) }
-                        } catch {
-                            fail = error
-                            if (error as? BError)?.net == true { break }
-                        }
+                        } catch { fail = error }
                     }
                     guard let p = pick else { throw fail ?? BError(msg: "Trasa nenalezena") }
                     var joined = p.r
