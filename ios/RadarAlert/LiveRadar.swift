@@ -65,10 +65,17 @@ final class LiveRadar: ObservableObject {
         let all = Activity<RadarAttributes>.activities
         let live = all.first { $0.activityState == .active || $0.activityState == .stale }
         let lostNow = r.status.hasPrefix("Radar odpojen") || r.status.hasPrefix("Připojuji")
-        // bez radaru, jízdy i navigace nemá aktivita co ukazovat; při výpadku radaru zůstane a řekne to
-        if !on || (!r.isConnected && !t.active && !n.active && !(lostNow && live != nil)) {
+        // bez radaru, jízdy i navigace nemá aktivita co ukazovat
+        if !on || (!r.isConnected && !t.active && !n.active) {
             lastKey = ""
-            for a in all { Task { await a.end(nil, dismissalPolicy: .immediate) } }
+            if on && lostNow, let a = live {
+                // po výpadku se aplikace na pozadí uspí, takže smazání za 5 minut musí obstarat systém
+                let last = RadarAttributes.ContentState(mode: 0, count: 0, dist: -1, speed: -1)
+                Task { await a.end(ActivityContent(state: last, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(300))) }
+                return
+            }
+            // už ukončenou kartu nechat doběhnout, jinak by ji další obnovení smazalo hned
+            for a in all where !on || a.activityState != .ended { Task { await a.end(nil, dismissalPolicy: .immediate) } }
             return
         }
         let car = r.alert && r.carCount > 0
@@ -93,6 +100,7 @@ final class LiveRadar: ObservableObject {
         guard let a = live else {
             guard UIApplication.shared.applicationState == .active, now.timeIntervalSince(lastTry) > 5 else { return }
             lastTry = now
+            for a in all { Task { await a.end(nil, dismissalPolicy: .immediate) } }
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { note = "Živé aktivity jsou pro Radar vypnuté v Nastavení iPhonu."; return }
             do {
                 _ = try Activity.request(attributes: RadarAttributes(name: r.radarTitle), content: content, pushType: nil)
