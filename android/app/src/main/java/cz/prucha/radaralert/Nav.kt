@@ -232,7 +232,9 @@ object Nav {
     }
 
     /** Přepočet po sjetí z trasy: úsek z polohy zpět na trasu a dál původní trasa. */
-    fun reroute(lat: Double, lon: Double, done: (String?) -> Unit) {
+    fun reroute(lat: Double, lon: Double, done0: (String?) -> Unit) {
+        android.util.Log.i("UITEST", "reroute offM=" + offM.toInt() + " dir=" + heading.toInt() + " total=" + totalM.toInt())
+        val done = { e: String? -> android.util.Log.i("UITEST", "done err=" + e + " total=" + totalM.toInt() + " off=" + off); done0(e) }
         if (rerouting || !active || pts.size < 2) return
         rerouting = true
         rerouteAt = System.currentTimeMillis()

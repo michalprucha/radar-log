@@ -2824,6 +2824,27 @@ class MainActivity : Activity(), UiListener {
         super.onNewIntent(intent)
         setIntent(intent)
         applyLockMode(intent)
+        run {
+            fun xy(e: Double, n: Double) = doubleArrayOf(50.0 + n / 111320, 14.0 + e / (111320 * Math.cos(Math.toRadians(50.0))), 0.0, 0.0)
+            fun show(name: String, leg: List<DoubleArray>, rest: List<DoubleArray>) {
+                val j = Spur.join(leg, IntArray(leg.size), rest, IntArray(rest.size))
+                android.util.Log.i("UITEST", name + " cut=" + j.cutM.toInt() + " n=" + j.pts.size + "/" + j.cls.size + " " + j.pts.joinToString(" ") { "(" + Math.round((it[1] - 14.0) * 111320 * Math.cos(Math.toRadians(50.0))) + "," + Math.round((it[0] - 50.0) * 111320) + "," + it[3].toInt() + ")" })
+            }
+            show("spur", listOf(xy(0.0, 0.0), xy(200.0, 0.0), xy(200.0, 100.0)), listOf(xy(200.0, 100.0), xy(200.0, 0.0), xy(500.0, 0.0)))
+            show("spurLong", listOf(xy(0.0, 0.0), xy(500.0, 0.0)), listOf(xy(500.0, 0.0), xy(150.0, 0.0), xy(150.0, 300.0)))
+            show("straight", listOf(xy(0.0, 0.0), xy(200.0, 0.0), xy(200.0, 100.0)), listOf(xy(200.0, 100.0), xy(200.0, 300.0)))
+            show("corner", listOf(xy(0.0, 0.0), xy(200.0, 0.0)), listOf(xy(200.0, 0.0), xy(200.0, 200.0)))
+        }
+        if (intent?.hasExtra("route") == true) Thread {
+            val r = BRouter.route(listOf(doubleArrayOf(50.08, 14.42), doubleArrayOf(50.055, 14.39)), "trekking", null)
+            runOnUiThread { prefs.edit().putBoolean("tripInfoShown", true).apply(); NavSim.kmh = 50.0; NavSim.start(r, "Test", "trekking", null); updateMap()
+                val h = android.os.Handler(mainLooper)
+                fun dump(t: String) = android.util.Log.i("UITEST", "$t on=${NavSim.on} away=${NavSim.away} lat=${Trip.lat} lon=${Trip.lon} prog=${Nav.progressM.toInt()} total=${Nav.totalM.toInt()} off=${Nav.off} trip=${Trip.active}")
+                h.postDelayed({ dump("run") }, 15000)
+                h.postDelayed({ NavSim.leave(); dump("leave") }, 20000)
+                h.postDelayed({ dump("off") }, 29000)
+                h.postDelayed({ dump("after") }, 60000) }
+        }.start()
     }
 
     private fun unlock() {
