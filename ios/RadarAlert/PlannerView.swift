@@ -12,7 +12,7 @@ final class PlannerModel: ObservableObject {
     static let profs: [(String, String?)] = [("gravel", "trekking"), ("fastbike", nil), ("trekking", nil),
                                              ("fastbike-lowtraffic", "trekking"), ("fastbike-verylowtraffic", "trekking"), ("safety", "trekking"), ("mtb", "trekking")]
     static let names = ["Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné", "MTB"]
-    static let hint = "Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vede zpět do startu jinou cestou, kde to jde."
+    static let hint = "Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Bod přetáhneš podržením a tažením, průjezdní bod smažeš klepnutím. Okruh vede zpět do startu jinou cestou, kde to jde."
 
     @Published var pins: [CLLocationCoordinate2D] = []
     @Published var pinsVersion = 0
@@ -257,6 +257,11 @@ struct PlanMap: UIViewRepresentable {
             if let t = g as? UITapGestureRecognizer, t.numberOfTapsRequired == 2 { tap.require(toFail: t) }
         }
         v.addGestureRecognizer(tap)
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coord.dragged(_:)))
+        hold.minimumPressDuration = 0.15
+        hold.delegate = context.coordinator
+        tap.require(toFail: hold)
+        v.addGestureRecognizer(hold)
         context.coordinator.map = v
         if let f = m.pins.first {
             v.setRegion(MKCoordinateRegion(center: f, latitudinalMeters: 6000, longitudinalMeters: 6000), animated: false)
@@ -309,18 +314,65 @@ struct PlanMap: UIViewRepresentable {
         var pinAnns: [PinAnn] = []
         var lines: [RunLine] = []
         var firstZoom = false
+        private var drag: PinAnn?
+        private var dragFrom = CGPoint.zero
+        private var dragOff = CGSize.zero
+        private var moved = false
         init(_ m: PlannerModel) { self.m = m }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
-            var v: UIView? = t.view
-            while let x = v { if x is MKAnnotationView { return false }; v = x.superview }
-            return true
+        /// Špendlík pod prstem. Vlastní gesta místo výběru a tažení MapKitu: to mazalo bod hned při dotyku a tažení se nerozjelo.
+        private func pin(at p: CGPoint) -> PinAnn? {
+            guard let v = map else { return nil }
+            let near = pinAnns.map { a -> (PinAnn, CGFloat) in
+                let q = v.convert(a.coordinate, toPointTo: v)
+                return (a, hypot(q.x - p.x, q.y - p.y))
+            }
+            return near.filter { $0.1 <= 26 }.min { $0.1 < $1.1 }?.0
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard g is UILongPressGestureRecognizer else { return true }
+            return pin(at: g.location(in: map)) != nil
+        }
+
+        private func tapPin(_ a: PinAnn) {
+            if a.index > 0 && a.index < a.total - 1 { m.remove(a.index) }
         }
 
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard let v = map else { return }
             let p = g.location(in: v)
+            if let a = pin(at: p) { tapPin(a); return }
             m.tap(v.convert(p, toCoordinateFrom: v))
+        }
+
+        @objc func dragged(_ g: UILongPressGestureRecognizer) {
+            guard let v = map else { return }
+            let p = g.location(in: v)
+            switch g.state {
+            case .began:
+                drag = pin(at: p)
+                guard let a = drag else { return }
+                dragFrom = p
+                moved = false
+                let q = v.convert(a.coordinate, toPointTo: v)
+                dragOff = CGSize(width: q.x - p.x, height: q.y - p.y)
+                v.isScrollEnabled = false
+                v.view(for: a)?.transform = CGAffineTransform(scaleX: 1.5, y: 1.5)
+            case .changed:
+                guard let a = drag else { return }
+                if hypot(p.x - dragFrom.x, p.y - dragFrom.y) > 8 { moved = true }
+                if moved { a.coordinate = v.convert(CGPoint(x: p.x + dragOff.width, y: p.y + dragOff.height), toCoordinateFrom: v) }
+            case .ended, .cancelled, .failed:
+                v.isScrollEnabled = true
+                guard let a = drag else { return }
+                drag = nil
+                v.view(for: a)?.transform = .identity
+                if moved { m.move(a.index, a.coordinate) }
+                else if g.state == .ended { tapPin(a) }
+            default:
+                break
+            }
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -338,23 +390,9 @@ struct PlanMap: UIViewRepresentable {
             v.layer.cornerRadius = size / 2
             v.layer.borderWidth = 4
             v.layer.borderColor = UIColor(red: 14 / 255, green: 20 / 255, blue: 32 / 255, alpha: 1).cgColor
-            v.isDraggable = true
+            v.isEnabled = false   // dotyky řeší tapped a dragged
             v.canShowCallout = false
             return v
-        }
-
-        func mapView(_ mapView: MKMapView, annotationView view: MKAnnotationView, didChange newState: MKAnnotationView.DragState, fromOldState oldState: MKAnnotationView.DragState) {
-            guard let a = view.annotation as? PinAnn else { return }
-            if newState == .ending || newState == .canceling {
-                view.dragState = .none
-                if newState == .ending { m.move(a.index, a.coordinate) }
-            }
-        }
-
-        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-            guard let a = view.annotation as? PinAnn else { return }
-            mapView.deselectAnnotation(a, animated: false)
-            if a.index > 0 && a.index < a.total - 1 { m.remove(a.index) }
         }
     }
 }
