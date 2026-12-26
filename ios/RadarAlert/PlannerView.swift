@@ -10,8 +10,8 @@ struct SearchHit: Identifiable {
 
 final class PlannerModel: ObservableObject {
     static let profs: [(String, String?)] = [("gravel", "trekking"), ("fastbike", nil), ("trekking", nil),
-                                             ("fastbike-lowtraffic", "trekking"), ("fastbike-verylowtraffic", "trekking"), ("safety", "trekking")]
-    static let names = ["Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné"]
+                                             ("fastbike-lowtraffic", "trekking"), ("fastbike-verylowtraffic", "trekking"), ("safety", "trekking"), ("mtb", "trekking")]
+    static let names = ["Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné", "MTB"]
     static let hint = "Klepni do mapy: start, cíl, další klepnutí přidá průjezdní bod. Body jde přetáhnout, průjezdní bod smažeš klepnutím. Okruh vede zpět do startu jinou cestou, kde to jde."
 
     @Published var pins: [CLLocationCoordinate2D] = []

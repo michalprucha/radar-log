@@ -8,8 +8,8 @@ object Home {
     const val NAME = "Domů"
     const val NEAR_M = 100.0
     val PROFS = listOf("gravel" to "trekking", "fastbike" to null, "trekking" to null,
-        "fastbike-lowtraffic" to "trekking", "fastbike-verylowtraffic" to "trekking", "safety" to "trekking")
-    val PROF_NAMES = listOf("Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné")
+        "fastbike-lowtraffic" to "trekking", "fastbike-verylowtraffic" to "trekking", "safety" to "trekking", "mtb" to "trekking")
+    val PROF_NAMES = listOf("Gravel", "Silnice", "Trek", "Klidné", "Velmi klidné", "Bezpečné", "MTB")
 
     var pos: DoubleArray? = null
         private set

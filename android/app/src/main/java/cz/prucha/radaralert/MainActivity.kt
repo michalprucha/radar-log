@@ -1049,7 +1049,7 @@ class MainActivity : Activity(), UiListener {
             val loc = java.util.Locale("cs")
             val min = Math.round(r.timeS / 60.0).toInt()
             stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
-            status.text = (if (r.fellBack) "Profil gravel na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" + (if (r.overlap >= 0) ", zpět se shoduje z " + Math.round(r.overlap * 100) + " %" else "") else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
+            status.text = (if (r.fellBack) "Profil " + names[prof] + " na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" + (if (r.overlap >= 0) ", zpět se shoduje z " + Math.round(r.overlap * 100) + " %" else "") else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
             val tot = r.surface.sum().coerceAtLeast(1.0)
             val cols = BRouter.COLORS
             val lab = BRouter.NAMES
