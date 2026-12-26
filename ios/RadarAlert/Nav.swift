@@ -70,6 +70,14 @@ final class NavManager: ObservableObject {
     private var spKey = -1000
     private var spStage = 0
     private var offSpoken = Date.distantPast
+    private var matched = false        // od nastavení trasy už jsme na ní byli
+    private var jumps = 0
+    private var offSince = Date.distantPast
+    private var autoAt = Date.distantPast
+    private var autoFrom: [Double]? = nil
+    private var lastPos: [Double]? = nil
+    private var heading = 0.0
+    private var headingAt = Date.distantPast
     private var doneSpoken = false
 
     private static var file: URL {
@@ -96,6 +104,8 @@ final class NavManager: ObservableObject {
         off = false
         offCount = 0
         offM = 0
+        matched = false
+        jumps = 0
         finished = false
         spKey = -1000
         spStage = 0
@@ -158,10 +168,12 @@ final class NavManager: ObservableObject {
         nextTurnType = 0
     }
 
-    private func scan(_ me: [Double], _ from: Int, _ to: Int) -> (Int, Double, Double) {
+    /// hold: penalizace za vzdálenost od dosavadního postupu, aby se u okruhu a cesty tam a zpět nepřeskakovalo.
+    private func scan(_ me: [Double], _ from: Int, _ to: Int, _ hold: Double) -> (Int, Double, Double) {
         var bi = from
         var bd = Double.greatestFiniteMagnitude
         var bt = 0.0
+        var best = Double.greatestFiniteMagnitude
         if from > to { return (bi, bd, bt) }
         for i in from...to {
             let a = pts[i], b = pts[i + 1]
@@ -175,7 +187,8 @@ final class NavManager: ObservableObject {
             t = max(0, min(1, t))
             let dx = px - t * bx, dy = py - t * by
             let d = (dx * dx + dy * dy).squareRoot()
-            if d < bd { bd = d; bi = i; bt = t }
+            let score = d + hold * abs(cum[i] - progressM)
+            if score < best { best = score; bd = d; bi = i; bt = t }
         }
         return (bi, bd, bt)
     }
@@ -184,21 +197,47 @@ final class NavManager: ObservableObject {
     func update(_ lat: Double, _ lon: Double) {
         let n = pts.count
         if !active || n < 2 { return }
+        let now = Date()
         let me = [lat, lon]
-        var r = scan(me, max(0, idx - 30), min(n - 2, idx + 300))
-        if r.1 > 150 {
-            let g = scan(me, 0, n - 2)
-            if g.1 < r.1 { r = g }
-        }
-        idx = r.0
+        if let last = lastPos {
+            if dist(last, me) >= 10 {
+                heading = (bearing(last, me) + 360).truncatingRemainder(dividingBy: 360)
+                headingAt = now
+                lastPos = me
+            }
+        } else { lastPos = me }
+        var lo = min(idx, n - 2)
+        while lo > 0 && progressM - cum[lo] < 200 { lo -= 1 }
+        var hi = lo
+        while hi < n - 2 && cum[hi] - progressM < 1000 { hi += 1 }
+        var r = scan(me, lo, hi, 0.01)
+        if r.1 > 60 {
+            // dál na trase chytit až po třech polohách za sebou; na začátku hned
+            let g = scan(me, 0, n - 2, 0)
+            jumps = g.1 < 40 ? jumps + 1 : 0
+            if (!matched && g.1 < r.1) || jumps >= 3 { r = g }
+        } else { jumps = 0 }
         offM = r.1
-        progressM = cum[idx] + r.2 * (cum[idx + 1] - cum[idx])
-        if offM > 60 { offCount += 1; if offCount >= 3 && !off { off = true } }
+        // mimo trasu se postup nehýbe, jinak by přepočet navazoval na jiný úsek
+        if r.1 <= 60 {
+            matched = true
+            idx = r.0
+            progressM = cum[idx] + r.2 * (cum[idx + 1] - cum[idx])
+        }
+        if offM > 60 { offCount += 1; if offCount >= 3 && !off { off = true; offSince = now } }
         else if offM < 40 { offCount = 0; if off { off = false } }
         let fin = totalM - progressM < 25
         if fin != finished { finished = fin }
         recalcTurn()
         if voiceOn && !suppressVoice(), let s = nextSpeech() { Speaker.shared.speak(s) }
+        // sám se přepočítá po 10 s mimo trasu; bez pohybu aspoň 50 m se pokus neopakuje
+        if off && matched && !finished && !rerouting && now.timeIntervalSince(offSince) >= 10
+            && now.timeIntervalSince(autoAt) >= 30 && (autoFrom.map { dist($0, me) >= 50 } ?? true) {
+            autoAt = now
+            autoFrom = me
+            if voiceOn && !suppressVoice() { Speaker.shared.speak("Přepočítávám") }
+            reroute(lat: lat, lon: lon) { _ in }
+        }
     }
 
     func start(_ r: BResult, name nm: String, profile prof: String, fallback fb: String?) {
@@ -212,55 +251,72 @@ final class NavManager: ObservableObject {
         if voiceOn { Speaker.shared.speak("Navigace spuštěna") }
     }
 
-    /// Index bodu původní trasy, kam se má vrátit (cca 400 m za nejbližším bodem před námi).
-    func rejoinIndex(_ lat: Double, _ lon: Double) -> Int {
-        if pts.count < 2 { return 0 }
+    /// Body původní trasy, kam se dá vrátit: cca 150, 400 a 1000 m za nejbližším bodem před námi.
+    private func rejoinIndexes(_ lat: Double, _ lon: Double) -> [Int] {
         let me = [lat, lon]
         let from = max(0, idx - 5)
         var best = from
         var bd = Double.greatestFiniteMagnitude
         var j = from
-        while j < pts.count && cum[j] - cum[from] < 6000 {
+        while j < pts.count && cum[j] - cum[from] < 3000 {
             let d = dist(me, pts[j])
             if d < bd { bd = d; best = j }
             j += 1
         }
-        var t = best
-        while t < pts.count - 1 && cum[t] - cum[best] < 400 { t += 1 }
-        return t
+        var out: [Int] = []
+        for ahead in [150.0, 400.0, 1000.0] {
+            var t = best
+            while t < pts.count - 1 && cum[t] - cum[best] < ahead { t += 1 }
+            if !out.contains(t) { out.append(t) }
+        }
+        return out
     }
 
-    /// Přepočet po sjetí z trasy: krátký úsek z polohy na trasu a dál původní trasa.
+    /// Přepočet po sjetí z trasy: úsek z polohy zpět na trasu a dál původní trasa.
     func reroute(lat: Double, lon: Double, completion: @escaping (String?) -> Void) {
-        if rerouting || !active { return }
+        if rerouting || !active || pts.count < 2 { return }
         rerouting = true
         let prof = profile, fb = fallback
-        if HomeStore.shared.navigating(self), let h = HomeStore.shared.pos {
-            Task { @MainActor in
-                do {
-                    let r = try await BRouter.route([[lat, lon], [h.latitude, h.longitude]], profile: prof, fallback: fb)
-                    self.rerouting = false
-                    if self.active { self.replace(r) }
-                    completion(nil)
-                } catch { self.rerouting = false; completion(error.localizedDescription) }
-            }
-            return
-        }
-        let t = rejoinIndex(lat, lon)
-        let target = pts[t]
-        let restPts = Array(pts[t...])
-        let restCls: [Int] = cls.count == pts.count ? Array(cls[t...]) : [Int](repeating: 3, count: restPts.count)
-        Task {
+        let dir: Int? = Date().timeIntervalSince(headingAt) < 15 ? Int(heading.rounded()) : nil
+        let ver = version
+        let home = HomeStore.shared.navigating(self) ? HomeStore.shared.pos : nil
+        let old = pts
+        let oldCls = cls.count == pts.count ? cls : [Int](repeating: 3, count: pts.count)
+        let targets = home == nil ? rejoinIndexes(lat, lon) : []
+        let remaining = targets.map { totalM - cum[$0] }
+        Task { @MainActor in
             do {
-                let r = try await BRouter.route([[lat, lon], [target[0], target[1]]], profile: prof, fallback: fb)
-                var all = r
-                all.pts = r.pts + restPts.dropFirst()
-                let c = r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count)
-                all.cls = c + restCls.dropFirst()
-                all.overlap = -1
-                await MainActor.run { self.rerouting = false; self.replace(all); completion(nil) }
+                let all: BResult
+                if let h = home {
+                    all = try await BRouter.route([[lat, lon], [h.latitude, h.longitude]], profile: prof, fallback: fb, heading: dir)
+                } else {
+                    var pick: (r: BResult, t: Int, m: Double)? = nil
+                    var fail: Error? = nil
+                    for (i, t) in targets.enumerated() {
+                        do {
+                            let r = try await BRouter.route([[lat, lon], [old[t][0], old[t][1]]], profile: prof, fallback: fb, heading: dir)
+                            let m = r.lengthM + remaining[i]
+                            // vzdálenější bod jen když ušetří znatelný kus
+                            if pick == nil || m < pick!.m - 100 { pick = (r, t, m) }
+                        } catch {
+                            fail = error
+                            if (error as? BError)?.net == true { break }
+                        }
+                    }
+                    guard let p = pick else { throw fail ?? BError(msg: "Trasa nenalezena") }
+                    var joined = p.r
+                    joined.pts = p.r.pts + old.dropFirst(p.t + 1)
+                    let c = p.r.cls.count == p.r.pts.count ? p.r.cls : [Int](repeating: 3, count: p.r.pts.count)
+                    joined.cls = c + oldCls.dropFirst(p.t + 1)
+                    joined.overlap = -1
+                    all = joined
+                }
+                self.rerouting = false
+                if self.active && self.version == ver { self.replace(all) }
+                completion(nil)
             } catch {
-                await MainActor.run { self.rerouting = false; completion(error.localizedDescription) }
+                self.rerouting = false
+                completion(error.localizedDescription)
             }
         }
     }

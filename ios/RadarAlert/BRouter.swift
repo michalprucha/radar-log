@@ -43,19 +43,20 @@ enum BRouter {
     }
 
     /// wp: lat, lon dvojice (start, případně body mezi, cíl).
-    static func route(_ wp: [[Double]], profile: String, fallback: String?) async throws -> BResult {
+    static func route(_ wp: [[Double]], profile: String, fallback: String?, heading: Int? = nil) async throws -> BResult {
         do {
-            return try await call(wp, profile: profile, fb: false, nogos: nil)
+            return try await call(wp, profile: profile, fb: false, nogos: nil, heading: heading)
         } catch let e as BError {
-            if let f = fallback, !e.net { return try await call(wp, profile: f, fb: true, nogos: nil) }
+            if let f = fallback, !e.net { return try await call(wp, profile: f, fb: true, nogos: nil, heading: heading) }
             throw e
         }
     }
 
-    private static func call(_ wp: [[Double]], profile: String, fb: Bool, nogos: String?) async throws -> BResult {
+    private static func call(_ wp: [[Double]], profile: String, fb: Bool, nogos: String?, heading: Int? = nil) async throws -> BResult {
         let ll = wp.map { String(format: "%.6f,%.6f", $0[1], $0[0]) }.joined(separator: "|")
         var s = "\(server)?lonlats=\(ll)&profile=\(profile)&alternativeidx=0&format=geojson&timode=2"
         if let n = nogos { s += "&nogos=\(n)" }
+        if let d = heading { s += "&direction=\(d)" }
         guard let url = URL(string: s) else { throw BError(msg: "Špatná adresa") }
         var rq = URLRequest(url: url)
         rq.timeoutInterval = 45

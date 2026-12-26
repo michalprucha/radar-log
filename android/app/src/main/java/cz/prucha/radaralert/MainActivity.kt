@@ -93,8 +93,6 @@ class MainActivity : Activity(), UiListener {
     private var mapSent = 0
     private var mapFollow = true
     private var navSent = -1
-    private var rerouting = false
-    private var rerouteAt = 0L
     private lateinit var navSpin: android.widget.ProgressBar
     private var lastNavActive = false
     private lateinit var navCard: LinearLayout
@@ -245,46 +243,12 @@ class MainActivity : Activity(), UiListener {
 
 
     private fun reroute() {
-        if (rerouting || !Nav.active || Trip.lat.isNaN()) return
-        rerouting = true
-        rerouteAt = System.currentTimeMillis()
-        navCard.postDelayed({ if (rerouting) updateMap() }, CalcCard.SLOW_MS)
-        val t = Nav.rejoinIndex(Trip.lat, Trip.lon)
-        val target = Nav.pts[t]
-        val rest = Nav.cutFrom(t)
-        val me = doubleArrayOf(Trip.lat, Trip.lon)
-        val prof = Nav.profile
-        val fb = Nav.fallback
-        if (Home.navigating()) {
-            Thread {
-                try {
-                    val r = BRouter.route(listOf(me, Home.pos ?: Nav.pts.last()), prof, fb)
-                    runOnUiThread { rerouting = false; if (Nav.active) Nav.replace(r); updateMap() }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        rerouting = false
-                        android.widget.Toast.makeText(this, "Přepočet se nepovedl: " + (if (Home.offline(e)) "bez internetu" else e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            }.start()
-            return
+        if (Nav.rerouting || !Nav.active || Trip.lat.isNaN()) return
+        Nav.reroute(Trip.lat, Trip.lon) { err ->
+            if (err != null) android.widget.Toast.makeText(this, "Přepočet se nepovedl: $err", android.widget.Toast.LENGTH_LONG).show()
+            updateMap()
         }
-        Thread {
-            try {
-                val r = BRouter.route(listOf(me, doubleArrayOf(target[0], target[1])), prof, fb)
-                val pts = ArrayList<DoubleArray>(r.pts)
-                pts.addAll(rest.first.drop(1))
-                val c = if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 }
-                val cl = c + rest.second.copyOfRange(1, rest.second.size)
-                val all = BRouter.Result(pts, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, -1.0, cl)
-                runOnUiThread { rerouting = false; Nav.replace(all); updateMap() }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    rerouting = false
-                    android.widget.Toast.makeText(this, "Přepočet se nepovedl: " + (e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }.start()
+        navCard.postDelayed({ if (Nav.rerouting) updateMap() }, CalcCard.SLOW_MS)
     }
 
     private var routesRefresh: (() -> Unit)? = null
@@ -1817,8 +1781,8 @@ class MainActivity : Activity(), UiListener {
             navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
             navStats[3].text = Trip.altText()
             navIv.scaleX = 1f
-            if (rerouting) {
-                val long = System.currentTimeMillis() - rerouteAt >= CalcCard.SLOW_MS
+            if (Nav.rerouting) {
+                val long = System.currentTimeMillis() - Nav.rerouteAt >= CalcCard.SLOW_MS
                 navCard.background = shape(0xFF8A4A00.toInt(), 28)
                 navBig.text = if (long) CalcCard.SLOW_TITLE else CalcCard.TITLE
                 navSub.text = if (long) CalcCard.SLOW_SUB else "Jsi " + Math.round(Nav.offM) + " m od původní trasy"

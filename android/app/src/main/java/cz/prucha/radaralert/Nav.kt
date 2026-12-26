@@ -28,6 +28,16 @@ object Nav {
     private var spKey = -1000
     private var spStage = 0
     private var offSpoken = 0L
+    private var matched = false        // od nastavení trasy už jsme na ní byli
+    private var jumps = 0
+    private var offSince = 0L
+    private var autoAt = 0L
+    private var autoFrom: DoubleArray? = null
+    private var lastPos: DoubleArray? = null
+    private var heading = 0.0
+    private var headingAt = 0L
+    var rerouting = false
+    var rerouteAt = 0L
     private var doneSpoken = false
 
     private fun file(): File? = Trip.dir?.let { File(it, "nav_route.csv") }
@@ -55,6 +65,9 @@ object Nav {
         progressM = 0.0
         off = false
         offCount = 0
+        matched = false
+        jumps = 0
+        offSince = 0L
         offM = 0.0
         finished = false
         spKey = -1000
@@ -131,15 +144,24 @@ object Nav {
     fun update(lat: Double, lon: Double) {
         val n = pts.size
         if (!active || n < 2) return
+        val now = System.currentTimeMillis()
         val me = doubleArrayOf(lat, lon)
-        fun scan(from: Int, to: Int): Triple<Int, Double, Double> {
+        val last = lastPos
+        if (last == null) lastPos = me
+        else if (dist(last, me) >= 10.0) {
+            heading = (bearing(last, me) + 360) % 360
+            headingAt = now
+            lastPos = me
+        }
+        // penalizace za vzdálenost od dosavadního postupu, aby se u okruhu a cesty tam a zpět nepřeskakovalo
+        fun scan(from: Int, to: Int, hold: Double): Triple<Int, Double, Double> {
             var bi = from
             var bd = Double.MAX_VALUE
             var bt = 0.0
+            var best = Double.MAX_VALUE
             for (i in from..to) {
                 val a = pts[i]
                 val b = pts[i + 1]
-                val ay = 0.0
                 val cosl = Math.cos(Math.toRadians(a[0]))
                 val bx = (b[1] - a[1]) * 111320.0 * cosl
                 val by = (b[0] - a[0]) * 111320.0
@@ -150,23 +172,117 @@ object Nav {
                 t = Math.max(0.0, Math.min(1.0, t))
                 val dx = px - t * bx
                 val dy = py - t * by
-                val d = Math.sqrt(dx * dx + dy * dy + ay)
-                if (d < bd) { bd = d; bi = i; bt = t }
+                val d = Math.sqrt(dx * dx + dy * dy)
+                val score = d + hold * Math.abs(cum[i] - progressM)
+                if (score < best) { best = score; bd = d; bi = i; bt = t }
             }
             return Triple(bi, bd, bt)
         }
-        var r = scan(Math.max(0, idx - 30), Math.min(n - 2, idx + 300))
-        if (r.second > 150.0) {
-            val g = scan(0, n - 2)
-            if (g.second < r.second) r = g
-        }
-        idx = r.first
+        var lo = Math.min(idx, n - 2)
+        while (lo > 0 && progressM - cum[lo] < 200.0) lo--
+        var hi = lo
+        while (hi < n - 2 && cum[hi] - progressM < 1000.0) hi++
+        var r = scan(lo, hi, 0.01)
+        if (r.second > 60.0) {
+            // dál na trase chytit až po třech polohách za sebou; na začátku hned
+            val g = scan(0, n - 2, 0.0)
+            jumps = if (g.second < 40.0) jumps + 1 else 0
+            if ((!matched && g.second < r.second) || jumps >= 3) r = g
+        } else jumps = 0
         offM = r.second
-        progressM = cum[idx] + r.third * (cum[idx + 1] - cum[idx])
-        if (offM > 60.0) { offCount++; if (offCount >= 3) off = true }
+        // mimo trasu se postup nehýbe, jinak by přepočet navazoval na jiný úsek
+        if (r.second <= 60.0) {
+            matched = true
+            idx = r.first
+            progressM = cum[idx] + r.third * (cum[idx + 1] - cum[idx])
+        }
+        if (offM > 60.0) { offCount++; if (offCount >= 3 && !off) { off = true; offSince = now } }
         else if (offM < 40.0) { offCount = 0; off = false }
         finished = totalM - progressM < 25.0
         recalcTurn()
+        // sám se přepočítá po 10 s mimo trasu; bez pohybu aspoň 50 m se pokus neopakuje
+        val from = autoFrom
+        if (off && matched && !finished && !rerouting && now - offSince >= 10000L && now - autoAt >= 30000L &&
+            (from == null || dist(from, me) >= 50.0)) {
+            autoAt = now
+            autoFrom = me
+            val s = RadarService.instance
+            if (s != null && s.getSharedPreferences("radar", android.content.Context.MODE_PRIVATE).getBoolean("navVoice", true) && RadarService.carCount == 0) s.speak("Přepočítávám")
+            reroute(lat, lon) {}
+        }
+    }
+
+    /** Body původní trasy, kam se dá vrátit: cca 150, 400 a 1000 m za nejbližším bodem před námi. */
+    private fun rejoinIndexes(lat: Double, lon: Double): List<Int> {
+        val me = doubleArrayOf(lat, lon)
+        val from = Math.max(0, idx - 5)
+        var best = from
+        var bd = Double.MAX_VALUE
+        var j = from
+        while (j < pts.size && cum[j] - cum[from] < 3000.0) {
+            val d = dist(me, pts[j])
+            if (d < bd) { bd = d; best = j }
+            j++
+        }
+        return listOf(150.0, 400.0, 1000.0).map { ahead ->
+            var t = best
+            while (t < pts.size - 1 && cum[t] - cum[best] < ahead) t++
+            t
+        }.distinct()
+    }
+
+    /** Přepočet po sjetí z trasy: úsek z polohy zpět na trasu a dál původní trasa. */
+    fun reroute(lat: Double, lon: Double, done: (String?) -> Unit) {
+        if (rerouting || !active || pts.size < 2) return
+        rerouting = true
+        rerouteAt = System.currentTimeMillis()
+        val me = doubleArrayOf(lat, lon)
+        val prof = profile
+        val fb = fallback
+        val dir = if (rerouteAt - headingAt < 15000L) Math.round(heading).toInt() else null
+        val ver = version
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val home = if (Home.navigating()) Home.pos ?: pts.last() else null
+        val targets = if (home == null) rejoinIndexes(lat, lon) else emptyList()
+        val old = pts
+        val oldCls = if (cls.size == pts.size) cls else IntArray(pts.size) { 3 }
+        val remaining = targets.map { totalM - cum[it] }
+        Thread {
+            try {
+                val all = if (home != null) BRouter.route(listOf(me, home), prof, fb, dir) else {
+                    var pick: BRouter.Result? = null
+                    var pickT = 0
+                    var pickM = Double.MAX_VALUE
+                    var err: Exception? = null
+                    for ((i, t) in targets.withIndex()) {
+                        try {
+                            val r = BRouter.route(listOf(me, doubleArrayOf(old[t][0], old[t][1])), prof, fb, dir)
+                            val m = r.lengthM + remaining[i]
+                            // vzdálenější bod jen když ušetří znatelný kus
+                            if (m < pickM - 100.0) { pick = r; pickT = t; pickM = m }
+                        } catch (e: java.net.UnknownHostException) { err = e; break
+                        } catch (e: java.net.SocketTimeoutException) { err = e; break
+                        } catch (e: Exception) { err = e }
+                    }
+                    val r = pick ?: throw err ?: java.io.IOException("trasa nenalezena")
+                    val p = ArrayList<DoubleArray>(r.pts)
+                    p.addAll(old.subList(pickT + 1, old.size))
+                    val c = if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 }
+                    BRouter.Result(p, r.lengthM, r.ascentM, r.timeS, r.surface, r.profile, r.fellBack, -1.0,
+                        c + oldCls.copyOfRange(pickT + 1, old.size))
+                }
+                main.post {
+                    rerouting = false
+                    if (active && version == ver) replace(all)
+                    done(null)
+                }
+            } catch (e: Exception) {
+                main.post {
+                    rerouting = false
+                    done(if (Home.offline(e)) "bez internetu" else e.message ?: e.javaClass.simpleName)
+                }
+            }
+        }.start()
     }
 
     fun start(r: BRouter.Result, nm: String, prof: String, fb: String?) {
@@ -179,30 +295,6 @@ object Nav {
     }
 
     /** Nová trasa po přepočtu, zachová jméno a profil. */
-    /** Index bodu původní trasy, kam se má vrátit (cca 400 m za nejbližším bodem před námi). */
-    fun rejoinIndex(lat: Double, lon: Double): Int {
-        if (pts.size < 2) return 0
-        val me = doubleArrayOf(lat, lon)
-        val from = Math.max(0, idx - 5)
-        var best = from
-        var bd = Double.MAX_VALUE
-        var j = from
-        while (j < pts.size && cum[j] - cum[from] < 6000.0) {
-            val d = dist(me, pts[j])
-            if (d < bd) { bd = d; best = j }
-            j++
-        }
-        var t = best
-        while (t < pts.size - 1 && cum[t] - cum[best] < 400.0) t++
-        return t
-    }
-
-    fun cutFrom(t: Int): Pair<List<DoubleArray>, IntArray> {
-        val p = pts.subList(t, pts.size)
-        val c = if (cls.size == pts.size) cls.copyOfRange(t, pts.size) else IntArray(p.size) { 3 }
-        return Pair(p, c)
-    }
-
     fun replace(r: BRouter.Result) {
         setRoute(r.pts, if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 })
         save()

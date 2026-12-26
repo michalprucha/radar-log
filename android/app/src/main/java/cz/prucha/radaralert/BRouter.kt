@@ -88,18 +88,18 @@ object BRouter {
     }
 
     /** wp: lat, lon dvojice (start, případně body mezi, cíl). */
-    fun route(wp: List<DoubleArray>, profile: String, fallback: String?): Result {
+    fun route(wp: List<DoubleArray>, profile: String, fallback: String?, heading: Int? = null): Result {
         try {
-            return call(wp, profile, false, null)
+            return call(wp, profile, false, null, heading)
         } catch (e: java.io.IOException) {
             if (fallback == null || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) throw e
-            return call(wp, fallback, true, null)
+            return call(wp, fallback, true, null, heading)
         }
     }
 
-    private fun call(wp: List<DoubleArray>, profile: String, fb: Boolean, nogos: String?): Result {
+    private fun call(wp: List<DoubleArray>, profile: String, fb: Boolean, nogos: String?, heading: Int? = null): Result {
         val ll = wp.joinToString("|") { String.format(Locale.US, "%.6f,%.6f", it[1], it[0]) }
-        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson&timode=2" + (if (nogos != null) "&nogos=$nogos" else ""))
+        val url = URL("$SERVER?lonlats=$ll&profile=$profile&alternativeidx=0&format=geojson&timode=2" + (if (nogos != null) "&nogos=$nogos" else "") + (if (heading != null) "&direction=$heading" else ""))
         val c = url.openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 45000
