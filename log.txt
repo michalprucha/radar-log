@@ -1,0 +1,80 @@
+12-27 09:01:33.645  2504  2504 I UITEST  : leave prog=444 total=5324 off=false done=[] via=121 end=43
+12-27 09:01:33.653  4371  4473 I BugleDataModel: PendingMessagesProcessor: process from ProcessPendingMessagesAction due to scheduled processing with delay 0 with queues:
+12-27 09:01:33.654  4371  4473 I BugleDataModel: ActionExecutorImpl: Timestamp for ACTION_BACKGROUND_QUEUED_GenericWorkerQueueAction elapsedRealTime: 87352 currentTimeMillis: 1798362093654
+12-27 09:01:33.659   836   836 D ControlsListingControllerImpl: ServiceConfig reloaded, count: 0
+12-27 09:01:33.659   836   893 D StylusManager: Stylus InputDevice changed: 4 virtio_input_multi_touch_1
+12-27 09:01:33.664  4371  4753 I BugleJobs: GenericWorkerQueueAction: Work found
+12-27 09:01:33.698   836   893 D StylusManager: Stylus InputDevice changed: 9 virtio_input_multi_touch_6
+12-27 09:01:33.601  1461  3778 I CheckinResponseProcess: From server: 1498 gservices [full] [CONTEXT service_id=130 ]
+12-27 09:01:33.707  1664  2003 I SP.AiAi : Scheduling job with delay of 0s for {W:b:I:l, bg}, 1 candidates
+12-27 09:01:33.712  1664  2003 I SP.AiAi : Scheduling job with delay of 0s for {W:b:u:l, bg}, 3 candidates
+12-27 09:01:33.713   522   613 D ActivityManager: freezing 1553 com.google.android.apps.wellbeing
+12-27 09:01:33.731   836   893 D StylusManager: Stylus InputDevice changed: 14 virtio_input_multi_touch_11
+12-27 09:01:33.748   522  2273 D OomAdjuster: Not killing cached processes
+12-27 09:01:33.752   522   531 I system_server: Background young concurrent copying GC freed 854544(22MB) AllocSpace objects, 34(724KB) LOS objects, 46% free, 26MB/48MB, paused 64us,63us total 189.065ms
+12-27 09:01:33.764  1640  3410 D GservicesProvider: Update with URI content://com.google.android.gsf.gservices/main
+12-27 09:01:33.784   522  1736 D PackageManager: Instant App installer not found with android.intent.action.INSTALL_INSTANT_APP_PACKAGE
+12-27 09:01:33.789   522  1736 D PackageManager: Clear ephemeral installer activity
+12-27 09:01:33.816   522   551 E system_server: No package ID 7f found for resource ID 0x7f08038b.
+12-27 09:01:33.816   522   551 E system_server: No package ID 7f found for resource ID 0x7f150be5.
+12-27 09:01:33.816   522   551 E system_server: No package ID 7f found for resource ID 0x7f150be5.
+12-27 09:01:33.816   522   551 E system_server: No package ID 7f found for resource ID 0x7f150be4.
+12-27 09:01:33.820  4371  4745 D nativeloader: Configuring clns-11 for other apk . target_sdk_version=34, uses_libraries=ALL, library_path=/data/user_de/0/com.google.android.gms/app_chimera/m/00000001/CronetDynamite.apk!/lib/x86_64:/data/user_de/0/com.google.android.gms/app_chimera/m/00000001/CronetDynamite.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand
+12-27 09:01:33.822  1664  1664 I AiAiEcho: AppFetcherImpl onPackageChanged com.google.android.apps.messaging.
+12-27 09:01:33.823  4371  4745 I cr_CronetLibraryLoader: Cronet version: 113.0.5672.51, arch: x86_64
+12-27 09:01:33.824  1664  3690 I AiAiEcho: AppIndexer Package:[com.google.android.apps.messaging] UserProfile:[0] Enabled:[true].
+12-27 09:01:33.824  1664  3690 I AiAiEcho: AppFetcherImplV2 updateApps package:[com.google.android.apps.messaging], userId:[0], reason:[package is updated.].
+--
+12-27 09:02:33.649  2504  2504 I UITEST  : after prog=602 total=5370 off=false done=[26] via=121 end=43
+12-27 09:02:33.668   522  2395 W JobScheduler: Job didn't exist in JobStore: 789ef34 #u0a132/-43 com.google.android.googlequicksearchbox/com.google.android.apps.gsa.tasks.BackgroundTasksJobService
+12-27 09:02:33.733  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.734  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.734  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.734  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.734  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.735  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.735  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:33.784  4371  4744 I BugleRcsProvisioning: BugleSystemBindingManager: onBuglePhenotypeFlagChanged
+12-27 09:02:33.791  4371  4744 I BugleTransport: onBuglePhenotypeFlagChanged: kicking off updateActiveTransport
+12-27 09:02:33.794  4371  4464 I BugleRcsEngine: [48] bptz.run: SystemBindingManager: SystemBinding enabled: true
+12-27 09:02:33.812  1416  3413 I NamespaceManager: Package com.android.refreshratecontrol name not found! Using module version.
+12-27 09:02:33.812  1416  3413 I NamespaceManager: Package com.google.oslo name not found! Using module version.
+12-27 09:02:33.812  1416  3413 I NamespaceManager: Package com.android.media name not found! Using module version.
+12-27 09:02:33.812  1416  3413 I NamespaceManager: Package com.android.media.swcodec name not found! Using module version.
+12-27 09:02:33.812  1416  3413 I NamespaceManager: Package com.android.appsearch name not found! Using module version.
+12-27 09:02:33.813  1416  3413 I NamespaceManager: Package com.android.neuralnetworks name not found! Using module version.
+12-27 09:02:33.813  1416  3413 I NamespaceManager: Package com.android.media name not found! Using module version.
+12-27 09:02:33.813  1416  3413 I NamespaceManager: Package 1 name not found! Using module version.
+12-27 09:02:33.830  4371  4753 I BugleRcsEngine: [92] brnl.h: RCS Configuration storage in Bugle is disabled by p/h flag, using ProvisioningEngineStateCacheUtil.getProvisioningConfigurationForGivenSimIfExist()
+12-27 09:02:33.830  4371  4740 W BugleAction: Null config in BugleSharedPrefs
+12-27 09:02:33.830  4371  4740 W BugleAction: Failed to get msisdn from Bugle
+12-27 09:02:33.830  4371  4740 W BugleAction: Failed to get msisdn from RcsProfileService
+12-27 09:02:33.830  4371  4740 W BugleAction: cksi: Jibe SDK Service not available. Is the Jibe SDK service running? Did you call connect() and wait for the notification before calling an API function?
+12-27 09:02:33.830  4371  4740 W BugleAction: 	at cksa.b(PG:2)
+--
+12-27 09:02:36.782  2504  2504 I UITEST  : fit prog=610 total=5370 off=false done=[26] via=121 end=43
+12-27 09:02:37.002   836   846 I ndroid.systemui: Background concurrent copying GC freed 202853(10182KB) AllocSpace objects, 12(240KB) LOS objects, 50% free, 17MB/35MB, paused 55us,28us total 367.965ms
+12-27 09:02:37.040   971  4117 D android.hardware.gnss-service.ranchu: GnssHwListener:consume:87 sz=64
+12-27 09:02:37.046   971  4117 D android.hardware.gnss-service.ranchu: GnssHwListener:consume:87 sz=64
+12-27 09:02:37.046   971  4117 D android.hardware.gnss-service.ranchu: Gnss:onGnssLocationCb:311
+12-27 09:02:37.046   971  4117 D android.hardware.gnss-service.ranchu: Gnss:onGnssLocationCb:333
+12-27 09:02:37.089  2504  2642 D EGL_emulation: app_time_stats: avg=184.71ms min=75.52ms max=308.45ms count=7
+12-27 09:02:37.092   522   543 I DropBoxManagerService: add tag=system_app_strictmode isTagEnabled=true flags=0x2
+12-27 09:02:37.169   522   613 D ActivityManager: freezing 2163 com.google.android.contacts
+12-27 09:02:37.246  1778  2753 I BgTaskExecutorImpl: Starting EXCLUSIVE background task FETCH_CONFIGS_FROM_PHENOTYPE.
+12-27 09:02:37.247  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.249  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.250  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.250  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.250  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.251  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.251  1778  2663 W SearchServiceCore: Abort, client detached.
+12-27 09:02:37.262  3090  3279 I PhenotypeBackgroundRecv: Successfully updated snapshot for com.google.android.libraries.consentverifier#com.google.android.dialer
+12-27 09:02:37.265  3090  3090 I DialerTaskReceiver: com.android.voicemail.impl.scheduling.TaskReceiver.onReceive:68 task received [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.266  3090  3090 I DialerTaskReceiver: com.android.voicemail.impl.scheduling.TaskReceiver.onReceive:88 scheduling new job [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.267  3090  3090 I DialerTaskSchedulerJobService: com.android.voicemail.impl.scheduling.TaskSchedulerJobService.scheduleJob:139 scheduling job with 1 tasks [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.267  3090  3090 I DialerTaskSchedulerJobService: com.android.voicemail.impl.scheduling.TaskSchedulerJobService.scheduleJob:182 running job instantly. [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.270  3090  3090 I DialerTaskSchedulerJobService: com.android.voicemail.impl.scheduling.TaskSchedulerJobService.scheduleJob:185 job 1 scheduled [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.272  3090  3090 I DialerTaskSchedulerJobService: com.android.voicemail.impl.scheduling.TaskSchedulerJobService.onStartJob:99 starting 1 [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.274  3090  3090 I DialerTaskExecutor: com.android.voicemail.impl.scheduling.TaskExecutor.onStartJob:400 onStartJob [CONTEXT enable_persistent_logger=true ]
+12-27 09:02:37.282  3090  3090 I DialerTasks: com.android.voicemail.impl.scheduling.Tasks.createTask:59 Task.createTask create task:com.android.voicemail.impl.ActivationTask [CONTEXT enable_persistent_logger=true ]
