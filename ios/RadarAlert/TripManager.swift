@@ -324,7 +324,11 @@ final class TripManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if far && trail.count < 20000 { appendPoint(l.coordinate) }
             }
         }
-        if l.verticalAccuracy >= 0 && l.verticalAccuracy <= 20 {
+        // auto (CarPlay) posílá výšku klidně desetkrát větší, proto se výška z příslušenství neukazuje ani nepočítá
+        if l.sourceInformation?.isProducedByAccessory == true {
+            alt = nil
+            altF.reset()
+        } else if l.verticalAccuracy >= 0 && l.verticalAccuracy <= 20 {
             let r = altF.add(l.altitude)
             if r.used { alt = altF.alt; altDate = Date() }
             if r.jumped && baro.alt == nil { climb.skip() }
