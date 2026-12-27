@@ -64,7 +64,7 @@ final class LiveRadar: ObservableObject {
         guard #available(iOS 16.2, *), let r = radar, let t = trip, let n = nav else { return }
         let all = Activity<RadarAttributes>.activities
         let live = all.first { $0.activityState == .active || $0.activityState == .stale }
-        let lostNow = r.status.hasPrefix("Radar odpojen") || r.status.hasPrefix("Připojuji")
+        let lostNow = r.status.hasPrefix("Radar odpojen") || r.status.hasPrefix("Připojuji") || r.status == RadarManager.outOfRange
         // bez radaru, jízdy i navigace nemá aktivita co ukazovat
         if !on || (!r.isConnected && !t.active && !n.active) {
             lastKey = ""

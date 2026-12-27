@@ -12,7 +12,18 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     static let batSvc = CBUUID(string: "180F")
     static let batChar = CBUUID(string: "2A19")
 
-    @Published var status = "Nepřipojeno"
+    @Published var status = "Nepřipojeno" { didSet { watchConnecting() } }
+    static let outOfRange = "Radar není v dosahu. Po zapnutí se připojí sám."
+    private var connectingTimeout: DispatchWorkItem?
+
+    // CoreBluetooth čeká na radar donekonečna, proto se po 30 s mění jen text, pokus běží dál
+    private func watchConnecting() {
+        connectingTimeout?.cancel()
+        guard status == "Připojuji…" else { return }
+        let w = DispatchWorkItem { [weak self] in self?.status = RadarManager.outOfRange }
+        connectingTimeout = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: w)
+    }
     @Published var alert = false
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []

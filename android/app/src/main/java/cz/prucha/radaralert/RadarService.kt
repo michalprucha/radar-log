@@ -60,6 +60,7 @@ class RadarService : Service() {
         var instance: RadarService? = null
         var displayWanted = false
         var status = "Nepřipojeno"
+        const val OUT_OF_RANGE = "Radar není v dosahu. Po zapnutí se připojí sám."
         var alert = false
         var found: List<Pair<String, String>> = emptyList()
         var packets = 0
@@ -631,7 +632,12 @@ class RadarService : Service() {
         status = s
         updateFg()
         ui?.onStatus(s)
+        // autoConnect čeká na radar donekonečna, proto se po 30 s mění jen text, pokus běží dál
+        main.removeCallbacks(connectingTimeout)
+        if (s == "Připojuji…") main.postDelayed(connectingTimeout, 30000)
     }
+
+    private val connectingTimeout: Runnable = Runnable { setStatus(OUT_OF_RANGE) }
 
     private fun setAlert(a: Boolean) {
         alert = a

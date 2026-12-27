@@ -85,7 +85,7 @@ object Updater {
     /** Instalace ukončí appku, proto jen když se nejede, nenaviguje a radar není připojený. */
     fun idle(): Boolean = !Trip.active && !Nav.active && !Home.guide && RadarService.status in IDLE
 
-    private val IDLE = setOf("Nepřipojeno", "Odpojeno", "Připojuji…", "Chyba připojení", "Radar nenalezen", "Zapni Bluetooth", "Vyber radar", "Bluetooth zapnut, připojuji…")
+    private val IDLE = setOf("Nepřipojeno", "Odpojeno", "Připojuji…", "Chyba připojení", "Radar nenalezen", "Zapni Bluetooth", "Vyber radar", "Bluetooth zapnut, připojuji…", RadarService.OUT_OF_RANGE)
 
     /** Po opuštění appky počká, jestli se uživatel hned nevrátí. */
     fun schedule(ctx: Context, build: Int) {
