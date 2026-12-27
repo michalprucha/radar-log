@@ -84,6 +84,9 @@ final class NavManager: ObservableObject {
     private var heading = 0.0
     private var headingAt = Date.distantPast
     private var doneSpoken = false
+    private var stops: [[Double]] = []   // zbývající průjezdní body a cíl
+    private var stopM: [Double] = []     // kde na trase leží
+    private var tried: (p: [Double], d: Double)? = nil
 
     private static var file: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("nav_route.csv")
@@ -117,7 +120,28 @@ final class NavManager: ObservableObject {
         offSpoken = .distantPast
         doneSpoken = false
         version += 1
+        placeStops()
         recalcTurn()
+    }
+
+    private func placeStops() {
+        var from = 0
+        stopM = stops.map { s in
+            if pts.isEmpty { return 0 }
+            let near = (from..<pts.count).map { dist(s, pts[$0]) }.min() ?? 0
+            var i = from
+            while i < pts.count - 1 && dist(s, pts[i]) > near + 30 { i += 1 }
+            while i < pts.count - 1 && dist(s, pts[i + 1]) < dist(s, pts[i]) { i += 1 }
+            from = i
+            return cum[i]
+        }
+    }
+
+    private func passStops(_ me: [Double]) {
+        while stops.count > 1 && ((matched && progressM >= stopM[0] - 30) || dist(me, stops[0]) < 60) {
+            stops.removeFirst()
+            stopM.removeFirst()
+        }
     }
 
     private func findTurns() -> [Turn] {
@@ -231,6 +255,7 @@ final class NavManager: ObservableObject {
         }
         if offM > 60 { offCount += 1; if offCount >= 3 && !off { off = true; offSince = now } }
         else if offM < 40 { offCount = 0; if off { off = false } }
+        passStops(me)
         let fin = totalM - progressM < 25
         if fin != finished { finished = fin }
         recalcTurn()
@@ -252,13 +277,15 @@ final class NavManager: ObservableObject {
         fallback = fb
         name = nm
         active = true
+        stops = r.stops
+        tried = nil
         setRoute(r.pts, r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count))
         save()
         if !s { startCount += 1 }
         if voiceOn { Speaker.shared.speak("Navigace spuštěna") }
     }
 
-    /// Body původní trasy, kam se dá vrátit: cca 150, 400 a 1000 m za nejbližším bodem před námi.
+    /// Body původní trasy, kam se dá vrátit: cca 200 m, 1 a 4 km za nejbližším bodem před námi.
     private func rejoinIndexes(_ lat: Double, _ lon: Double) -> [Int] {
         let me = [lat, lon]
         let from = max(0, idx - 5)
@@ -271,7 +298,7 @@ final class NavManager: ObservableObject {
             j += 1
         }
         var out: [Int] = []
-        for ahead in [150.0, 400.0, 1000.0] {
+        for ahead in [200.0, 1000.0, 4000.0] {
             var t = best
             while t < pts.count - 1 && cum[t] - cum[best] < ahead { t += 1 }
             if !out.contains(t) { out.append(t) }
@@ -279,7 +306,7 @@ final class NavManager: ObservableObject {
         return out
     }
 
-    /// Přepočet po sjetí z trasy: úsek z polohy zpět na trasu a dál původní trasa.
+    /// Přepočet po sjetí z trasy: přes zbývající body do cíle. Trasa bez bodů (GPX) se napojí na původní.
     func reroute(lat: Double, lon: Double, completion: @escaping (String?) -> Void) {
         if rerouting || !active || pts.count < 2 { return }
         rerouting = true
@@ -289,13 +316,19 @@ final class NavManager: ObservableObject {
         let home = HomeStore.shared.navigating(self) ? HomeStore.shared.pos : nil
         let old = pts
         let oldCls = cls.count == pts.count ? cls : [Int](repeating: 3, count: pts.count)
-        let targets = home == nil ? rejoinIndexes(lat, lon) : []
+        let me = [lat, lon]
+        var list = stops
+        // od bodu, ke kterému vedl minulý přepočet, se jede pryč: jezdec ho vynechává
+        if list.count > 1, let t = tried, t.p == list[0], dist(me, t.p) > t.d { list.removeFirst() }
+        let targets = home == nil && list.isEmpty ? rejoinIndexes(lat, lon) : []
         let remaining = targets.map { totalM - cum[$0] }
         Task { @MainActor in
             do {
                 let all: BResult
                 if let h = home {
                     all = try await BRouter.route([[lat, lon], [h.latitude, h.longitude]], profile: prof, fallback: fb, heading: dir)
+                } else if !list.isEmpty {
+                    all = try await BRouter.route([me] + list, profile: prof, fallback: fb, heading: dir)
                 } else {
                     var pick: (r: BResult, j: (pts: [[Double]], cls: [Int], cutM: Double), m: Double)? = nil
                     var fail: Error? = nil
@@ -320,7 +353,13 @@ final class NavManager: ObservableObject {
                     all = joined
                 }
                 self.rerouting = false
-                if self.active && self.version == ver { self.replace(all) }
+                if self.active && self.version == ver {
+                    if home == nil {
+                        self.stops = list
+                        self.tried = list.first.map { (p: $0, d: self.dist(me, $0)) }
+                    }
+                    self.replace(all)
+                }
                 completion(nil)
             } catch {
                 self.rerouting = false
@@ -347,6 +386,8 @@ final class NavManager: ObservableObject {
 
     func stop() {
         done = []
+        stops = []
+        tried = nil
         sim = false
         active = false
         pts = []
@@ -363,6 +404,7 @@ final class NavManager: ObservableObject {
             s += String(format: "%.6f,%.6f,%.0f,%d", p[0], p[1], p[2], i < cls.count ? cls[i] : 3)
             s += p.count > 3 ? ",\(Int(p[3]))\n" : "\n"
         }
+        for p in stops { s += String(format: "*%.6f,%.6f\n", p[0], p[1]) }
         // projeté úseky: ^ začíná úsek, ~ pokračuje
         for part in done {
             for (i, p) in part.pts.enumerated() {
@@ -378,6 +420,7 @@ final class NavManager: ObservableObject {
         var p: [[Double]] = []
         var c: [Int] = []
         var old: [Part] = []
+        var st: [[Double]] = []
         var prof = "gravel", fb: String? = "trekking", nm = ""
         for ln in txt.split(separator: "\n") {
             if ln.hasPrefix("#") {
@@ -385,6 +428,11 @@ final class NavManager: ObservableObject {
                 if h.count > 0 { prof = h[0] }
                 if h.count > 1 { fb = h[1].isEmpty ? nil : h[1] }
                 if h.count > 2 { nm = h[2] }
+                continue
+            }
+            if ln.hasPrefix("*") {
+                let s = ln.dropFirst().split(separator: ",").map(String.init)
+                if s.count > 1, let a = Double(s[0]), let b = Double(s[1]) { st.append([a, b]) }
                 continue
             }
             if ln.hasPrefix("^") || ln.hasPrefix("~") {
@@ -405,6 +453,7 @@ final class NavManager: ObservableObject {
             profile = prof; fallback = fb; name = nm
             active = true
             done = old
+            stops = st
             setRoute(p, c)
         }
     }

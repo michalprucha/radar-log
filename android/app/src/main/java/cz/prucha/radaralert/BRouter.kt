@@ -19,7 +19,9 @@ object BRouter {
         val fellBack: Boolean,
         val overlap: Double = -1.0,      // podíl cesty zpět, který kopíruje cestu tam (jen okruh)
         val cls: IntArray = IntArray(0)  // třída povrchu úseku, který končí v daném bodě
-    )
+    ) {
+        var stops: List<DoubleArray> = emptyList()   // průjezdní body a cíl v pořadí jízdy, jen pro navigaci
+    }
 
     /** Stejná trasa v opačném směru (pro okruh: objede se na druhou stranu). */
     fun reversed(r: Result): Result {

@@ -106,6 +106,13 @@ enum Plans {
         return ([[a[0], a[1]], [b[0], b[1]]], false)
     }
 
+    /// Body, přes které se má po přepočtu ještě jet: bez startu, u okruhu s návratem na start.
+    static func stops(_ wp: [[Double]], loop: Bool, rev: Bool) -> [[Double]] {
+        guard wp.count >= 2 else { return [] }
+        let mid = Array(wp.dropFirst())
+        return loop ? (rev ? mid.reversed() : mid) + [wp[0]] : mid
+    }
+
     /// Příznak z řádku #wp: "0" bez okruhu, "1" okruh, "2" otočený okruh. Nil, když trasa body nemá (GPX, starší).
     static func wpFlag(_ p: Plan) -> String? {
         guard let txt = try? String(contentsOf: p.file, encoding: .utf8) else { return nil }

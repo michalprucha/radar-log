@@ -281,6 +281,7 @@ class MainActivity : Activity(), UiListener {
         Thread {
             try {
                 val x = BRouter.fromHere(me, r, toStart, prof, fb)
+                x.stops = r.stops
                 runOnUiThread { done(); if (!isDestroyed) startRoute(x, name, prof, fb) }
             } catch (e: Exception) {
                 val msg = if (e is java.net.UnknownHostException || e is java.net.SocketTimeoutException) "Bez připojení k serveru tras." else (e.message ?: e.javaClass.simpleName)
@@ -593,7 +594,12 @@ class MainActivity : Activity(), UiListener {
                 br.addView(small("Navigovat", P.op, true) {
                     val r = Plans.load(p)
                     if (r == null) android.widget.Toast.makeText(this, "Trasu se nepodařilo načíst", android.widget.Toast.LENGTH_SHORT).show()
-                    else { dlg.dismiss(); askStart(r, p.name, p.profile, p.fallback) }
+                    else {
+                        val flag = Plans.wpFlag(p)
+                        if (flag != null) Plans.waypoints(p)?.let { r.stops = Plans.stops(it.first, it.second, flag == "2") }
+                        dlg.dismiss()
+                        askStart(r, p.name, p.profile, p.fallback)
+                    }
                 }, LinearLayout.LayoutParams(0, -2, 1f).also { it.rightMargin = dp(8) })
                 br.addView(small("Upravit", TXT, false) {
                     dlg.dismiss()
@@ -1241,6 +1247,7 @@ class MainActivity : Activity(), UiListener {
             if (r == null) {
                 android.widget.Toast.makeText(this, "Nejdřív naplánuj trasu", android.widget.Toast.LENGTH_SHORT).show()
             } else {
+                if (!ownShape) r.stops = Plans.stops(base ?: ed?.first ?: emptyList(), loop, rev)
                 Nav.start(r, "Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.profile, profs[prof].second)
                 if (!Trip.lat.isNaN()) Nav.update(Trip.lat, Trip.lon)
                 if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
@@ -1294,6 +1301,7 @@ class MainActivity : Activity(), UiListener {
             else if (Trip.active) toast("Nejdřív ukonči jízdu")
             else {
                 Home.guide = false
+                if (!ownShape) r.stops = Plans.stops(base ?: ed?.first ?: emptyList(), loop, rev)
                 NavSim.start(r, "Trasa " + names[prof] + " " + Math.round(r.lengthM / 1000.0) + " km", r.profile, profs[prof].second)
                 if (prefs.getBoolean("navVoice", true)) RadarService.instance?.speak("Navigace spuštěna")
                 dlg.dismiss()

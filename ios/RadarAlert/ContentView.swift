@@ -58,6 +58,8 @@ struct ContentView: View {
     }
 
     private func go(_ p: Plan, _ r: BResult) {
+        var r = r
+        if let flag = Plans.wpFlag(p), let (w, lp) = Plans.waypoints(p) { r.stops = Plans.stops(w, loop: lp, rev: flag == "2") }
         nav.start(r, name: p.name, profile: p.profile, fallback: p.fallback)
         if let cc = trip.coord { nav.update(cc.latitude, cc.longitude) }
     }

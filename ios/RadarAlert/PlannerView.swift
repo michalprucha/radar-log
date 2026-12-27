@@ -626,7 +626,8 @@ struct PlannerView: View {
     }
 
     private func go(sim: Bool = false) {
-        guard let r = m.result else { show("Nejdřív naplánuj trasu"); return }
+        guard var r = m.result else { show("Nejdřív naplánuj trasu"); return }
+        if !m.ownShape { r.stops = Plans.stops(m.base, loop: m.loop, rev: m.rev) }
         let p = PlannerModel.profs[m.prof]
         if sim && trip.active { show("Nejdřív ukonči jízdu"); return }
         (sim ? onSim : onGo)(r, "Trasa \(PlannerModel.names[m.prof]) \(Int((r.lengthM / 1000).rounded())) km", r.profile, p.1)

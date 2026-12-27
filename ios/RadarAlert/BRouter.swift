@@ -13,6 +13,7 @@ struct BResult {
     var fellBack: Bool
     var overlap: Double = -1     // podíl cesty zpět, který kopíruje cestu tam (jen okruh)
     var cls: [Int] = []          // třída povrchu úseku, který končí v daném bodě
+    var stops: [[Double]] = []   // průjezdní body a cíl v pořadí jízdy, jen pro navigaci
 }
 
 struct BError: LocalizedError {

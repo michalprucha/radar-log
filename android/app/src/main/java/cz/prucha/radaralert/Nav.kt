@@ -43,6 +43,9 @@ object Nav {
     var rerouting = false
     var rerouteAt = 0L
     private var doneSpoken = false
+    private var stops: List<DoubleArray> = emptyList()   // zbývající průjezdní body a cíl
+    private var stopM = DoubleArray(0)                   // kde na trase leží
+    private var tried: Pair<DoubleArray, Double>? = null
 
     private fun file(): File? = Trip.dir?.let { File(it, "nav_route.csv") }
 
@@ -79,7 +82,30 @@ object Nav {
         offSpoken = 0L
         doneSpoken = false
         version++
+        placeStops()
         recalcTurn()
+    }
+
+    private fun placeStops() {
+        var from = 0
+        stopM = DoubleArray(stops.size) { k ->
+            val s = stops[k]
+            if (pts.isEmpty()) return@DoubleArray 0.0
+            var near = Double.MAX_VALUE
+            for (j in from until pts.size) near = minOf(near, dist(s, pts[j]))
+            var i = from
+            while (i < pts.size - 1 && dist(s, pts[i]) > near + 30) i++
+            while (i < pts.size - 1 && dist(s, pts[i + 1]) < dist(s, pts[i])) i++
+            from = i
+            cum[i]
+        }
+    }
+
+    private fun passStops(me: DoubleArray) {
+        while (stops.size > 1 && ((matched && progressM >= stopM[0] - 30) || dist(me, stops[0]) < 60)) {
+            stops = stops.drop(1)
+            stopM = stopM.copyOfRange(1, stopM.size)
+        }
     }
 
     private fun findTurns(): List<Turn> {
@@ -202,6 +228,7 @@ object Nav {
         }
         if (offM > 60.0) { offCount++; if (offCount >= 3 && !off) { off = true; offSince = now } }
         else if (offM < 40.0) { offCount = 0; off = false }
+        passStops(me)
         finished = totalM - progressM < 25.0
         recalcTurn()
         // sám se přepočítá po 10 s mimo trasu; bez pohybu aspoň 50 m se pokus neopakuje
@@ -216,7 +243,7 @@ object Nav {
         }
     }
 
-    /** Body původní trasy, kam se dá vrátit: cca 150, 400 a 1000 m za nejbližším bodem před námi. */
+    /** Body původní trasy, kam se dá vrátit: cca 200 m, 1 a 4 km za nejbližším bodem před námi. */
     private fun rejoinIndexes(lat: Double, lon: Double): List<Int> {
         val me = doubleArrayOf(lat, lon)
         val from = Math.max(0, idx - 5)
@@ -228,14 +255,14 @@ object Nav {
             if (d < bd) { bd = d; best = j }
             j++
         }
-        return listOf(150.0, 400.0, 1000.0).map { ahead ->
+        return listOf(200.0, 1000.0, 4000.0).map { ahead ->
             var t = best
             while (t < pts.size - 1 && cum[t] - cum[best] < ahead) t++
             t
         }.distinct()
     }
 
-    /** Přepočet po sjetí z trasy: úsek z polohy zpět na trasu a dál původní trasa. */
+    /** Přepočet po sjetí z trasy: přes zbývající body do cíle. Trasa bez bodů (GPX) se napojí na původní. */
     fun reroute(lat: Double, lon: Double, done: (String?) -> Unit) {
         if (rerouting || !active || pts.size < 2) return
         rerouting = true
@@ -247,13 +274,17 @@ object Nav {
         val ver = version
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val home = if (Home.navigating()) Home.pos ?: pts.last() else null
-        val targets = if (home == null) rejoinIndexes(lat, lon) else emptyList()
+        var list = stops
+        // od bodu, ke kterému vedl minulý přepočet, se jede pryč: jezdec ho vynechává
+        val t0 = tried
+        if (list.size > 1 && t0 != null && t0.first === list[0] && dist(me, t0.first) > t0.second) list = list.drop(1)
+        val targets = if (home == null && list.isEmpty()) rejoinIndexes(lat, lon) else emptyList()
         val old = pts
         val oldCls = if (cls.size == pts.size) cls else IntArray(pts.size) { 3 }
         val remaining = targets.map { totalM - cum[it] }
         Thread {
             try {
-                val all = if (home != null) BRouter.route(listOf(me, home), prof, fb, dir) else {
+                val all = if (home != null) BRouter.route(listOf(me, home), prof, fb, dir) else if (list.isNotEmpty()) BRouter.route(listOf(me) + list, prof, fb, dir) else {
                     var pick: BRouter.Result? = null
                     var pickJ: Spur.Joined? = null
                     var pickM = Double.MAX_VALUE
@@ -277,7 +308,13 @@ object Nav {
                 }
                 main.post {
                     rerouting = false
-                    if (active && version == ver) replace(all)
+                    if (active && version == ver) {
+                        if (home == null) {
+                            stops = list
+                            tried = list.firstOrNull()?.let { Pair(it, dist(me, it)) }
+                        }
+                        replace(all)
+                    }
                     done(null)
                 }
             } catch (e: Exception) {
@@ -311,6 +348,8 @@ object Nav {
         fallback = fb
         name = nm
         active = true
+        stops = r.stops
+        tried = null
         setRoute(r.pts, if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 })
         save()
     }
@@ -324,6 +363,8 @@ object Nav {
 
     fun stop() {
         done = emptyList()
+        stops = emptyList()
+        tried = null
         sim = false
         active = false
         pts = emptyList()
@@ -344,6 +385,7 @@ object Nav {
             if (p.size > 3) sb.append(',').append(p[3].toInt())
             sb.append('\n')
             }
+            for (p in stops) sb.append(String.format(Locale.US, "*%.6f,%.6f\n", p[0], p[1]))
             // projeté úseky: ^ začíná úsek, ~ pokračuje
             for (part in done) for (i in part.pts.indices)
                 sb.append(if (i == 0) '^' else '~').append(String.format(Locale.US, "%.6f,%.6f,%d\n", part.pts[i][0], part.pts[i][1], part.cls[i]))
@@ -358,7 +400,13 @@ object Nav {
             val p = ArrayList<DoubleArray>()
             val c = ArrayList<Int>()
             val old = ArrayList<Pair<ArrayList<DoubleArray>, ArrayList<Int>>>()
+            val st = ArrayList<DoubleArray>()
             for (ln in f.readLines()) {
+                if (ln.startsWith("*")) {
+                    val s = ln.substring(1).split(',')
+                    st.add(doubleArrayOf(s[0].toDouble(), s[1].toDouble()))
+                    continue
+                }
                 if (ln.startsWith("^") || ln.startsWith("~")) {
                     if (ln[0] == '^') old.add(Pair(ArrayList(), ArrayList()))
                     val s = ln.substring(1).split(',')
@@ -378,7 +426,7 @@ object Nav {
                 p.add(if (s.size > 4) q + s[4].toDouble() else q)
                 c.add(s[3].toInt())
             }
-            if (p.size >= 2) { active = true; done = old.map { Part(it.first, it.second.toIntArray()) }; setRoute(p, c.toIntArray()) }
+            if (p.size >= 2) { active = true; done = old.map { Part(it.first, it.second.toIntArray()) }; stops = st; setRoute(p, c.toIntArray()) }
         } catch (e: Exception) {}
     }
 

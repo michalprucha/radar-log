@@ -108,6 +108,13 @@ object Plans {
         return Pair(listOf(doubleArrayOf(a[0], a[1]), doubleArrayOf(b[0], b[1])), false)
     }
 
+    /** Body, přes které se má po přepočtu ještě jet: bez startu, u okruhu s návratem na start. */
+    fun stops(wp: List<DoubleArray>, loop: Boolean, rev: Boolean): List<DoubleArray> {
+        if (wp.size < 2) return emptyList()
+        val mid = wp.drop(1)
+        return if (loop) (if (rev) mid.reversed() else mid) + listOf(wp[0]) else mid
+    }
+
     /** Příznak z řádku #wp: "0" bez okruhu, "1" okruh, "2" otočený okruh. Null, když trasa body nemá (GPX, starší). */
     fun wpFlag(p: Plan): String? = try {
         p.file.useLines { l -> l.firstOrNull { it.startsWith("#wp,") }?.split(',')?.getOrNull(1) }
