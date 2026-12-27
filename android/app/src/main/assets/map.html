@@ -201,6 +201,7 @@ function addVia(ll){
   addPin(best,ll);
 }
 if(plan)map.on('click',function(e){
+  if(window.Host&&Host.closeKb&&Host.closeKb())return;
   pfit=true;if(window.Host&&Host.manual)Host.manual();
   if(W.length==0)addPin(0,e.latlng);
   else if(W.length==1)addPin(1,e.latlng);

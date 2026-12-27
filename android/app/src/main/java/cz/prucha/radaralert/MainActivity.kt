@@ -1129,9 +1129,19 @@ class MainActivity : Activity(), UiListener {
         stylePills()
         styleSave()
         class PH {
+            @Volatile var kbAtTouch = false
             @android.webkit.JavascriptInterface fun ready() {}
             @android.webkit.JavascriptInterface fun follow(v: Boolean) {}
             @android.webkit.JavascriptInterface fun manual() { runOnUiThread { destName = "" } }
+            @android.webkit.JavascriptInterface fun closeKb(): Boolean {
+                if (!kbAtTouch) return false
+                kbAtTouch = false
+                runOnUiThread {
+                    (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(w.windowToken, 0)
+                    w.requestFocus()
+                }
+                return true
+            }
             @android.webkit.JavascriptInterface fun planReady() {
                 runOnUiThread {
                     w.evaluateJavascript("PB(" + (panel.height / resources.displayMetrics.density).toInt() + ")", null)
@@ -1158,7 +1168,8 @@ class MainActivity : Activity(), UiListener {
                 }
             }
         }
-        w.addJavascriptInterface(PH(), "Host")
+        val host = PH()
+        w.addJavascriptInterface(host, "Host")
         w.webViewClient = OfflineClient()
         panel.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> w.evaluateJavascript("if(window.PB)PB(" + (v.height / resources.displayMetrics.density).toInt() + ")", null) }
         w.loadUrl("file:///android_asset/map.html?plan" + vq("&"))
@@ -1219,6 +1230,16 @@ class MainActivity : Activity(), UiListener {
         sRow.addView(sEdit, LinearLayout.LayoutParams(0, -2, 1f))
         sRow.addView(sBtn, LinearLayout.LayoutParams(-2, -1).also { it.leftMargin = dp(8) })
         top.addView(sRow)
+        // mezery kolem pole nesmí propustit klepnutí do mapy, jinak vznikne bod
+        top.isClickable = true
+        // stav se bere v okamžiku dotyku, než se klávesnice stihne sama zavřít
+        w.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                host.kbAtTouch = if (android.os.Build.VERSION.SDK_INT >= 30) v.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+                    else sEdit.hasFocus()
+            }
+            false
+        }
         top.addView(calc, LinearLayout.LayoutParams(-1, -2).also { it.setMargins(dp(12), dp(10), dp(12), 0) })
         fl.addView(top, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         val pillsScroll = android.widget.HorizontalScrollView(this)

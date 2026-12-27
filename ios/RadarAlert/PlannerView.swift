@@ -318,7 +318,16 @@ struct PlanMap: UIViewRepresentable {
         private var dragFrom = CGPoint.zero
         private var dragOff = CGSize.zero
         private var moved = false
-        init(_ m: PlannerModel) { self.m = m }
+        private var keyboard = false
+        init(_ m: PlannerModel) {
+            self.m = m
+            super.init()
+            let nc = NotificationCenter.default
+            nc.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardWillShowNotification, object: nil)
+            nc.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+        }
+        @objc private func keyboardShown() { keyboard = true }
+        @objc private func keyboardHidden() { keyboard = false }
 
         /// Špendlík pod prstem. Vlastní gesta místo výběru a tažení MapKitu: to mazalo bod hned při dotyku a tažení se nerozjelo.
         private func pin(at p: CGPoint) -> PinAnn? {
@@ -341,6 +350,11 @@ struct PlanMap: UIViewRepresentable {
 
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard let v = map else { return }
+            // s otevřenou klávesnicí klepnutí do mapy jen zavírá
+            if keyboard {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                return
+            }
             let p = g.location(in: v)
             if let a = pin(at: p) { tapPin(a); return }
             m.tap(v.convert(p, toCoordinateFrom: v))
@@ -415,6 +429,7 @@ struct PlannerView: View {
     var onClose: () -> Void
     var onGo: (BResult, String, String, String?) -> Void   // trasa, název, profil, záložní profil
     var onSim: (BResult, String, String, String?) -> Void
+    @FocusState private var searchFocused: Bool
     @State private var shareURL: URL? = nil
     @State private var toast: String? = nil
     @State private var naming = false
@@ -483,6 +498,7 @@ struct PlannerView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundColor(TH.muted)
                         TextField("Hledat cíl", text: $m.query)
+                            .focused($searchFocused)
                             .submitLabel(.search)
                             .onSubmit { m.search(near: trip.coord) }
                         if m.searching { ProgressView() }
@@ -492,8 +508,13 @@ struct PlannerView: View {
                     }
                     .padding(.horizontal, 14).frame(height: 48)
                     .glass(Capsule())
+                    .contentShape(Capsule())
+                    .onTapGesture { searchFocused = true }
                     RoundButton(symbol: "trash", label: "Smazat body") { m.clear() }
                 }
+                // mezery kolem pole nesmí propustit klepnutí do mapy, jinak vznikne bod
+                .contentShape(Rectangle())
+                .onTapGesture { }
                 if m.busy { CalcCard().id(m.seq) }
                 if !m.hits.isEmpty {
                     VStack(spacing: 0) {
