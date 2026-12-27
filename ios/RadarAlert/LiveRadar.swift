@@ -123,7 +123,7 @@ final class LiveRadar: ObservableObject {
         seenEpisode = r.episodes
         seenCount = st.count
         // každá odbočka jen jednou; pozná se podle místa na trase
-        if st.nav == 1 && st.turn != 0 && n.nextTurnM <= 150 && abs(n.progressM + n.nextTurnM - alertedTurn) > 40 {
+        if st.nav == 1 && st.turn != 0 && st.turn != 4 && n.nextTurnM <= 150 && abs(n.progressM + n.nextTurnM - alertedTurn) > 40 {
             alertedTurn = n.progressM + n.nextTurnM
             if wake == nil { wake = (st.turnText, "za " + st.turnDist) }
         }

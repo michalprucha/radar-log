@@ -58,6 +58,7 @@ extension RadarAttributes.ContentState {
         if nav == 2 { return "exclamationmark.triangle.fill" }
         if nav == 3 || turn == 0 { return "flag.checkered" }
         if turn >= 100 { return "arrow.triangle.2.circlepath" }
+        if turn == 4 { return "arrow.up" }
         if abs(turn) == 1 { return turn > 0 ? "arrow.up.right" : "arrow.up.left" }
         return turn > 0 ? "arrow.turn.up.right" : "arrow.turn.up.left"
     }

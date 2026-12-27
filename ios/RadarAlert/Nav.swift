@@ -45,7 +45,7 @@ final class NavManager: ObservableObject {
     @Published var offM = 0.0
     @Published var off = false
     @Published var nextTurnM = 0.0
-    @Published var nextTurnType = 0     // 0 cíl, +1..+3 doprava, -1..-3 doleva
+    @Published var nextTurnType = 0     // 0 cíl, +1..+3 doprava, -1..-3 doleva, 4 rovně
     @Published var finished = false
     @Published var voiceOn: Bool = UserDefaults.standard.object(forKey: "navVoice") as? Bool ?? true {
         didSet { UserDefaults.standard.set(voiceOn, forKey: "navVoice") }
@@ -499,11 +499,12 @@ final class NavManager: ObservableObject {
         case 1: return "Mírně doprava"
         case 2: return "Doprava"
         case 3: return "Ostře doprava"
+        case 4: return "Rovně"
         case -1: return "Mírně doleva"
         case -2: return "Doleva"
         default: return "Ostře doleva"
         }
     }
 
-    func turnArrow(_ t: Int) -> String { t == 0 ? "⚑" : (t > 0 ? "↱" : "↰") }
+    func turnArrow(_ t: Int) -> String { t == 0 ? "⚑" : t == 4 ? "↑" : (t > 0 ? "↱" : "↰") }
 }

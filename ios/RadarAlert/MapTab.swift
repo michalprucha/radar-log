@@ -207,6 +207,7 @@ struct MapTab: View {
         switch t {
         case 0: return "flag.checkered"
         case 100...: return "arrow.triangle.2.circlepath"
+        case 4: return "arrow.up"
         case 1: return "arrow.up.right"
         case -1: return "arrow.up.left"
         default: return t > 0 ? "arrow.turn.up.right" : "arrow.turn.up.left"

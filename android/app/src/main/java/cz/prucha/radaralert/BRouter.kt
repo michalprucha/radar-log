@@ -181,6 +181,7 @@ object BRouter {
         val a = Math.abs(angle)
         val t = if (cmd == 3 || cmd == 6 || cmd == 8 || cmd == 9) 1 else if (a >= 130) 3 else 2
         return when (cmd) {
+            1 -> 4
             2, 3, 4, 8 -> -t
             5, 6, 7, 9 -> t
             10, 11, 15 -> if (angle > 0) 3 else -3

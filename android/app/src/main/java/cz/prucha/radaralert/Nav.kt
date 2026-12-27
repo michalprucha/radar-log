@@ -26,7 +26,7 @@ object Nav {
     var offM = 0.0
     var off = false
     var nextTurnM = 0.0
-    var nextTurnType = 0                      // 0 cíl, +1..+3 doprava, -1..-3 doleva
+    var nextTurnType = 0                      // 0 cíl, +1..+3 doprava, -1..-3 doleva, 4 rovně
     var finished = false
     private var offCount = 0
     private var spKey = -1000
@@ -469,10 +469,11 @@ object Nav {
         1 -> "Mírně doprava"
         2 -> "Doprava"
         3 -> "Ostře doprava"
+        4 -> "Rovně"
         -1 -> "Mírně doleva"
         -2 -> "Doleva"
         else -> "Ostře doleva"
     }
 
-    fun turnArrow(t: Int): String = if (t == 0) "⚑" else if (t > 0) "↱" else "↰"
+    fun turnArrow(t: Int): String = if (t == 0) "⚑" else if (t == 4) "↑" else if (t > 0) "↱" else "↰"
 }

@@ -85,7 +85,7 @@ enum BRouter {
         let pr = f["properties"] as? [String: Any] ?? [:]
         var pts: [[Double]] = []
         for p in co where p.count >= 2 { pts.append([p[1], p[0], p.count > 2 ? p[2] : 0]) }
-        // pokyny z mapy jako 4. prvek bodu (0 nic, ±1..±3 odbočka, 100+n kruhový objezd), takže s body
+        // pokyny z mapy jako 4. prvek bodu (0 nic, ±1..±3 odbočka, 4 rovně, 100+n kruhový objezd), takže s body
         // projdou skládáním i ukládáním trasy; body bez něj odbočky odhadnou z tvaru
         if let hints = pr["voicehints"] as? [[Any]] {
             var code = [Int](repeating: 0, count: pts.count)
@@ -136,6 +136,7 @@ enum BRouter {
     private static func hintCode(_ cmd: Int, _ exit: Int, _ angle: Double) -> Int {
         let t = [3, 6, 8, 9].contains(cmd) ? 1 : (abs(angle) >= 130 ? 3 : 2)
         switch cmd {
+        case 1: return 4
         case 2, 3, 4, 8: return -t
         case 5, 6, 7, 9: return t
         case 10, 11, 15: return angle > 0 ? 3 : -3
