@@ -2833,6 +2833,15 @@ class MainActivity : Activity(), UiListener {
         super.onNewIntent(intent)
         setIntent(intent)
         applyLockMode(intent)
+        if (intent?.hasExtra("route") == true) Thread {
+            var t: BRouter.Result? = null; var n = 0; while (t == null && n++ < 8) try { t = BRouter.route(listOf(doubleArrayOf(50.08, 14.42), doubleArrayOf(50.055, 14.39)), "trekking", null) } catch (e: Exception) { Thread.sleep(3000) }; val r = t ?: return@Thread
+            runOnUiThread { prefs.edit().putBoolean("tripInfoShown", true).apply(); NavSim.kmh = 100.0; NavSim.start(r, "Test", "trekking", null); updateMap()
+                val h = android.os.Handler(mainLooper)
+                fun dump(t: String) = android.util.Log.i("UITEST", t + " prog=" + Nav.progressM.toInt() + " total=" + Nav.totalM.toInt() + " off=" + Nav.off + " done=" + Nav.done.map { it.pts.size } + " via=" + Nav.pts.minOf { BRouter.distM(it, doubleArrayOf(50.066, 14.405)) }.toInt() + " end=" + BRouter.distM(Nav.pts.last(), doubleArrayOf(50.055, 14.39)).toInt())
+                h.postDelayed({ NavSim.leave(); dump("leave") }, 20000)
+                h.postDelayed({ dump("after"); NavSim.kmh = 15.0; navIv.setImageResource(R.drawable.i_slight_right) }, 80000)
+                h.postDelayed({ mapWeb?.evaluateJavascript("follow=false;man=true;map.fitBounds(navB,{paddingTopLeft:[60,190],paddingBottomRight:[90,60],animate:false})", null); dump("fit") }, 83000) }
+        }.start()
     }
 
     private fun unlock() {
