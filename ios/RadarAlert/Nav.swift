@@ -184,7 +184,10 @@ final class NavManager: ObservableObject {
         }
         for k in 0..<n where pts[k].count > 3 && pts[k][3] != 0 { res.append(Turn(idx: k, type: Int(pts[k][3]))) }
         res.sort { $0.idx < $1.idx }
-        return res
+        // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
+        return res.filter { t in
+            !((abs(t.type) == 1 || t.type == 4) && res.contains { $0.type >= 100 && $0.idx > t.idx && cum[$0.idx] - cum[t.idx] <= 60 })
+        }
     }
 
     private func recalcTurn() {
