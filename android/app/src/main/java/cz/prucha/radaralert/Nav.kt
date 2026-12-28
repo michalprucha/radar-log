@@ -158,7 +158,7 @@ object Nav {
         res.sortBy { it.idx }
         // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
         return res.filter { t ->
-            !((abs(t.type) == 1 || t.type == 4) && res.any { it.type >= 100 && it.idx > t.idx && cum[it.idx] - cum[t.idx] <= 60 })
+            !((Math.abs(t.type) == 1 || t.type == 4) && res.any { it.type >= 100 && it.idx > t.idx && cum[it.idx] - cum[t.idx] <= 60 })
         }
     }
 
