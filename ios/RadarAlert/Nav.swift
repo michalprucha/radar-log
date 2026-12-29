@@ -208,7 +208,7 @@ final class NavManager: ObservableObject {
         // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
         for t in turns {
             // aspoň 30 m za nájezd: u malých kruháků má úsek po kruhu v datech jen pár metrů
-            let end = t.type >= 100 ? max(cum[t.until], cum[t.idx] + 30) : cum[t.idx] - 8
+            let end = t.type >= 100 ? max(cum[t.until], cum[t.idx] + 40) : cum[t.idx] - 8
             if end <= progressM { continue }
             nextAt = cum[t.idx]
             nextTurnM = cum[t.idx] > progressM ? cum[t.idx] - progressM : end - progressM

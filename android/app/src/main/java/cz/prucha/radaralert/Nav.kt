@@ -178,7 +178,7 @@ object Nav {
         for (t in turns) {
             // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
             // aspoň 30 m za nájezd: u malých kruháků má úsek po kruhu v datech jen pár metrů
-            val end = if (t.type >= 100) Math.max(cum[t.until], cum[t.idx] + 30.0) else cum[t.idx] - 8.0
+            val end = if (t.type >= 100) Math.max(cum[t.until], cum[t.idx] + 40.0) else cum[t.idx] - 8.0
             if (end > progressM) {
                 nextAt = cum[t.idx]
                 nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else end - progressM
