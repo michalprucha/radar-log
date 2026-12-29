@@ -475,7 +475,11 @@ object Nav {
             if (spStage < 1 && d <= 200.0) { spStage = 1; return "Za " + (Math.round(d / 50.0) * 50) + " metrů cíl" }
             return null
         }
-        if (d <= 70.0 && spStage < 2) { spStage = 2; return dirPhrase(nextTurnType) }
+        // poslední pokyn podle rychlosti; hláška ke kruháku je delší, proto dřív
+        val ring = nextTurnType >= 100
+        val v = Trip.speed / 3.6
+        val lead = if (v < 0) (if (ring) 55.0 else 40.0) else if (ring) (v * 7.0).coerceIn(35.0, 70.0) else (v * 5.0).coerceIn(20.0, 50.0)
+        if (d <= lead && spStage < 2) { spStage = 2; return dirPhrase(nextTurnType) }
         if (d <= 320.0 && d > 120.0 && spStage < 1) {
             spStage = 1
             return "Za " + (Math.round(d / 50.0) * 50) + " metrů, " + dirPhrase(nextTurnType)

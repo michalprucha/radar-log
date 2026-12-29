@@ -250,6 +250,8 @@ final class NavManager: ObservableObject {
     }
 
     /// Volá se po každé poloze.
+    var speedKmh = -1.0      // rychlost k poslední poloze, -1 = neznámá
+
     func update(_ lat: Double, _ lon: Double) {
         let n = pts.count
         if !active || n < 2 { return }
@@ -505,7 +507,11 @@ final class NavManager: ObservableObject {
             if spStage < 1 && d <= 200 { spStage = 1; return "Za \(Int((d / 50).rounded()) * 50) metrů cíl" }
             return nil
         }
-        if d <= 70 && spStage < 2 { spStage = 2; return dirPhrase(nextTurnType) }
+        // poslední pokyn podle rychlosti; hláška ke kruháku je delší, proto dřív
+        let ring = nextTurnType >= 100
+        let v = speedKmh / 3.6
+        let lead: Double = v < 0 ? (ring ? 55 : 40) : (ring ? min(max(v * 7, 35), 70) : min(max(v * 5, 20), 50))
+        if d <= lead && spStage < 2 { spStage = 2; return dirPhrase(nextTurnType) }
         if d <= 320 && d > 120 && spStage < 1 {
             spStage = 1
             return "Za \(Int((d / 50).rounded()) * 50) metrů, \(dirPhrase(nextTurnType))"

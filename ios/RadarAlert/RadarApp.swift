@@ -16,7 +16,7 @@ struct RadarApp: App {
                     nav.load()
                     LiveRadar.shared.bind(radar, trip, nav)
                     nav.suppressVoice = { radar.carCount > 0 }
-                    trip.onFix = { c in nav.update(c.latitude, c.longitude) }
+                    trip.onFix = { c in nav.speedKmh = trip.speed; nav.update(c.latitude, c.longitude) }
                 }
         }
     }
