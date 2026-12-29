@@ -177,9 +177,11 @@ object Nav {
     private fun recalcTurn() {
         for (t in turns) {
             // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
-            if (cum[t.until] > progressM + (if (t.until > t.idx) 0.0 else 8.0)) {
+            // aspoň 30 m za nájezd: u malých kruháků má úsek po kruhu v datech jen pár metrů
+            val end = if (t.type >= 100) Math.max(cum[t.until], cum[t.idx] + 30.0) else cum[t.idx] - 8.0
+            if (end > progressM) {
                 nextAt = cum[t.idx]
-                nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else cum[t.until] - progressM
+                nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else end - progressM
                 nextTurnType = t.type
                 return
             }
