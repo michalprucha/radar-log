@@ -169,16 +169,20 @@ object Nav {
         }
         res.sortBy { it.idx }
         // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
+        // totéž do 50 m za výjezdem: bývá to jen zatáčka u dělicího ostrůvku
         return res.filter { t ->
-            !((Math.abs(t.type) == 1 || t.type == 4) && res.any { it.type >= 100 && it.idx > t.idx && cum[it.idx] - cum[t.idx] <= 60 })
+            !((Math.abs(t.type) == 1 || t.type == 4) && res.any {
+                it.type >= 100 && ((it.idx > t.idx && cum[it.idx] - cum[t.idx] <= 60) ||
+                    (it.until > it.idx && t.idx > it.idx && cum[t.idx] - cum[it.until] <= 50))
+            })
         }
     }
 
     private fun recalcTurn() {
         for (t in turns) {
             // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
-            // aspoň 30 m za nájezd: u malých kruháků má úsek po kruhu v datech jen pár metrů
-            val end = if (t.type >= 100) Math.max(cum[t.until], cum[t.idx] + 40.0) else cum[t.idx] - 8.0
+            // bez značky výjezdu (starší uložené trasy) aspoň 40 m za nájezd
+            val end = if (t.type < 100) cum[t.idx] - 8.0 else if (t.until > t.idx) cum[t.until] + 15.0 else cum[t.idx] + 40.0
             if (end > progressM) {
                 nextAt = cum[t.idx]
                 nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else end - progressM

@@ -199,16 +199,20 @@ final class NavManager: ObservableObject {
         }
         res.sort { $0.idx < $1.idx }
         // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
+        // totéž do 50 m za výjezdem: bývá to jen zatáčka u dělicího ostrůvku
         return res.filter { t in
-            !((abs(t.type) == 1 || t.type == 4) && res.contains { $0.type >= 100 && $0.idx > t.idx && cum[$0.idx] - cum[t.idx] <= 60 })
+            !((abs(t.type) == 1 || t.type == 4) && res.contains {
+                $0.type >= 100 && (($0.idx > t.idx && cum[$0.idx] - cum[t.idx] <= 60) ||
+                    ($0.until > $0.idx && t.idx > $0.idx && cum[t.idx] - cum[$0.until] <= 50))
+            })
         }
     }
 
     private func recalcTurn() {
         // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
         for t in turns {
-            // aspoň 30 m za nájezd: u malých kruháků má úsek po kruhu v datech jen pár metrů
-            let end = t.type >= 100 ? max(cum[t.until], cum[t.idx] + 40) : cum[t.idx] - 8
+            // bez značky výjezdu (starší uložené trasy) aspoň 40 m za nájezd
+            let end = t.type < 100 ? cum[t.idx] - 8 : (t.until > t.idx ? cum[t.until] + 15 : cum[t.idx] + 40)
             if end <= progressM { continue }
             nextAt = cum[t.idx]
             nextTurnM = cum[t.idx] > progressM ? cum[t.idx] - progressM : end - progressM
