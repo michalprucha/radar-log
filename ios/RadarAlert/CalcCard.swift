@@ -13,7 +13,7 @@ struct CalcCard: View {
             ProgressView().tint(.white).scaleEffect(1.5).frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(slow ? "Pořád počítám…" : "Počítám trasu…").font(.title3.bold())
-                if let s = slow ? "Slabý signál, chvíli to potrvá" : sub {
+                if let s = slow ? "Čekám na odpověď serveru" : sub {
                     Text(s).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
             }

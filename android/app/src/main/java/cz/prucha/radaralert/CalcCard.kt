@@ -63,7 +63,7 @@ class CalcCard(c: Context) : LinearLayout(c) {
     companion object {
         const val TITLE = "Počítám trasu…"
         const val SLOW_TITLE = "Pořád počítám…"
-        const val SLOW_SUB = "Slabý signál, chvíli to potrvá"
+        const val SLOW_SUB = "Čekám na odpověď serveru"
         const val SLOW_MS = 10_000L
     }
 }
