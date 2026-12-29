@@ -102,6 +102,7 @@ enum BRouter {
         }
         var sf = [Double](repeating: 0, count: 4)
         var cls = [Int](repeating: 3, count: pts.count)
+        var ring = [Bool](repeating: false, count: pts.count)
         if let m = pr["messages"] as? [[Any]], m.count > 1, !pts.isEmpty {
             var last = 0
             for i in 1..<m.count {
@@ -123,10 +124,14 @@ enum BRouter {
                             if dd < bd { bd = dd; best = j }
                         }
                     }
-                    if best > last { for k in (last + 1)...best { cls[k] = c } }
+                    if best > last { for k in (last + 1)...best { cls[k] = c; ring[k] = r[9].contains("junction=roundabout") } }
                     last = best
                 }
             }
+        }
+        // 5 = bod výjezdu z kruháku, sám se nehlásí
+        for i in pts.indices where ring[i] && (i + 1 >= pts.count || !ring[i + 1]) && pts[i].count > 3 && pts[i][3] < 100 {
+            pts[i][3] = 5
         }
         return BResult(pts: pts, lengthM: num("track-length"), ascentM: num("filtered ascend"), timeS: num("total-time"),
                        surface: sf, profile: profile, fellBack: fb, overlap: -1, cls: cls)

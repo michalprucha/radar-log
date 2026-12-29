@@ -17,7 +17,8 @@ object Nav {
     /** Projeté úseky z doby před přepočtem, jen pro zobrazení. */
     var done: List<Part> = emptyList()
         private set
-    private class Turn(val idx: Int, val type: Int)
+    private class Turn(val idx: Int, val type: Int, val until: Int = idx)
+    private var nextAt = 0.0
     private var turns: List<Turn> = emptyList()
 
     var idx = 0
@@ -153,7 +154,18 @@ object Nav {
         i = 0
         for (k in 0 until n) {
             val h = if (pts[k].size > 3) pts[k][3].toInt() else 0
-            if (h != 0) res.add(Turn(k, h))
+            if (h == 0 || h == 5) continue
+            var until = k
+            if (h >= 100) {
+                var e = k + 1
+                while (e < n && cum[e] - cum[k] <= 400) {
+                    val c = if (pts[e].size > 3) pts[e][3].toInt() else 0
+                    if (c == 5) { until = e; break }
+                    if (c >= 100) break
+                    e++
+                }
+            }
+            res.add(Turn(k, h, until))
         }
         res.sortBy { it.idx }
         // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
@@ -164,12 +176,15 @@ object Nav {
 
     private fun recalcTurn() {
         for (t in turns) {
-            if (cum[t.idx] > progressM + 8.0) {
-                nextTurnM = cum[t.idx] - progressM
+            // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
+            if (cum[t.until] > progressM + (if (t.until > t.idx) 0.0 else 8.0)) {
+                nextAt = cum[t.idx]
+                nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else cum[t.until] - progressM
                 nextTurnType = t.type
                 return
             }
         }
+        nextAt = totalM
         nextTurnM = Math.max(0.0, totalM - progressM)
         nextTurnType = 0
     }
@@ -447,7 +462,7 @@ object Nav {
             if (!doneSpoken) { doneSpoken = true; return "Jsi v cíli" }
             return null
         }
-        val key = (progressM + nextTurnM).toInt()
+        val key = nextAt.toInt()
         if (Math.abs(key - spKey) > 25) { spKey = key; spStage = 0 }
         val d = nextTurnM
         if (nextTurnType == 0) {

@@ -68,7 +68,8 @@ final class NavManager: ObservableObject {
     var suppressVoice: () -> Bool = { false }
 
     private var cum: [Double] = []
-    private struct Turn { var idx: Int; var type: Int }
+    private struct Turn { var idx: Int; var type: Int; var until: Int }
+    private var nextAt = 0.0
     private var turns: [Turn] = []
     private var idx = 0
     private var offCount = 0
@@ -176,13 +177,26 @@ final class NavManager: ObservableObject {
                 if cum[bi] - lastAt >= 40 {
                     let ad = abs(bd)
                     let t = ad < 75 ? 1 : (ad < 130 ? 2 : 3)
-                    res.append(Turn(idx: bi, type: bd > 0 ? t : -t))
+                    res.append(Turn(idx: bi, type: bd > 0 ? t : -t, until: bi))
                     lastAt = cum[bi]
                 }
                 while j < cand.count && cum[cand[j].0] - cum[k] < 40 { j += 1 }
             } else { j += 1 }
         }
-        for k in 0..<n where pts[k].count > 3 && pts[k][3] != 0 { res.append(Turn(idx: k, type: Int(pts[k][3]))) }
+        for k in 0..<n where pts[k].count > 3 && pts[k][3] != 0 && pts[k][3] != 5 {
+            let type = Int(pts[k][3])
+            var until = k
+            if type >= 100 {
+                var e = k + 1
+                while e < n && cum[e] - cum[k] <= 400 {
+                    let c = pts[e].count > 3 ? Int(pts[e][3]) : 0
+                    if c == 5 { until = e; break }
+                    if c >= 100 { break }
+                    e += 1
+                }
+            }
+            res.append(Turn(idx: k, type: type, until: until))
+        }
         res.sort { $0.idx < $1.idx }
         // „mírně“ nebo „rovně“ těsně před kruhákem by ho jinak schovalo až k nájezdu
         return res.filter { t in
@@ -191,11 +205,14 @@ final class NavManager: ObservableObject {
     }
 
     private func recalcTurn() {
-        for t in turns where cum[t.idx] > progressM + 8 {
-            nextTurnM = cum[t.idx] - progressM
+        // kruhák zůstává na kartě až do výjezdu, na něm se ukazuje vzdálenost k výjezdu
+        for t in turns where cum[t.until] > progressM + (t.until > t.idx ? 0 : 8) {
+            nextAt = cum[t.idx]
+            nextTurnM = cum[t.idx] > progressM ? cum[t.idx] - progressM : cum[t.until] - progressM
             nextTurnType = t.type
             return
         }
+        nextAt = totalM
         nextTurnM = max(0, totalM - progressM)
         nextTurnType = 0
     }
@@ -474,7 +491,7 @@ final class NavManager: ObservableObject {
             if !doneSpoken { doneSpoken = true; return "Jsi v cíli" }
             return nil
         }
-        let key = Int(progressM + nextTurnM)
+        let key = Int(nextAt)
         if abs(key - spKey) > 25 { spKey = key; spStage = 0 }
         let d = nextTurnM
         if nextTurnType == 0 {

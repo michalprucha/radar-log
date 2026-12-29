@@ -130,6 +130,7 @@ object BRouter {
         fun num(k: String): Double = pr.optString(k, "0").toDoubleOrNull() ?: 0.0
         val sf = DoubleArray(4)
         val cls = IntArray(pts.size) { 3 }
+        val ring = BooleanArray(pts.size)
         val m = pr.optJSONArray("messages")
         if (m != null) {
             var last = 0
@@ -153,11 +154,13 @@ object BRouter {
                         val dd = dx * dx + dy * dy
                         if (dd < bd) { bd = dd; best = j }
                     }
-                    for (k in last + 1..best) cls[k] = c
+                    for (k in last + 1..best) { cls[k] = c; ring[k] = r.optString(9).contains("junction=roundabout") }
                     last = best
                 }
             }
         }
+        // 5 = bod výjezdu z kruháku, sám se nehlásí
+        for (i in pts.indices) if (ring[i] && (i + 1 >= pts.size || !ring[i + 1]) && pts[i].size > 3 && pts[i][3] < 100) pts[i][3] = 5.0
         return Result(pts, num("track-length"), num("filtered ascend"), num("total-time"), sf, profile, fb, -1.0, cls)
     }
 
