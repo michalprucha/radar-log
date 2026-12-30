@@ -31,7 +31,7 @@ final class Compare: ObservableObject {
     }
 
     /// Po každé poloze, až po Nav.update. tripStart = začátek běžící jízdy, k té se výsledek uloží.
-    func tick(_ nav: Nav, pace: Double?, speed: Double, tripStart: Date?) {
+    func tick(_ nav: NavManager, pace: Double?, speed: Double, tripStart: Date?) {
         if !nav.active || s.done { return }
         let now = Date()
         let dt = now.timeIntervalSince(lastAt)
