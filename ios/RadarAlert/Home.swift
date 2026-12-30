@@ -334,6 +334,7 @@ struct HomePreviewView: View {
 
     private var time: String {
         guard let r = route else { return "–" }
+        if let e = Eta.plan(r.pts) { return e.time }
         let min = Int((r.timeS / 60).rounded())
         return String(format: "%d:%02d", min / 60, min % 60)
     }

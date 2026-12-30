@@ -119,6 +119,10 @@ class MainActivity : Activity(), UiListener {
     private lateinit var mapSpeedTv: TextView
     private lateinit var mapNote: TextView
     private lateinit var navNote: TextView
+    private lateinit var etaNote: TextView
+    private lateinit var etaBar: android.widget.ProgressBar
+    private lateinit var etaLabel: TextView
+    private lateinit var etaBox: View
     private val navStats = ArrayList<TextView>()
     private lateinit var simRow: LinearLayout
     private lateinit var simAway: TextView
@@ -885,7 +889,7 @@ class MainActivity : Activity(), UiListener {
                         calc.stop()
                         res = r
                         vals[0].text = num1(r.lengthM / 1000.0) + " km"
-                        vals[1].text = hms(Math.round(r.timeS / 60.0).toInt())
+                        vals[1].text = Eta.plan(getSharedPreferences("radar", 0), r.pts)?.first ?: hms(Math.round(r.timeS / 60.0).toInt())
                         vals[2].text = "↑ " + Math.round(r.ascentM) + " m"
                         st.text = "Z tvé aktuální polohy" + (if (r.fellBack) ", tenhle typ server nemá, použit Trek" else "")
                         style()
@@ -1021,7 +1025,9 @@ class MainActivity : Activity(), UiListener {
             w.evaluateJavascript("ZS(" + BRouter.runsJs(r) + ")", null)
             val loc = java.util.Locale("cs")
             val min = Math.round(r.timeS / 60.0).toInt()
-            stats.text = String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
+            val own = Eta.plan(getSharedPreferences("radar", 0), r.pts)
+            stats.text = if (own == null) String.format(loc, "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000.0, Math.round(r.ascentM), min / 60, min % 60)
+                else String.format(loc, "%.1f km · ↑ %d m · ≈ %s\npři tvém tempu %d km/h", r.lengthM / 1000.0, Math.round(r.ascentM), own.first, own.second)
             status.text = (if (r.fellBack) "Profil " + names[prof] + " na serveru není, použit Trek." else "Profil: " + names[prof]) + (if (loop) " · okruh" + (if (r.overlap >= 0) ", zpět se shoduje z " + Math.round(r.overlap * 100) + " %" else "") else "") + (if ((base?.size ?: 0) > 2) " · průjezdních bodů: " + ((base?.size ?: 2) - 2) else "")
             val tot = r.surface.sum().coerceAtLeast(1.0)
             val cols = BRouter.COLORS
@@ -1750,6 +1756,23 @@ class MainActivity : Activity(), UiListener {
         mapWeb?.evaluateJavascript("LP(${p[0]},${p[1]},$z)", null)
     }
 
+    /** Čas do cíle: žlutě odhad z minulých jízd, zeleně už podle dnešní. */
+    private fun showEta() {
+        val (v, ride) = Eta.speed(getSharedPreferences("radar", 0))
+        val col = if (v == null) MUTED else if (ride) P.g else 0xFFC7851A.toInt()
+        navStats[2].text = if (v == null) "–" else (if (ride) "" else "≈ ") + Eta.text(Nav.flatLeftM(), v)
+        navStats[2].setTextColor(col)
+        etaLabel.text = if (v != null && !ride) "odhad" else "do cíle"
+        etaLabel.setTextColor(col)
+        etaBox.background = bg((col and 0x00FFFFFF) or 0x29000000, 10)
+        val measuring = v == null && Trip.active && !NavSim.on && Trip.movingMs < 300000
+        etaBar.visibility = if (measuring) View.VISIBLE else View.GONE
+        etaBar.progress = (Trip.movingMs / 1000).toInt()
+        etaNote.text = if (v != null) (if (ride) "Podle dnešní jízdy, upřesňuje se plynule" else "Podle tvých posledních jízd, tempo " + Math.round(v) + " km/h")
+            else if (measuring) "Měřím tvoje tempo, čas ukážu za " + Math.ceil((300000 - Trip.movingMs) / 60000.0).toInt() + " min"
+            else "Čas ukážu, až změřím tvoje tempo při jízdě"
+    }
+
     /** Kolik mapy nahoře zakrývá pokyn navigace. */
     private fun navTopDp(): Int = ((navCard.bottom.takeIf { it > 0 } ?: dp(140)) / resources.displayMetrics.density).toInt() + 8
 
@@ -1825,9 +1848,7 @@ class MainActivity : Activity(), UiListener {
             val left = Math.max(0.0, Nav.totalM - Nav.progressM)
             navStats[0].text = sp
             navStats[1].text = num1(left / 1000.0)
-            // odhad z průměru jízdy, na začátku z 18 km/h
-            val v = if (Trip.active && Trip.movingMs > 300000 && Trip.avgKmh() > 5) Trip.avgKmh() else 18.0
-            navStats[2].text = hms(Math.round(left / 1000.0 / v * 60).toInt())
+            showEta()
             navStats[3].text = Trip.altText()
             simRow.visibility = if (NavSim.on) View.VISIBLE else View.GONE
             mapTripBtn.visibility = if (NavSim.on) View.GONE else View.VISIBLE
@@ -2318,10 +2339,18 @@ class MainActivity : Activity(), UiListener {
             v.maxLines = 1
             navStats.add(v)
             b.addView(v, lp())
-            b.addView(tv(n, 14f, MUTED).also { it.gravity = Gravity.CENTER; it.maxLines = 1 }, lp())
+            val l = tv(n, 14f, MUTED).also { it.gravity = Gravity.CENTER; it.maxLines = 1 }
+            b.addView(l, lp())
+            if (n == "do cíle") { etaLabel = l; etaBox = b }
             sr.addView(b, LinearLayout.LayoutParams(0, WC, 1f))
         }
         navBox.addView(sr, lp())
+        etaBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        etaBar.max = 300
+        navBox.addView(etaBar, lp(6))
+        etaNote = tv("", 13f, MUTED)
+        etaNote.gravity = Gravity.CENTER
+        navBox.addView(etaNote, lp(4))
         navNote = tv("", 14f, MUTED)
         navNote.gravity = Gravity.CENTER
         navBox.addView(navNote, lp(8))

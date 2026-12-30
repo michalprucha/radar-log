@@ -13,6 +13,18 @@ object Nav {
     var cls = IntArray(0)
     var version = 0                           // zvýší se, když se trasa změní (překreslení mapy)
     private var cum = DoubleArray(0)
+    private var flatCum = DoubleArray(0)
+
+    /** Zbytek trasy v metrech po rovině. */
+    fun flatLeftM(): Double {
+        val left = Math.max(0.0, totalM - progressM)
+        if (flatCum.size != cum.size || cum.size < 2) return left
+        var i = idx.coerceIn(0, cum.size - 2)
+        while (i < cum.size - 2 && cum[i + 1] <= progressM) i++
+        val seg = cum[i + 1] - cum[i]
+        val f = if (seg > 0) ((progressM - cum[i]) / seg).coerceIn(0.0, 1.0) else 0.0
+        return Math.max(left * 0.6, flatCum.last() - (flatCum[i] + (flatCum[i + 1] - flatCum[i]) * f))
+    }
     class Part(val pts: List<DoubleArray>, val cls: IntArray)
     /** Projeté úseky z doby před přepočtem, jen pro zobrazení. */
     var done: List<Part> = emptyList()
@@ -69,6 +81,7 @@ object Nav {
         cum = DoubleArray(p.size)
         for (i in 1 until p.size) cum[i] = cum[i - 1] + dist(p[i - 1], p[i])
         totalM = if (p.isEmpty()) 0.0 else cum[p.size - 1]
+        flatCum = Eta.flat(p, cum)
         turns = findTurns()
         idx = 0
         progressM = 0.0

@@ -292,21 +292,32 @@ struct MapTab: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Odhad času do cíle z průměru jízdy, na začátku z 18 km/h.
-    private func etaText(_ m: Double) -> String {
-        let v = trip.active && trip.movingSec > 300 && trip.avgKmh > 5 ? trip.avgKmh : 18
-        let min = Int((m / 1000 / v * 60).rounded())
-        return String(format: "%d:%02d", min / 60, min % 60)
-    }
-
     private var navPanel: some View {
         let left = max(0, nav.totalM - nav.progressM)
+        let e = Eta.speed(active: trip.active && !sim.on, km: trip.km, moving: trip.movingSec, ascent: trip.ascent)
+        let amber = Color(red: 0.78, green: 0.52, blue: 0.1)
         return VStack(spacing: 12) {
             HStack(spacing: 4) {
                 stat(speedText, "km/h")
                 stat(czNum(left / 1000), "km zbývá")
-                stat(etaText(left), "do cíle")
+                VStack(spacing: 1) {
+                    Text(e.v.map { (e.ride ? "" : "≈ ") + Eta.text(nav.flatLeftM, $0) } ?? "–")
+                        .font(.system(size: 26, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(e.v != nil && !e.ride ? "odhad" : "do cíle").font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .foregroundColor(e.v == nil ? TH.muted : (e.ride ? .green : amber))
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10).fill((e.v == nil ? Color.gray : (e.ride ? .green : amber)).opacity(0.16)))
                 stat(trip.altShown.map { "\(Int($0.rounded()))" } ?? "–", "m n. m.")
+            }
+            if let v = e.v {
+                Text(e.ride ? "Podle dnešní jízdy, upřesňuje se plynule" : "Podle tvých posledních jízd, tempo \(Int(v.rounded())) km/h")
+                    .font(.footnote).foregroundColor(TH.muted)
+            } else if trip.active && !sim.on && trip.movingSec < 300 {
+                ProgressView(value: min(trip.movingSec, 300), total: 300)
+                Text("Měřím tvoje tempo, čas ukážu za \(Int(((300 - trip.movingSec) / 60).rounded(.up))) min").font(.footnote).foregroundColor(TH.muted)
+            } else {
+                Text("Čas ukážu, až změřím tvoje tempo při jízdě").font(.footnote).foregroundColor(TH.muted)
             }
             if sim.on {
                 Text(navMsg ?? "SIMULACE · jízda se neukládá").font(.footnote.bold()).foregroundColor(TH.warn)

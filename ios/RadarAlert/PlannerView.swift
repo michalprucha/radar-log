@@ -457,6 +457,9 @@ struct PlannerView: View {
     private var statsText: String {
         guard let r = m.result else { return "" }
         let min = Int((r.timeS / 60).rounded())
+        if let e = Eta.plan(r.pts) {
+            return String(format: "%.1f km · ↑ %d m · ≈ ", r.lengthM / 1000, Int(r.ascentM.rounded())).replacingOccurrences(of: ".", with: ",") + "\(e.time)\npři tvém tempu \(e.kmh) km/h"
+        }
         if r.timeS == 0 { return String(format: "%.1f km · ↑ %d m", r.lengthM / 1000, Int(r.ascentM.rounded())).replacingOccurrences(of: ".", with: ",") }
         return String(format: "%.1f km · ↑ %d m · %d:%02d", r.lengthM / 1000, Int(r.ascentM.rounded()), min / 60, min % 60).replacingOccurrences(of: ".", with: ",")
     }

@@ -70,6 +70,18 @@ final class NavManager: ObservableObject {
     var toneBusy: () -> Bool = { false }
 
     private var cum: [Double] = []
+    private var flatCum: [Double] = []
+
+    /// Zbytek trasy v metrech po rovině.
+    var flatLeftM: Double {
+        let left = max(0, totalM - progressM)
+        guard flatCum.count == cum.count, cum.count > 1, let end = flatCum.last else { return left }
+        var i = min(max(idx, 0), cum.count - 2)
+        while i < cum.count - 2 && cum[i + 1] <= progressM { i += 1 }
+        let seg = cum[i + 1] - cum[i]
+        let f = seg > 0 ? min(max((progressM - cum[i]) / seg, 0), 1) : 0
+        return max(left * 0.6, end - (flatCum[i] + (flatCum[i + 1] - flatCum[i]) * f))
+    }
     private struct Turn { var idx: Int; var type: Int; var until: Int }
     private var nextAt = 0.0
     private var turns: [Turn] = []
@@ -109,6 +121,7 @@ final class NavManager: ObservableObject {
         cum = [Double](repeating: 0, count: p.count)
         if p.count > 1 { for i in 1..<p.count { cum[i] = cum[i - 1] + dist(p[i - 1], p[i]) } }
         totalM = p.isEmpty ? 0 : cum[p.count - 1]
+        flatCum = Eta.flat(p, cum)
         turns = findTurns()
         idx = 0
         progressM = 0
