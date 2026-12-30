@@ -45,6 +45,7 @@ final class NavManager: ObservableObject {
     @Published var offM = 0.0
     @Published var off = false
     @Published var nextTurnM = 0.0
+    @Published var onRing = false       // jsi na kruháku, metry se neukazují
     @Published var nextTurnType = 0     // 0 cíl, +1..+3 doprava, -1..-3 doleva, 4 rovně
     @Published var finished = false
     @Published var voiceOn: Bool = UserDefaults.standard.object(forKey: "navVoice") as? Bool ?? true {
@@ -216,11 +217,13 @@ final class NavManager: ObservableObject {
             if end <= progressM { continue }
             nextAt = cum[t.idx]
             nextTurnM = cum[t.idx] > progressM ? cum[t.idx] - progressM : end - progressM
+            onRing = t.type >= 100 && cum[t.idx] <= progressM
             nextTurnType = t.type
             return
         }
         nextAt = totalM
         nextTurnM = max(0, totalM - progressM)
+        onRing = false
         nextTurnType = 0
     }
 
@@ -518,6 +521,8 @@ final class NavManager: ObservableObject {
         }
         return nil
     }
+
+    func exitText(_ t: Int) -> String { t > 100 ? "\(t - 100). výjezd" : "Kruhový objezd" }
 
     func distText(_ m: Double) -> String {
         if m >= 1000 { return String(format: "%.1f km", m / 1000).replacingOccurrences(of: ".", with: ",") }

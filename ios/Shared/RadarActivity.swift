@@ -64,7 +64,7 @@ extension RadarAttributes.ContentState {
     }
     var navLine: String {
         switch nav {
-        case 1: return "za \(turnDist) \(turnText.lowercased())"
+        case 1: return turnDist.isEmpty ? turnText : "za \(turnDist) \(turnText.lowercased())"
         case 2: return "Mimo trasu"
         case 3: return "Jsi v cíli"
         default: return ""
@@ -121,7 +121,7 @@ struct RadarLiveCard: View {
     private var title: String {
         if s.mode == 2 { return s.title }
         switch s.nav {
-        case 1: return s.turnDist
+        case 1: return s.turnDist.isEmpty ? s.turnText : s.turnDist
         case 2: return "Mimo trasu"
         case 3: return "Jsi v cíli"
         default: return s.trip && s.mode == 0 ? "Jízda" : s.title
@@ -130,7 +130,7 @@ struct RadarLiveCard: View {
     private var sub: String {
         if s.mode == 2 { return s.nav > 0 ? s.navLine : s.sub }
         switch s.nav {
-        case 1: return s.turnText
+        case 1: return s.turnDist.isEmpty ? "Kruhový objezd" : s.turnText
         case 2: return "Vrať se na trasu nebo ji přepočítej"
         case 3: return "Navigace skončila"
         default: return s.trip && s.mode == 0 ? "Jízda běží" : s.sub

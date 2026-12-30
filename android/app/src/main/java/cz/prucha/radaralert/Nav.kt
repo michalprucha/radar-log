@@ -27,6 +27,7 @@ object Nav {
     var offM = 0.0
     var off = false
     var nextTurnM = 0.0
+    var onRing = false       // jsi na kruháku, metry se neukazují
     var nextTurnType = 0                      // 0 cíl, +1..+3 doprava, -1..-3 doleva, 4 rovně
     var finished = false
     private var offCount = 0
@@ -186,12 +187,14 @@ object Nav {
             if (end > progressM) {
                 nextAt = cum[t.idx]
                 nextTurnM = if (cum[t.idx] > progressM) cum[t.idx] - progressM else end - progressM
+                onRing = t.type >= 100 && cum[t.idx] <= progressM
                 nextTurnType = t.type
                 return
             }
         }
         nextAt = totalM
         nextTurnM = Math.max(0.0, totalM - progressM)
+        onRing = false
         nextTurnType = 0
     }
 
@@ -486,6 +489,8 @@ object Nav {
         }
         return null
     }
+
+    fun exitText(t: Int): String = if (t > 100) "${t - 100}. výjezd" else "Kruhový objezd"
 
     fun distText(m: Double): String =
         if (m >= 1000.0) String.format(Locale("cs"), "%.1f km", m / 1000.0)

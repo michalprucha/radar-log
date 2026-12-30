@@ -241,9 +241,11 @@ struct MapTab: View {
                 Image(systemName: nav.finished ? "flag.checkered" : turnSymbol(nav.nextTurnType))
                     .font(.system(size: 38, weight: .bold)).frame(width: 50)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(nav.finished ? "Jsi v cíli" : nav.distText(nav.nextTurnM)).font(.system(size: 32, weight: .bold))
+                    Text(nav.finished ? "Jsi v cíli" : (nav.onRing ? nav.exitText(nav.nextTurnType) : nav.distText(nav.nextTurnM))).font(.system(size: 32, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.7)
-                    if !nav.finished { Text(nav.turnText(nav.nextTurnType)).foregroundColor(Color(white: 0.84)) }
+                    if !nav.finished && !(nav.onRing && nav.nextTurnType == 100) {
+                        Text(nav.onRing ? "Kruhový objezd" : nav.turnText(nav.nextTurnType)).foregroundColor(Color(white: 0.84))
+                    }
                 }
                 Spacer()
             }
