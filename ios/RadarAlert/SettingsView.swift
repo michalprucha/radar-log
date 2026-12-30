@@ -71,6 +71,7 @@ struct SettingsView: View {
         }
     }
 
+    @AppStorage("planCmp") private var planCmp = true
     var body: some View {
         NavigationStack {
             List {
@@ -93,6 +94,9 @@ struct SettingsView: View {
                     Toggle(isOn: $trip.tripBg) { RowLabel(title: "Trasa na pozadí", symbol: "location.fill", color: Tile.blue) }
                     Toggle(isOn: $trip.autoPause) { RowLabel(title: "Automatická pauza", symbol: "pause.fill", color: Tile.orange) }
                 }
+                Section {
+                    Toggle(isOn: $planCmp) { RowLabel(title: "Porovnání s plánem", symbol: "testtube.2", color: Tile.violet) }
+                } footer: { Text("Zkušební, čísla nemusí sedět.") }
                 HomeSettings()
                 Section {
                     Picker(selection: $look) {

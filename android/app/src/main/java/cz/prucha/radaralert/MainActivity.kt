@@ -123,6 +123,8 @@ class MainActivity : Activity(), UiListener {
     private lateinit var etaBar: android.widget.ProgressBar
     private lateinit var etaLabel: TextView
     private lateinit var etaBox: View
+    private lateinit var cmpBox: LinearLayout
+    private var cmpShown = ""
     private val navStats = ArrayList<TextView>()
     private lateinit var simRow: LinearLayout
     private lateinit var simAway: TextView
@@ -1773,6 +1775,60 @@ class MainActivity : Activity(), UiListener {
             else "Čas ukážu, až změřím tvoje tempo při jízdě"
     }
 
+    private val amber = 0xFFC7851A.toInt()
+
+    /** Čárkovaný rámeček, ať je vidět, že jde o zkoušku. */
+    private fun experimental(): LinearLayout {
+        val b = vbox()
+        b.setPadding(dp(8), dp(8), dp(8), dp(8))
+        b.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(2), 0x99878787.toInt(), dp(5).toFloat(), dp(4).toFloat())
+        }
+        b.addView(tv("⚗ Zkušební funkce", 12f, MUTED))
+        return b
+    }
+
+    private fun summaryBox(plan: Double, real: Double, data: List<Double>): LinearLayout {
+        val b = experimental()
+        val r = hbox()
+        for ((v, n) in listOf(Compare.hm(plan) to "odhad na startu", Compare.hm(real) to "skutečnost")) {
+            val c = vbox()
+            c.addView(tv(v, 22f, if (n == "skutečnost") (if (real <= plan) P.g else amber) else TXT, true).also { it.gravity = Gravity.CENTER }, lp())
+            c.addView(tv(n, 12f, MUTED).also { it.gravity = Gravity.CENTER }, lp())
+            r.addView(c, LinearLayout.LayoutParams(0, WC, 1f))
+        }
+        b.addView(r, lp(4))
+        b.addView(DiffView(this, data), lp(6).also { it.height = dp(64) })
+        b.addView(tv("Nahoře náskok, dole ztráta", 11f, MUTED), lp(2))
+        return b
+    }
+
+    /** Proužek s náskokem od minuty rozdílu, po dojezdu shrnutí. */
+    private fun showCompare() {
+        val p = getSharedPreferences("radar", 0)
+        Compare.load(p)
+        val on = p.getBoolean("planCmp", true) && !Compare.plan.isNaN()
+        val mins = Math.round(Math.abs(Compare.diff) / 60).toInt()
+        val show = on && (Compare.done || Math.abs(Compare.diff) >= 60)
+        val key = if (!show) "" else if (Compare.done) "done" else "$mins ${Compare.diff > 0} ${Compare.hm(Compare.plan - Compare.diff)} ${P.g}"
+        if (key == cmpShown) return
+        cmpShown = key
+        cmpBox.removeAllViews()
+        if (!show) return
+        if (Compare.done) { cmpBox.addView(summaryBox(Compare.plan, Compare.moved, Compare.samples.toList()), lp()); return }
+        val ahead = Compare.diff > 0
+        val col = if (ahead) P.g else amber
+        val b = experimental()
+        val r = hbox()
+        r.setPadding(dp(10), dp(8), dp(10), dp(8))
+        r.background = bg((col and 0x00FFFFFF) or 0x29000000, 8)
+        r.addView(tv((if (ahead) "↑ Náskok " else "↓ Ztráta ") + mins + " min", 15f, col, true), LinearLayout.LayoutParams(0, WC, 1f))
+        r.addView(tv("plán " + Compare.hm(Compare.plan) + " → " + Compare.hm(Compare.plan - Compare.diff), 15f, col, true))
+        b.addView(r, lp(4))
+        cmpBox.addView(b, lp())
+    }
+
     /** Kolik mapy nahoře zakrývá pokyn navigace. */
     private fun navTopDp(): Int = ((navCard.bottom.takeIf { it > 0 } ?: dp(140)) / resources.displayMetrics.density).toInt() + 8
 
@@ -1849,6 +1905,7 @@ class MainActivity : Activity(), UiListener {
             navStats[0].text = sp
             navStats[1].text = num1(left / 1000.0)
             showEta()
+            showCompare()
             navStats[3].text = Trip.altText()
             simRow.visibility = if (NavSim.on) View.VISIBLE else View.GONE
             mapTripBtn.visibility = if (NavSim.on) View.GONE else View.VISIBLE
@@ -2062,6 +2119,12 @@ class MainActivity : Activity(), UiListener {
         inf.addView(tv(num1(o.getDouble("km")) + " km", 28f, TXT, true))
         inf.addView(tv(dayText(t), 16f, MUTED), lp(2))
         inf.addView(tv(txt, 16f, TXT).also { it.setLineSpacing(dp(4).toFloat(), 1f) }, lp(12))
+        Compare.saved(prefs, t)?.let { c ->
+            if (prefs.getBoolean("planCmp", true) && c.has("plan")) {
+                val a = c.getJSONArray("samples")
+                inf.addView(summaryBox(c.getDouble("plan"), c.getDouble("moved"), (0 until a.length()).map { a.getDouble(it) }), lp(12))
+            }
+        }
         val r = hbox()
         r.addView(MBtn(this).style(P.p, P.op, R.drawable.i_down).also { it.text = "Uložit GPX"; it.setOnClickListener { saveGpx(t) } }, LinearLayout.LayoutParams(0, dp(56), 1f))
         r.addView(MBtn(this).style(P.ec, P.oec, R.drawable.i_trash).also { it.text = "Smazat"; it.setOnClickListener { askDeleteTrip(t) { dlg.dismiss() } } }, LinearLayout.LayoutParams(0, dp(56), 1f).also { it.leftMargin = dp(8) })
@@ -2351,6 +2414,9 @@ class MainActivity : Activity(), UiListener {
         etaNote = tv("", 13f, MUTED)
         etaNote.gravity = Gravity.CENTER
         navBox.addView(etaNote, lp(4))
+        cmpBox = vbox()
+        navBox.addView(cmpBox, lp(8))
+        cmpShown = ""
         navNote = tv("", 14f, MUTED)
         navNote.gravity = Gravity.CENTER
         navBox.addView(navNote, lp(8))
@@ -2455,6 +2521,7 @@ class MainActivity : Activity(), UiListener {
         c.addView(group(
             switchRow(R.drawable.i_loc, "Trasa na pozadí", "Počítá i při zhasnutém displeji", "tripBg") { RadarService.instance?.updateGps() },
             switchRow(R.drawable.i_pause, "Automatická pauza", "Zastaví čas, když stojíš", "autoPause"),
+            switchRow(R.drawable.i_clock, "Porovnání s plánem", "Zkušební, čísla nemusí sedět", "planCmp"),
             pickRow(R.drawable.i_home, "Po spuštění zobrazit", arrayOf("Radar", "Tacho"), { prefs.getInt("startView", 0).coerceIn(0, 1) }, { prefs.edit().putInt("startView", it).apply() })
         ), lp())
         c.addView(section("Domov"))

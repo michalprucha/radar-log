@@ -329,6 +329,7 @@ final class NavManager: ObservableObject {
         setRoute(r.pts, r.cls.count == r.pts.count ? r.cls : [Int](repeating: 3, count: r.pts.count))
         save()
         if !s { startCount += 1 }
+        Compare.shared.reset()
         if voiceOn { Speaker.shared.speak("Navigace spuštěna") }
     }
 
@@ -432,6 +433,7 @@ final class NavManager: ObservableObject {
     }
 
     func stop() {
+        Compare.shared.reset()
         done = []
         stops = []
         tried = nil

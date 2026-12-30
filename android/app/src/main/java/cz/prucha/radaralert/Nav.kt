@@ -392,6 +392,7 @@ object Nav {
         tried = null
         setRoute(r.pts, if (r.cls.size == r.pts.size) r.cls else IntArray(r.pts.size) { 3 })
         save()
+        Compare.reset(RadarService.instance?.getSharedPreferences("radar", 0))
     }
 
     /** Nová trasa po přepočtu, zachová jméno a profil. */
@@ -402,6 +403,7 @@ object Nav {
     }
 
     fun stop() {
+        Compare.reset(RadarService.instance?.getSharedPreferences("radar", 0))
         done = emptyList()
         stops = emptyList()
         tried = null

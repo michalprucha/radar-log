@@ -126,6 +126,7 @@ object NavSim {
         Trip.lastFixMs = now
         Trip.alt = Double.NaN
         Nav.update(pos[0], pos[1])
+        RadarService.instance?.let { Compare.tick(it.getSharedPreferences("radar", 0)) }
         val s = RadarService.instance
         if (s != null && s.getSharedPreferences("radar", 0).getBoolean("navVoice", true)) s.navSpeech(now)
         onTick?.invoke()

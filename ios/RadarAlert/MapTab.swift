@@ -2,6 +2,8 @@ import SwiftUI
 import CoreLocation
 
 struct MapTab: View {
+    @ObservedObject private var cmp = Compare.shared
+    @AppStorage("planCmp") private var planCmp = true
     @EnvironmentObject var radar: RadarManager
     @EnvironmentObject var trip: TripManager
     @EnvironmentObject var nav: NavManager
@@ -318,6 +320,9 @@ struct MapTab: View {
                 Text("Měřím tvoje tempo, čas ukážu za \(Int(((300 - trip.movingSec) / 60).rounded(.up))) min").font(.footnote).foregroundColor(TH.muted)
             } else {
                 Text("Čas ukážu, až změřím tvoje tempo při jízdě").font(.footnote).foregroundColor(TH.muted)
+            }
+            if planCmp {
+                if cmp.s.done { CompareSummary(s: cmp.s) } else { CompareStrip(s: cmp.s) }
             }
             if sim.on {
                 Text(navMsg ?? "SIMULACE · jízda se neukládá").font(.footnote.bold()).foregroundColor(TH.warn)

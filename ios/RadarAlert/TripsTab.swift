@@ -160,6 +160,7 @@ struct TripDetail: View {
     @EnvironmentObject var trip: TripManager
     @Environment(\.dismiss) private var dismiss
     let trip0: TripRecord
+    @AppStorage("planCmp") private var planCmp = true
     @State private var gpx: URL? = nil
     @State private var ask = false
 
@@ -181,6 +182,9 @@ struct TripDetail: View {
                     line("Maximální rychlost", "\(Int(trip0.maxKmh.rounded())) km/h")
                     line("Nastoupáno", "\(Int(trip0.ascent.rounded())) m")
                     line("Varování před autem", "\(trip0.warns)×")
+                }
+                if planCmp, let c = Compare.saved(trip0.date) {
+                    Section { CompareSummary(s: c) }
                 }
                 Section {
                     if let u = gpx { ShareLink(item: u) { Text("Exportovat GPX") } }

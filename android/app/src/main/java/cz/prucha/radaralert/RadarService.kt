@@ -544,6 +544,7 @@ class RadarService : Service() {
             }
             if (Nav.active) {
                 Nav.update(l.latitude, l.longitude)
+                Compare.tick(prefs)
                 if (prefs.getBoolean("navVoice", true)) navSpeech(now)
             }
             if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
