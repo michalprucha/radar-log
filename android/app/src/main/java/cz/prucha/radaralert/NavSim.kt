@@ -127,7 +127,7 @@ object NavSim {
         Trip.alt = Double.NaN
         Nav.update(pos[0], pos[1])
         val s = RadarService.instance
-        if (s != null && RadarService.carCount == 0 && s.getSharedPreferences("radar", 0).getBoolean("navVoice", true)) Nav.nextSpeech(now)?.let { s.speak(it) }
+        if (s != null && s.getSharedPreferences("radar", 0).getBoolean("navVoice", true)) s.navSpeech(now)
         onTick?.invoke()
     }
 }

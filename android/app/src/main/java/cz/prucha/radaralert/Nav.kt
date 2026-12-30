@@ -457,7 +457,31 @@ object Nav {
         } catch (e: Exception) {}
     }
 
-    private fun dirPhrase(t: Int): String = turnText(t).lowercase()
+    private val ordinals = arrayOf("první", "druhý", "třetí", "čtvrtý", "pátý", "šestý", "sedmý", "osmý", "devátý", "desátý")
+
+    /** „třetí výjezd“ slovy, ať hlas nečte číslici jako „tři“. */
+    private fun exitWords(t: Int): String = (ordinals.getOrNull(t - 101) ?: "${t - 100}.") + " výjezd"
+
+    private fun dirPhrase(t: Int): String = if (t > 100) "kruhový objezd, " + exitWords(t) else turnText(t).lowercase()
+
+    private fun atEntry(): Boolean {
+        val v = Trip.speed / 3.6
+        return onRing || nextTurnM <= (if (v < 0) 15.0 else (v * 3.0).coerceIn(10.0, 20.0))
+    }
+
+    private fun syncStage() {
+        val key = nextAt.toInt()
+        if (Math.abs(key - spKey) > 25) { spKey = key; spStage = 0 }
+    }
+
+    /** Číslo výjezdu na vjezdu do kruháku. Zazní i s autem za zády. */
+    fun exitSpeech(): String? {
+        if (!active || pts.size < 2 || off || finished || nextTurnType <= 100) return null
+        syncStage()
+        if (spStage >= 3 || !atEntry()) return null
+        spStage = 3
+        return exitWords(nextTurnType).replaceFirstChar { it.uppercase() }
+    }
 
     /** Další hlasový pokyn, nebo null. Volá se po každé poloze. */
     fun nextSpeech(now: Long): String? {
@@ -471,8 +495,7 @@ object Nav {
             if (!doneSpoken) { doneSpoken = true; return "Jsi v cíli" }
             return null
         }
-        val key = nextAt.toInt()
-        if (Math.abs(key - spKey) > 25) { spKey = key; spStage = 0 }
+        syncStage()
         val d = nextTurnM
         if (nextTurnType == 0) {
             if (spStage < 1 && d <= 200.0) { spStage = 1; return "Za " + (Math.round(d / 50.0) * 50) + " metrů cíl" }
@@ -482,7 +505,8 @@ object Nav {
         val ring = nextTurnType >= 100
         val v = Trip.speed / 3.6
         val lead = if (v < 0) (if (ring) 55.0 else 40.0) else if (ring) (v * 7.0).coerceIn(35.0, 70.0) else (v * 5.0).coerceIn(20.0, 50.0)
-        if (d <= lead && spStage < 2) { spStage = 2; return dirPhrase(nextTurnType) }
+        if (d <= lead && spStage < 2) { spStage = if (ring && atEntry()) 3 else 2; return dirPhrase(nextTurnType) }
+        exitSpeech()?.let { return it }
         if (d <= 320.0 && d > 120.0 && spStage < 1) {
             spStage = 1
             return "Za " + (Math.round(d / 50.0) * 50) + " metrů, " + dirPhrase(nextTurnType)

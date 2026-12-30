@@ -67,6 +67,7 @@ final class NavManager: ObservableObject {
     var totalM = 0.0
     /// Když vrátí true, hlasové pokyny se nepřehrávají (např. auto za tebou).
     var suppressVoice: () -> Bool = { false }
+    var toneBusy: () -> Bool = { false }
 
     private var cum: [Double] = []
     private struct Turn { var idx: Int; var type: Int; var until: Int }
@@ -291,7 +292,8 @@ final class NavManager: ObservableObject {
         let fin = totalM - progressM < 25
         if fin != finished { finished = fin }
         recalcTurn()
-        if voiceOn && !suppressVoice(), let s = nextSpeech() { Speaker.shared.speak(s) }
+        // s autem za zády jen číslo výjezdu, a to když nezní varování
+        if voiceOn, let s = !suppressVoice() ? nextSpeech() : (toneBusy() ? nil : exitSpeech()) { Speaker.shared.speak(s) }
         // sám se přepočítá po 10 s mimo trasu; bez pohybu aspoň 50 m se pokus neopakuje
         if off && matched && !finished && !rerouting && now.timeIntervalSince(offSince) >= 10
             && now.timeIntervalSince(autoAt) >= 30 && (autoFrom.map { dist($0, me) >= 50 } ?? true) {
@@ -490,7 +492,34 @@ final class NavManager: ObservableObject {
         }
     }
 
-    private func dirPhrase(_ t: Int) -> String { turnText(t).lowercased() }
+    private let ordinals = ["první", "druhý", "třetí", "čtvrtý", "pátý", "šestý", "sedmý", "osmý", "devátý", "desátý"]
+
+    /// „třetí výjezd“ slovy, ať hlas nečte číslici jako „tři“.
+    private func exitWords(_ t: Int) -> String {
+        (ordinals.indices.contains(t - 101) ? ordinals[t - 101] : "\(t - 100).") + " výjezd"
+    }
+
+    private func dirPhrase(_ t: Int) -> String { t > 100 ? "kruhový objezd, " + exitWords(t) : turnText(t).lowercased() }
+
+    private var atEntry: Bool {
+        let v = speedKmh / 3.6
+        return onRing || nextTurnM <= (v < 0 ? 15 : min(max(v * 3, 10), 20))
+    }
+
+    private func syncStage() {
+        let key = Int(nextAt)
+        if abs(key - spKey) > 25 { spKey = key; spStage = 0 }
+    }
+
+    /// Číslo výjezdu na vjezdu do kruháku. Zazní i s autem za zády.
+    private func exitSpeech() -> String? {
+        if !active || pts.count < 2 || off || finished || nextTurnType <= 100 { return nil }
+        syncStage()
+        if spStage >= 3 || !atEntry { return nil }
+        spStage = 3
+        let s = exitWords(nextTurnType)
+        return s.prefix(1).uppercased() + s.dropFirst()
+    }
 
     private func nextSpeech() -> String? {
         if !active || pts.count < 2 { return nil }
@@ -503,8 +532,7 @@ final class NavManager: ObservableObject {
             if !doneSpoken { doneSpoken = true; return "Jsi v cíli" }
             return nil
         }
-        let key = Int(nextAt)
-        if abs(key - spKey) > 25 { spKey = key; spStage = 0 }
+        syncStage()
         let d = nextTurnM
         if nextTurnType == 0 {
             if spStage < 1 && d <= 200 { spStage = 1; return "Za \(Int((d / 50).rounded()) * 50) metrů cíl" }
@@ -514,7 +542,8 @@ final class NavManager: ObservableObject {
         let ring = nextTurnType >= 100
         let v = speedKmh / 3.6
         let lead: Double = v < 0 ? (ring ? 55 : 40) : (ring ? min(max(v * 7, 35), 70) : min(max(v * 5, 20), 50))
-        if d <= lead && spStage < 2 { spStage = 2; return dirPhrase(nextTurnType) }
+        if d <= lead && spStage < 2 { spStage = ring && atEntry ? 3 : 2; return dirPhrase(nextTurnType) }
+        if let s = exitSpeech() { return s }
         if d <= 320 && d > 120 && spStage < 1 {
             spStage = 1
             return "Za \(Int((d / 50).rounded()) * 50) metrů, \(dirPhrase(nextTurnType))"

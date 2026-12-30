@@ -328,8 +328,17 @@ class RadarService : Service() {
         } catch (e: Exception) {}
     }
 
-    /** Hlasový pokyn navigace (český hlas systému). */
-    fun speak(text: String) {
+    private var toneUntil = 0L
+
+    /** Pokyn navigace; s autem za zády jen číslo výjezdu, a to když nezní varování. */
+    fun navSpeech(now: Long) {
+        val idle = android.os.SystemClock.elapsedRealtime() >= toneUntil
+        val s = if (carCount == 0) Nav.nextSpeech(now) else if (idle) Nav.exitSpeech() else null
+        // krátké číslo výjezdu nesmí useknout rozmluvenou hlášku
+        s?.let { speak(it, it.endsWith("výjezd") && !it.contains(",")) }
+    }
+
+    fun speak(text: String, queue: Boolean = false) {
         if (tts == null) {
             pendingSay = text
             tts = android.speech.tts.TextToSpeech(applicationContext) { st ->
@@ -367,7 +376,7 @@ class RadarService : Service() {
             am.requestAudioFocus(req)
             focusReq = req
         } catch (e: Exception) {}
-        tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nav")
+        tts?.speak(text, if (queue) android.speech.tts.TextToSpeech.QUEUE_ADD else android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "nav")
     }
 
     override fun onDestroy() {
@@ -535,7 +544,7 @@ class RadarService : Service() {
             }
             if (Nav.active) {
                 Nav.update(l.latitude, l.longitude)
-                if (prefs.getBoolean("navVoice", true) && carCount == 0) Nav.nextSpeech(now)?.let { speak(it) }
+                if (prefs.getBoolean("navVoice", true)) navSpeech(now)
             }
             if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
             if (Trip.active && acc <= 25f) {
@@ -726,6 +735,7 @@ class RadarService : Service() {
             t.write(pcm, 0, pcm.size)
             t.play()
             track = t
+            toneUntil = android.os.SystemClock.elapsedRealtime() + pcm.size * 1000L / Tones.RATE
         } catch (e: Exception) {
             log("zvuk: " + e.message)
         }

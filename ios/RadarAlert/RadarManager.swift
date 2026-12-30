@@ -232,6 +232,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if vibrate { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
     }
 
+    var soundPlaying: Bool { players.values.contains { $0.isPlaying } }
+
     func testSound(_ k: Int) {
         play(k, vibrate: false)
     }
