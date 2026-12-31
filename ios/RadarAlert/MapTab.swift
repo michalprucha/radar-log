@@ -296,7 +296,7 @@ struct MapTab: View {
 
     private var navPanel: some View {
         let left = max(0, nav.totalM - nav.progressM)
-        let e = Eta.speed(active: trip.active && !sim.on, km: trip.km, moving: trip.movingSec, ascent: trip.ascent)
+        let e = Eta.speed(active: trip.active && !sim.on, km: trip.km, moving: trip.movingSec, ascent: trip.ascent, maxKmh: trip.maxKmh)
         let amber = Color(red: 0.78, green: 0.52, blue: 0.1)
         return VStack(spacing: 12) {
             HStack(spacing: 4) {

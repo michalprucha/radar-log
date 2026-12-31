@@ -20,7 +20,7 @@ struct RadarApp: App {
                     trip.onFix = { c in
                         nav.speedKmh = trip.speed; nav.update(c.latitude, c.longitude)
                         let rec = trip.active && !trip.simulating
-                        Compare.shared.tick(nav, pace: Eta.speed(active: rec, km: trip.km, moving: trip.movingSec, ascent: trip.ascent).v,
+                        Compare.shared.tick(nav, pace: Eta.speed(active: rec, km: trip.km, moving: trip.movingSec, ascent: trip.ascent, maxKmh: trip.maxKmh).v,
                                             speed: trip.speed, tripStart: rec ? UserDefaults.standard.object(forKey: "trip_start") as? Date : nil)
                     }
                 }

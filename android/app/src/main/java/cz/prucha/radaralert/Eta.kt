@@ -39,6 +39,8 @@ object Eta {
         val old = history(p)
         val moving = Trip.movingMs / 1000.0
         val avg = Trip.avgKmh()
+        // autem: tempo z kola nedává smysl, platí jen to dnešní
+        if (Trip.active && moving >= 60 && (avg > 35 || Trip.maxKmh > 65)) return flatKm(Trip.km, Trip.ascent) / (moving / 3600.0) to true
         if (!Trip.active || moving < 300 || avg <= 3 || avg > 35) return old to false
         val now = flatKm(Trip.km, Trip.ascent) / (moving / 3600.0)
         if (old == null) return now to true

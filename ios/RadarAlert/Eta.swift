@@ -32,9 +32,11 @@ enum Eta {
     }
 
     /// v = tempo po rovině (nil = zatím nevíme), ride = už v něm je dnešní jízda.
-    static func speed(active: Bool, km: Double, moving: Double, ascent: Double) -> (v: Double?, ride: Bool) {
+    static func speed(active: Bool, km: Double, moving: Double, ascent: Double, maxKmh: Double) -> (v: Double?, ride: Bool) {
         let old = history()
         let avg = moving > 0 ? km / (moving / 3600) : 0
+        // autem: tempo z kola nedává smysl, platí jen to dnešní
+        if active && moving >= 60 && (avg > 35 || maxKmh > 65) { return (flatKm(km, ascent) / (moving / 3600), true) }
         guard active, moving >= 300, avg > 3, avg <= 35 else { return (old, false) }
         let now = flatKm(km, ascent) / (moving / 3600)
         guard let o = old else { return (now, true) }
