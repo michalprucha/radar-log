@@ -264,7 +264,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     private static let durs: [Double] = [0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
                                          0.44, 0.43, 0.44, 0.7, 0.5, 0.42, 0.9,
-                                         0.6, 0.64, 0.45, 0.36]
+                                         0.6, 0.64, 0.45, 0.66]
 
     private static func sn(_ x: Double) -> Double { sin(2.0 * Double.pi * x) }
 
@@ -319,10 +319,12 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         case 16: return triangle(t)
         case 17:
             // klesající dvojtón: poslední auto zmizelo z radaru
-            let first = t < 0.18
-            let g = first ? t : t - 0.18
+            // ticho na začátku: výstup se probouzí a začátek tónu by se zadrhl
+            let x = t - 0.25
+            let first = x < 0.18
+            let g = first ? x : x - 0.18
             let on = first ? 0.14 : 0.18
-            if g >= on { return 0 }
+            if x < 0 || g >= on { return 0 }
             let env: Double = min(1.0, min(g, on - g) / 0.012)
             return env * sn((first ? 1200.0 : 800.0) * g)
         default:
@@ -922,7 +924,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
             let quiet = Date().timeIntervalSince(lastHit)
             if alert && quiet > Double(UserDefaults.standard.object(forKey: "alertMs") as? Int ?? 1000) / 1000 { alert = false }
-            if closest <= 20 && quiet > 3.5 {
+            if closest <= 20 && quiet > Double(UserDefaults.standard.object(forKey: "alertMs") as? Int ?? 1000) / 1000 {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
                 if quiet < 10 && UserDefaults.standard.bool(forKey: "clearTone") { let d = UserDefaults.standard
