@@ -94,9 +94,18 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     /// b[4] má 2 bity na cíl, b[6...8] po 6 bitech vzdálenost (jednotka 3,125 m), jako ANT+ radar.
     private static func distances(_ b: [UInt8]) -> [Int] {
-        let r = Int(b[6]) | Int(b[7]) << 8 | Int(b[8]) << 16
-        return (0..<4).filter { (Int(b[4]) >> (2 * $0)) & 3 != 0 }
-            .map { Int((Double((r >> (6 * $0)) & 63) * 3.125).rounded()) }.sorted()
+        var r: Int = Int(b[6])
+        r |= Int(b[7]) << 8
+        r |= Int(b[8]) << 16
+        let mask: Int = Int(b[4])
+        var out: [Int] = []
+        for i in 0..<4 {
+            let level: Int = (mask >> (2 * i)) & 3
+            if level == 0 { continue }
+            let units: Int = (r >> (6 * i)) & 63
+            out.append(Int((Double(units) * 3.125).rounded()))
+        }
+        return out.sorted()
     }
 
     private func clearCars() {
