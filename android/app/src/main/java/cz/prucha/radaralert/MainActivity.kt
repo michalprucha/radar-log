@@ -1700,7 +1700,7 @@ class MainActivity : Activity(), UiListener {
         if (show) {
             if (alertPage.visibility != View.VISIBLE) { alertPage.alpha = 0f; alertPage.visibility = View.VISIBLE }
             alertPage.animate().alpha(1f).setDuration(350).start()
-        } else alertPage.animate().alpha(0f).setDuration(700).withEndAction { alertPage.visibility = View.GONE }.start()
+        } else alertPage.animate().alpha(0f).setDuration(400).withEndAction { alertPage.visibility = View.GONE }.start()
     }
 
     private fun applyMode() {
@@ -2536,6 +2536,7 @@ class MainActivity : Activity(), UiListener {
         c.addView(group(
             toneRow(R.drawable.i_bell, "Auto za tebou", "tone", 0),
             pickRow(R.drawable.i_rep, "Opakování zvuku", arrayOf("Jen první auto", "Jen nové auto", "Průběžně"), { prefs.getInt("repeatMode", 1).coerceIn(0, 2) }, { prefs.edit().putInt("repeatMode", it).apply() }),
+            pickRow(R.drawable.i_clock, "Hlášení po projetí", arrayOf("0,5 s", "1 s", "2 s"), { listOf(500, 1000, 2000).indexOf(prefs.getInt("alertMs", 1000)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("alertMs", listOf(500, 1000, 2000)[it]).apply() }),
             pickRow(R.drawable.i_clock, "Pauza před novým zvukem", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
             toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
             toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
@@ -2803,7 +2804,7 @@ class MainActivity : Activity(), UiListener {
     private fun updateCars() {
         val n = RadarService.carCount
         alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-        // po projetí auta zůstane obrazovka 2 s na poslední poloze
+        // po projetí auta zůstane obrazovka chvíli na poslední poloze
         if (n > 0) road.dist(RadarService.carDists)
         updateStrip()
         val show = alertOn && n > 0
@@ -3101,7 +3102,7 @@ class MainActivity : Activity(), UiListener {
         alertOn = a
         refresh()
         // nad zamčenou obrazovkou se zavře až po ztmavení
-        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 800)
+        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 500)
     }
 
     private fun closeFromAlert() {

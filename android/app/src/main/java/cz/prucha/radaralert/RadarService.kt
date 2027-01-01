@@ -1455,7 +1455,7 @@ class RadarService : Service() {
             idleCount += 1
             if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
             val quiet = System.currentTimeMillis() - lastHit
-            if (alert && quiet > 2000L) setAlert(false)
+            if (alert && quiet > prefs.getInt("alertMs", 1000)) setAlert(false)
             if (closest <= 20 && quiet > 3500L) {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl

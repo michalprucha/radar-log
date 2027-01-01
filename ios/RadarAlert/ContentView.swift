@@ -100,7 +100,7 @@ struct ContentView: View {
             if radar.alert {
                 AlertScreen()
                     .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.35)),
-                                            removal: .opacity.animation(.easeOut(duration: 0.7))))
+                                            removal: .opacity.animation(.easeOut(duration: 0.4))))
                     .zIndex(1)
             }
         }

@@ -912,7 +912,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             idleCount += 1
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
             let quiet = Date().timeIntervalSince(lastHit)
-            if alert && quiet > 2 { alert = false }
+            if alert && quiet > Double(UserDefaults.standard.object(forKey: "alertMs") as? Int ?? 1000) / 1000 { alert = false }
             if closest <= 20 && quiet > 3.5 {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
