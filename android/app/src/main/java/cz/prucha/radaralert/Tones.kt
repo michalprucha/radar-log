@@ -76,10 +76,10 @@ object Tones {
         15 -> s((if ((t / 0.08).toInt() % 2 == 1) 2300.0 else 1500.0) * t)
         16 -> triangle(t)
         17 -> {
-            // tichý klesající dvojtón: poslední auto zmizelo z radaru
+            // klesající dvojtón: poslední auto zmizelo z radaru
             val g = if (t < 0.18) t else t - 0.18
             val on = if (t < 0.18) 0.14 else 0.18
-            if (g >= on) 0.0 else 0.55 * min(1.0, min(g, on - g) / 0.012) * s((if (t < 0.18) 1200.0 else 800.0) * g)
+            if (g >= on) 0.0 else min(1.0, min(g, on - g) / 0.012) * s((if (t < 0.18) 1200.0 else 800.0) * g)
         }
         else -> {
             val ts = 0.22

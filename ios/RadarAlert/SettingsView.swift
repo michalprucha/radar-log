@@ -27,11 +27,12 @@ struct ToneView: View {
     @EnvironmentObject var radar: RadarManager
     let title: String
     @Binding var sel: Int
+    var volume: Float = 1
     var body: some View {
         List {
             Section(footer: Text("Klepnutím zvuk vybereš a přehraješ.")) {
                 ForEach(0..<RadarManager.toneNames.count, id: \.self) { i in
-                    Button { sel = i; radar.testSound(i) } label: {
+                    Button { sel = i; radar.testSound(i, volume: volume) } label: {
                         HStack {
                             Text(RadarManager.toneNames[i]).foregroundColor(.primary)
                             Spacer()
@@ -60,8 +61,8 @@ struct SettingsView: View {
         return "\(d?["CFBundleShortVersionString"] as? String ?? "?") (\(d?["CFBundleVersion"] as? String ?? "?"))"
     }
 
-    private func tone(_ t: String, _ sym: String, _ c: Color, _ sel: Binding<Int>) -> some View {
-        NavigationLink { ToneView(title: t, sel: sel) } label: {
+    private func tone(_ t: String, _ sym: String, _ c: Color, _ sel: Binding<Int>, volume: Float = 1) -> some View {
+        NavigationLink { ToneView(title: t, sel: sel, volume: volume) } label: {
             HStack {
                 RowLabel(title: t, symbol: sym, color: c)
                 Spacer()
@@ -73,6 +74,8 @@ struct SettingsView: View {
 
     @AppStorage("planCmp") private var planCmp = true
     @AppStorage("clearTone") private var clearTone = false
+    @AppStorage("clearToneKind") private var clearKind = 17
+    @AppStorage("clearVol") private var clearVol = 50
     var body: some View {
         NavigationStack {
             List {
@@ -87,6 +90,13 @@ struct SettingsView: View {
                     tone("Připojení", "link", Tile.green, $radar.toneConnect)
                     tone("Odpojení", "xmark", Tile.gray, $radar.toneDisconnect)
                     Toggle(isOn: $clearTone) { RowLabel(title: "Tón po projetí", symbol: "arrow.down.right.circle.fill", color: Tile.green) }
+                    if clearTone {
+                        tone("Zvuk po projetí", "music.note", Tile.green, $clearKind, volume: Float(clearVol) / 100)
+                        Picker(selection: $clearVol) {
+                            ForEach([25, 50, 75, 100], id: \.self) { Text("\($0) %").tag($0) }
+                        } label: { RowLabel(title: "Hlasitost po projetí", symbol: "speaker.wave.2.fill", color: Tile.green) }
+                        .onChange(of: clearVol) { radar.testSound(clearKind, volume: Float($0) / 100) }
+                    }
                 }
                 Section("Jízda") {
                     Picker(selection: $trip.startView) {

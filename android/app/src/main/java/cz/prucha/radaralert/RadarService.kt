@@ -316,7 +316,7 @@ class RadarService : Service() {
             "tripStart" -> tripStart()
             "tripStop" -> tripStop()
             "gps" -> updateGps()
-            "test" -> playTone(intent.getIntExtra("tone", 0), false)
+            "test" -> playTone(intent.getIntExtra("tone", 0), false, intent.getFloatExtra("vol", 1f))
             else -> {
                 val mac = prefs.getString("mac", null)
                 if (mac != null && gatt == null) connect(mac)
@@ -728,7 +728,7 @@ class RadarService : Service() {
     }
 
     // ---------- sound ----------
-    private fun playTone(k: Int, vib: Boolean) {
+    private fun playTone(k: Int, vib: Boolean, vol: Float = 1f) {
         try {
             val pcm = pcmCache.getOrPut(k) { Tones.pcm(k) }
             track?.release()
@@ -748,6 +748,7 @@ class RadarService : Service() {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
             t.write(pcm, 0, pcm.size)
+            t.setVolume(vol)
             t.play()
             track = t
             toneUntil = android.os.SystemClock.elapsedRealtime() + pcm.size * 1000L / Tones.RATE
@@ -1458,7 +1459,7 @@ class RadarService : Service() {
             if (closest <= 20 && quiet > 3500L) {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
-                if (quiet < 10000L && prefs.getBoolean("clearTone", false)) playTone(17, false)
+                if (quiet < 10000L && prefs.getBoolean("clearTone", false)) playTone(prefs.getInt("clearToneKind", 17), false, prefs.getInt("clearVol", 50) / 100f)
             }
             if (episode && quiet > prefs.getInt("holdSec", 10) * 1000L) {
                 episode = false

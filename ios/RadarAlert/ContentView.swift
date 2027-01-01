@@ -97,8 +97,14 @@ struct ContentView: View {
     private func guarded<V: View>(_ v: V) -> some View {
         ZStack {
             v
-            if radar.alert { AlertScreen() }
+            if radar.alert {
+                AlertScreen()
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.35)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.7))))
+                    .zIndex(1)
+            }
         }
+        .animation(.easeInOut(duration: 0.35), value: radar.alert)
     }
 
     private var tabs: some View {

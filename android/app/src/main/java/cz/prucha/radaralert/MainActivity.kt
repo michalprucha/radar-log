@@ -1690,6 +1690,19 @@ class MainActivity : Activity(), UiListener {
         window.navigationBarColor = if (red) P.alertNav else if (tabsOn) P.c else P.bg
     }
 
+    private var alertShown = false
+
+    /** Červená obrazovka se postupně rozsvítí a postupně ztmavne. */
+    private fun fadeAlert(show: Boolean) {
+        if (show == alertShown) return
+        alertShown = show
+        alertPage.animate().cancel()
+        if (show) {
+            if (alertPage.visibility != View.VISIBLE) { alertPage.alpha = 0f; alertPage.visibility = View.VISIBLE }
+            alertPage.animate().alpha(1f).setDuration(350).start()
+        } else alertPage.animate().alpha(0f).setDuration(700).withEndAction { alertPage.visibility = View.GONE }.start()
+    }
+
     private fun applyMode() {
         RadarService.displayWanted = started && (mode == 1 || mode == 3 || homeOpen)
         RadarService.instance?.updateGps()
@@ -1699,7 +1712,7 @@ class MainActivity : Activity(), UiListener {
         tachoSv.visibility = if (mode == 1 && !red) View.VISIBLE else View.GONE
         tripsSv.visibility = if (mode == 2 && !red) View.VISIBLE else View.GONE
         mapPage.visibility = if (mode == 3) View.VISIBLE else View.GONE
-        alertPage.visibility = if (red) View.VISIBLE else View.GONE
+        fadeAlert(red)
         if (mode == 3) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
         navBar.setBackgroundColor(if (red) P.alertNav else P.c)
         for (t in tabs) {
@@ -2492,10 +2505,10 @@ class MainActivity : Activity(), UiListener {
         return r
     }
 
-    private fun toneRow(ic: Int, label: String, key: String, def: Int): Row {
+    private fun toneRow(ic: Int, label: String, key: String, def: Int, vol: () -> Float = { 1f }): Row {
         val names = Tones.names.toTypedArray()
         val cur = { prefs.getInt(key, def).coerceIn(0, names.size - 1) }
-        val play = { send("test") { it.putExtra("tone", cur()) } }
+        val play = { send("test") { it.putExtra("tone", cur()); it.putExtra("vol", vol()) } }
         return pickRow(ic, label, names, cur, { prefs.edit().putInt(key, it).apply(); play() }, iconBtn(R.drawable.i_play, "Vyzkoušet zvuk $label", P.p) { play() })
     }
 
@@ -2527,6 +2540,11 @@ class MainActivity : Activity(), UiListener {
             toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
             toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
             switchRow(R.drawable.i_bell, "Tón po projetí", "Když auto zmizí z radaru. Neznamená volno.", "clearTone", false),
+            toneRow(R.drawable.i_bell, "Zvuk po projetí", "clearToneKind", 17) { prefs.getInt("clearVol", 50) / 100f },
+            pickRow(R.drawable.i_bell, "Hlasitost po projetí", arrayOf("25 %", "50 %", "75 %", "100 %"), { (prefs.getInt("clearVol", 50) / 25 - 1).coerceIn(0, 3) }, {
+                prefs.edit().putInt("clearVol", (it + 1) * 25).apply()
+                send("test") { i -> i.putExtra("tone", prefs.getInt("clearToneKind", 17)); i.putExtra("vol", (it + 1) / 4f) }
+            }),
             row(R.drawable.i_bell, "Poplach přes celou obrazovku", "Oprávnění v systému") { openFsSettings() }
         ), lp())
         c.addView(section("Jízda"))
@@ -2664,6 +2682,8 @@ class MainActivity : Activity(), UiListener {
         tripsSv = buildTrips()
         mapPage = buildMap()
         alertPage = buildAlert()
+        alertPage.visibility = View.GONE
+        alertShown = false
         navBar = buildNav()
         settingsSv = buildSettings()
         logSv = buildLog()
@@ -3080,7 +3100,12 @@ class MainActivity : Activity(), UiListener {
     override fun onAlert(a: Boolean) {
         alertOn = a
         refresh()
-        if (!a && shownFromAlert) {
+        // nad zamčenou obrazovkou se zavře až po ztmavení
+        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 800)
+    }
+
+    private fun closeFromAlert() {
+        if (shownFromAlert) {
             shownFromAlert = false
             val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
             if (Build.VERSION.SDK_INT >= 27) {

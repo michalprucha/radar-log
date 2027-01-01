@@ -247,18 +247,19 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         return p
     }
 
-    private func play(_ k: Int, vibrate: Bool) {
+    private func play(_ k: Int, vibrate: Bool, volume: Float = 1) {
         activateAudio()
         let p = player(for: k)
         p?.currentTime = 0
+        p?.volume = volume
         p?.play()
         if vibrate { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
     }
 
     var soundPlaying: Bool { players.values.contains { $0.isPlaying } }
 
-    func testSound(_ k: Int) {
-        play(k, vibrate: false)
+    func testSound(_ k: Int, volume: Float = 1) {
+        play(k, vibrate: false, volume: volume)
     }
 
     private static let durs: [Double] = [0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
@@ -317,13 +318,13 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         case 15: return sn((Int(t / 0.08) % 2 == 1 ? 2300.0 : 1500.0) * t)
         case 16: return triangle(t)
         case 17:
-            // tichý klesající dvojtón: poslední auto zmizelo z radaru
+            // klesající dvojtón: poslední auto zmizelo z radaru
             let first = t < 0.18
             let g = first ? t : t - 0.18
             let on = first ? 0.14 : 0.18
             if g >= on { return 0 }
             let env: Double = min(1.0, min(g, on - g) / 0.012)
-            return 0.55 * env * sn((first ? 1200.0 : 800.0) * g)
+            return env * sn((first ? 1200.0 : 800.0) * g)
         default:
             let ts = 0.22
             return t < ts ? sn(1000.0 * t) : sn(1000.0 * ts + 1500.0 * (t - ts))
@@ -915,7 +916,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             if closest <= 20 && quiet > 3.5 {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
-                if quiet < 10 && UserDefaults.standard.bool(forKey: "clearTone") { play(17, vibrate: false) }
+                if quiet < 10 && UserDefaults.standard.bool(forKey: "clearTone") { let d = UserDefaults.standard
+                    play(d.object(forKey: "clearToneKind") as? Int ?? 17, vibrate: false, volume: Float(d.object(forKey: "clearVol") as? Int ?? 50) / 100) }
             }
             if episode && quiet > holdSeconds {
                 episode = false
