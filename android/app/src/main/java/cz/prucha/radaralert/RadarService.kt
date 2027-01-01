@@ -74,6 +74,7 @@ class RadarService : Service() {
         var modeStep = 0
         var modeSteps = 0
         var carCount = 0
+        var replaying = false
         var carDist = -1
         var carDists = IntArray(0)      // všechna auta, nejbližší první
         var carSpeed = -1
@@ -307,6 +308,8 @@ class RadarService : Service() {
                 if (mac != null) connect(mac)
             }
             "disconnect" -> disconnectUser()
+            "replay" -> replay(intent.getStringExtra("log") ?: "")
+            "replayStop" -> stopReplay()
             "quit" -> quitAll()
             "restart" -> restartStream()
             "tripStart" -> tripStart()
@@ -1026,14 +1029,14 @@ class RadarService : Service() {
             @Suppress("DEPRECATION")
             val v = c.value ?: return
             val copy = v.copyOf()
-            main.post { handle(copy) }
+            main.post { stopReplay(); handle(copy) }
         }
 
         override fun onCharacteristicChanged(
             g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray
         ) {
             val copy = value.copyOf()
-            main.post { handle(copy) }
+            main.post { stopReplay(); handle(copy) }
         }
     }
 
@@ -1319,6 +1322,63 @@ class RadarService : Service() {
         main.postDelayed({ runSteps(steps, i + 1) }, 150)
     }
 
+    // ---------- přehrání záznamu ----------
+    private var replayTick: Runnable? = null
+
+    /** Pošle rámce ze záznamu do stejného zpracování jako z radaru, se stejným časováním. */
+    private fun replay(text: String) {
+        fun toast(s: String) = android.widget.Toast.makeText(applicationContext, s, android.widget.Toast.LENGTH_LONG).show()
+        if (linked) { toast("Nejdřív odpoj radar, pak záznam přehraju."); return }
+        stopReplay()
+        val hold = prefs.getInt("holdSec", 10) * 1000L
+        val time = Regex("""(\d\d):(\d\d):(\d\d)\.(\d{3})""")
+        val frame = Regex("""57 09 00 30(?: [0-9a-fA-F]{2}){7}""")
+        val ev = ArrayList<Pair<Long, ByteArray?>>()
+        var shift = 0L
+        for (line in text.lines()) {
+            val m = time.find(line) ?: continue
+            val f = frame.find(line)?.value?.split(" ")?.map { it.toInt(16).toByte() }?.toByteArray()
+            if (f == null && (ev.isEmpty() || !(line.contains("klid") || line.contains("konec detekce")))) continue
+            val (h, mi, s, ms) = m.destructured
+            var t = ((h.toLong() * 60 + mi.toLong()) * 60 + s.toLong()) * 1000 + ms.toLong() - shift
+            // dlouhé ticho mezi auty se zkrátí
+            val last = ev.lastOrNull()?.first
+            if (last != null && t - last > hold + 3000) { shift += t - last - hold - 3000; t = last + hold + 3000 }
+            ev.add(t to f)
+        }
+        if (ev.isEmpty()) { toast("Ve schránce není žádný záznam z radaru."); return }
+        val idle = byteArrayOf(0x57, 0x09, 0x00, 0x30, 0, 0, 0, 0, 0, 0, 0)
+        val began = android.os.SystemClock.elapsedRealtime()
+        var i = 0
+        episode = false
+        lastHex = ""
+        replaying = true
+        log("přehrávání záznamu")
+        val r = object : Runnable {
+            override fun run() {
+                val t = ev[0].first + android.os.SystemClock.elapsedRealtime() - began
+                while (i + 1 < ev.size && ev[i + 1].first <= t) i++
+                val f = ev[i].second
+                handle(if (f == null || t - ev[i].first > 1000) idle else f)
+                if (t > ev.last().first + hold + 2000) stopReplay() else main.postDelayed(this, 125)
+            }
+        }
+        replayTick = r
+        r.run()
+    }
+
+    private fun stopReplay() {
+        val r = replayTick ?: return
+        main.removeCallbacks(r)
+        replayTick = null
+        replaying = false
+        clearCars()
+        setAlert(false)
+        episode = false
+        lastHex = ""
+        log("konec přehrávání")
+    }
+
     // ---------- data ----------
     private fun handle(bytes: ByteArray) {
         val h = hex(bytes)
@@ -1368,7 +1428,7 @@ class RadarService : Service() {
                 lastHex = h
             }
             val first = !episode
-            if (first && Trip.active) Trip.warns += 1
+            if (first && Trip.active && !replaying) Trip.warns += 1
             episode = true
             if (!alert) setAlert(true)
             val unitsNow = if (carCount == 1) bytes[6].toInt() and 0xff else -1

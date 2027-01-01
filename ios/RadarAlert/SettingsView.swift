@@ -141,6 +141,7 @@ struct SettingsView: View {
 struct LogView: View {
     @EnvironmentObject var radar: RadarManager
     @State private var copied = false
+    @State private var replayError: String? = nil
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -152,6 +153,12 @@ struct LogView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }
                     .buttonStyle(PillStyle.primary)
+                Button(radar.replaying ? "Zastavit přehrávání" : "Přehrát záznam ze schránky") {
+                    if radar.replaying { radar.stopReplay() }
+                    else { replayError = radar.replay(UIPasteboard.general.string ?? "") }
+                }
+                .buttonStyle(PillStyle.gray)
+                if let e = replayError { Text(e).font(.footnote).foregroundColor(TH.warn) }
                 if FileManager.default.fileExists(atPath: TripManager.altLogFile.path) {
                     ShareLink("Poslat záznam výšky", item: TripManager.altLogFile)
                 }

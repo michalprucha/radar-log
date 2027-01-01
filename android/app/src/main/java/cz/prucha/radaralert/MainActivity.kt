@@ -2581,6 +2581,22 @@ class MainActivity : Activity(), UiListener {
         cp.text = "Kopírovat záznam"
         cp.setOnClickListener { copyLog() }
         c.addView(cp, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(12) })
+        val rp = MBtn(this).style(P.p, P.op, R.drawable.i_rep)
+        rp.text = "Přehrát záznam ze schránky"
+        rp.setOnClickListener {
+            if (RadarService.replaying) { send("replayStop"); rp.text = "Přehrát záznam ze schránky" }
+            else {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val txt = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                send("replay") { it.putExtra("log", txt) }
+                rp.postDelayed({ if (RadarService.replaying) { setMode(0); showScreen(0) } }, 300)
+            }
+        }
+        rp.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { rp.text = if (RadarService.replaying) "Zastavit přehrávání" else "Přehrát záznam ze schránky" }
+            override fun onViewDetachedFromWindow(v: View) {}
+        })
+        c.addView(rp, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(8) })
         logTv = tv("", 11f, MUTED)
         logTv.typeface = Typeface.MONOSPACE
         logTv.setTextIsSelectable(true)

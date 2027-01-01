@@ -78,6 +78,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var modeToken = 0
     @Published var noData = false
     @Published var carCount = 0
+    @Published var replaying = false
+    private var replayTimer: Timer?
     @Published var carDist = -1
     @Published var carSpeed = -1
     @Published var carEta = -1
@@ -622,7 +624,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             }
             return
         }
-        handle([UInt8](d))
+        stopReplay(); handle([UInt8](d))
     }
 
     // radar drží seznam zapnutých režimů jako bitovou masku (57 0b 00 -> 57 0b 00 MM, bit n = režim n)
@@ -777,6 +779,56 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         }
     }
 
+    // MARK: přehrání záznamu
+    /// Pošle rámce ze záznamu do stejného zpracování jako z radaru, se stejným časováním. Vrací chybu.
+    func replay(_ text: String) -> String? {
+        if linked { return "Nejdřív odpoj radar, pak záznam přehraju." }
+        stopReplay()
+        var ev: [(t: Double, f: [UInt8]?)] = []
+        var shift = 0.0
+        for line in text.split(whereSeparator: \.isNewline).map(String.init) {
+            guard let tr = line.range(of: #"\d\d:\d\d:\d\d\.\d{3}"#, options: .regularExpression) else { continue }
+            let f = line.range(of: #"57 09 00 30( [0-9a-fA-F]{2}){7}"#, options: .regularExpression)
+                .map { line[$0].split(separator: " ").compactMap { UInt8($0, radix: 16) } }
+            if f == nil && (ev.isEmpty || !(line.contains("klid") || line.contains("konec detekce"))) { continue }
+            let p = line[tr].split(separator: ":").compactMap { Double($0) }
+            if p.count != 3 { continue }
+            var t = p[0] * 3600 + p[1] * 60 + p[2] - shift
+            // dlouhé ticho mezi auty se zkrátí
+            if let last = ev.last?.t, t - last > holdSeconds + 3 { shift += t - last - holdSeconds - 3; t = last + holdSeconds + 3 }
+            ev.append((t, f))
+        }
+        guard let first = ev.first?.t, let end = ev.last?.t else { return "Ve schránce není žádný záznam z radaru." }
+        let idle: [UInt8] = [0x57, 0x09, 0, 0x30, 0, 0, 0, 0, 0, 0, 0]
+        let began = Date()
+        var i = 0
+        episode = false
+        lastHex = ""
+        replaying = true
+        log("přehrávání záznamu")
+        replayTimer = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let t = first + Date().timeIntervalSince(began)
+            while i + 1 < ev.count && ev[i + 1].t <= t { i += 1 }
+            let f = t - ev[i].t > 1 ? nil : ev[i].f
+            self.handle(f ?? idle)
+            if t > end + self.holdSeconds + 2 { self.stopReplay() }
+        }
+        return nil
+    }
+
+    func stopReplay() {
+        guard replayTimer != nil else { return }
+        replayTimer?.invalidate()
+        replayTimer = nil
+        replaying = false
+        clearCars()
+        alert = false
+        episode = false
+        lastHex = ""
+        log("konec přehrávání")
+    }
+
     private func handle(_ b: [UInt8]) {
         let h = hex(b)
         packets += 1
@@ -816,8 +868,10 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             let first = !episode
             if first {
                 episode = true
-                episodes += 1
-                NotificationCenter.default.post(name: .radarAlertStarted, object: nil)
+                if !replaying {
+                    episodes += 1
+                    NotificationCenter.default.post(name: .radarAlertStarted, object: nil)
+                }
             }
             if !alert { alert = true }
             let unitsNow = carCount == 1 ? Int(b[6]) : -1
