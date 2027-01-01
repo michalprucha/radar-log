@@ -40,7 +40,7 @@ var follow=true,hasPos=false;
 var cone='<svg class="cone" viewBox="0 0 64 64"><path d="M32 32 L14 3 A38 38 0 0 1 50 3 Z" fill="#0B5FB0" fill-opacity=".28"/></svg>';
 var me=L.marker([0,0],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[64,64],iconAnchor:[32,32],html:'<div class="me">'+cone+'<div class="dot"></div></div>'})});
 var trail=L.polyline([],{color:'#3DDC97',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(map);
-var car=null;
+var car=[];
 function setF(v){follow=v;if(window.Host)Host.follow(v)}
 map.on('dragstart',function(){endGo();ovEnd();setF(false)});
 /* Navigace: zoom podle rychlosti a odbočky, poloha posunutá proti směru jízdy. Ruční zoom má přednost. */
@@ -109,10 +109,12 @@ function ch(p,n){for(var k=0;k<n;k++){if(p.length<3)return p;var q=[p[0]];for(va
 function sm(p){if(p.length<=1500)return ch(p,2);return p.slice(0,p.length-1500).concat(ch(p.slice(-1500),2))}
 function T(a){for(var i=0;i+1<a.length;i+=2)raw.push([a[i],a[i+1]]);trail.setLatLngs(sm(raw))}
 function TC(){raw=[];trail.setLatLngs([])}
-function C(lat,lon){
-  if(lat===null||lat===undefined){if(car){map.removeLayer(car);car=null}return}
-  if(!car)car=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
-  else car.setLatLng([lat,lon]);
+function C(a){
+  var n=a?a.length/2:0;
+  while(car.length>n)map.removeLayer(car.pop());
+  for(var i=0;i<n;i++){var ll=[a[2*i],a[2*i+1]];
+    if(!car[i])car[i]=L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
+    else car[i].setLatLng(ll)}
 }
 function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
 /* domov: značka, čára vzdušnou cestou bez internetu */

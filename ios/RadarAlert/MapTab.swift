@@ -86,13 +86,15 @@ struct MapTab: View {
                       top: sa.top + 110, bottom: sa.bottom + 245)
     }
 
-    private var carCoord: CLLocationCoordinate2D? {
-        guard radar.alert, radar.carCount == 1, radar.carDist >= 0, let c = trip.coord, trip.course >= 0 else { return nil }
+    private var carCoords: [CLLocationCoordinate2D] {
+        guard radar.alert, let c = trip.coord, trip.course >= 0 else { return [] }
         let br = (trip.course + 180) * .pi / 180
-        let d = Double(radar.carDist)
-        let la = c.latitude + d * cos(br) / 111_320
-        let lo = c.longitude + d * sin(br) / (111_320 * cos(c.latitude * .pi / 180))
-        return CLLocationCoordinate2D(latitude: la, longitude: lo)
+        return radar.carDists.map { m -> CLLocationCoordinate2D in
+            let d = Double(m)
+            let la = c.latitude + d * cos(br) / 111_320
+            let lo = c.longitude + d * sin(br) / (111_320 * cos(c.latitude * .pi / 180))
+            return CLLocationCoordinate2D(latitude: la, longitude: lo)
+        }
     }
 
     private func reroute() {
@@ -107,7 +109,7 @@ struct MapTab: View {
         ZStack {
             // mapa žije jen na zobrazené záložce, aby na pozadí nebrala GPS
             if visible {
-                TripMap(trail: trip.trail, trailN: trip.trailN, car: carCoord, recenter: recenter, following: $following,
+                TripMap(trail: trip.trail, trailN: trip.trailN, cars: carCoords, recenter: recenter, following: $following,
                         navPts: nav.pts, navCls: nav.cls, navVersion: nav.version, navDone: nav.done, satellite: satellite, cam: navCam, overview: overview,
                         home: home.pos, homeVersion: home.version, homeFrom: home.guide && !nav.active ? trip.coord : nil,
                         sim: sim.on ? trip.coord : nil)
@@ -331,6 +333,11 @@ struct MapTab: View {
                         Button("\(Int(k))") { sim.kmh = k }.buttonStyle(sim.kmh == k ? PillStyle.primary : PillStyle.gray)
                     }
                 }
+                Button(radar.replaying ? "Zastavit přehrávání radaru" : "Přehrát radar ze schránky") {
+                    if radar.replaying { radar.stopReplay() }
+                    else { navMsg = radar.replay(UIPasteboard.general.string ?? "") }
+                }
+                .buttonStyle(PillStyle.gray)
                 HStack(spacing: 10) {
                     Button(sim.away ? "Zpět na trasu" : "Sjet z trasy") { sim.leave() }.buttonStyle(PillStyle.gray)
                     Button("Ukončit simulaci") { sim.stop() }.buttonStyle(PillStyle.stop)

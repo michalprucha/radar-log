@@ -31,7 +31,7 @@ struct NavCam {
 struct TripMap: UIViewRepresentable {
     var trail: [CLLocationCoordinate2D]
     var trailN: Int
-    var car: CLLocationCoordinate2D?
+    var cars: [CLLocationCoordinate2D] = []
     var recenter: Int
     @Binding var following: Bool
     var navPts: [[Double]] = []
@@ -86,17 +86,15 @@ struct TripMap: UIViewRepresentable {
             }
             c.drawn = trail.count
         }
-        if let cc = car {
-            if let a = c.carPin { a.coordinate = cc }
+        while c.carPins.count > cars.count { m.removeAnnotation(c.carPins.removeLast()) }
+        for (i, cc) in cars.enumerated() {
+            if i < c.carPins.count { c.carPins[i].coordinate = cc }
             else {
                 let a = MKPointAnnotation()
                 a.coordinate = cc
                 m.addAnnotation(a)
-                c.carPin = a
+                c.carPins.append(a)
             }
-        } else if let a = c.carPin {
-            m.removeAnnotation(a)
-            c.carPin = nil
         }
         if c.navV != navVersion {
             c.navV = navVersion
@@ -155,7 +153,7 @@ struct TripMap: UIViewRepresentable {
         var parent: TripMap
         var drawn = -1
         var line: MKPolyline?
-        var carPin: MKPointAnnotation?
+        var carPins: [MKPointAnnotation] = []
         var simPin: MKPointAnnotation?
         var homeV = -1
         var homePin: HomeAnn?

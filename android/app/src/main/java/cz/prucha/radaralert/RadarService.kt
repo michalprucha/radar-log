@@ -152,6 +152,7 @@ class RadarService : Service() {
     private val foundMap = LinkedHashMap<String, String>()
 
     private var lastHit = 0L
+    private var closest = 999      // nejbližší auto od posledního tónu „auto pryč“
     // obrazovka zhasne hned po projetí, zvuk bere vracející se auto jako nové až po holdSec
     private var episode = false
     private var lastBeep = 0L
@@ -1423,6 +1424,7 @@ class RadarService : Service() {
         if (isStatus && bytes[4].toInt() != 0) {
             val now = System.currentTimeMillis()
             lastHit = now
+            closest = minOf(closest, carDists.firstOrNull() ?: 999)
             if (h != lastHex) {
                 log((if (alert) "zmena    " else "DETEKCE  ") + h)
                 lastHex = h
@@ -1453,6 +1455,11 @@ class RadarService : Service() {
             if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
             val quiet = System.currentTimeMillis() - lastHit
             if (alert && quiet > 2000L) setAlert(false)
+            if (closest <= 20 && quiet > 3500L) {
+                closest = 999
+                // po výpadku spojení už tón nedává smysl
+                if (quiet < 10000L && prefs.getBoolean("clearTone", false)) playTone(17, false)
+            }
             if (episode && quiet > prefs.getInt("holdSec", 10) * 1000L) {
                 episode = false
                 lastHex = ""

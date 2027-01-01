@@ -72,6 +72,7 @@ struct SettingsView: View {
     }
 
     @AppStorage("planCmp") private var planCmp = true
+    @AppStorage("clearTone") private var clearTone = false
     var body: some View {
         NavigationStack {
             List {
@@ -85,6 +86,7 @@ struct SettingsView: View {
                     } label: { RowLabel(title: "Pauza před novým zvukem", symbol: "timer", color: Tile.blue) }
                     tone("Připojení", "link", Tile.green, $radar.toneConnect)
                     tone("Odpojení", "xmark", Tile.gray, $radar.toneDisconnect)
+                    Toggle(isOn: $clearTone) { RowLabel(title: "Tón po projetí", symbol: "arrow.down.right.circle.fill", color: Tile.green) }
                 }
                 Section("Jízda") {
                     Picker(selection: $trip.startView) {

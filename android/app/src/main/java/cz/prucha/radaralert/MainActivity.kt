@@ -126,6 +126,7 @@ class MainActivity : Activity(), UiListener {
     private var cmpShown = ""
     private val navStats = ArrayList<TextView>()
     private lateinit var simRow: LinearLayout
+    private lateinit var simReplay: TextView
     private lateinit var simAway: TextView
     private val simChips = ArrayList<TextView>()
     private lateinit var mapTripBtn: MBtn
@@ -177,6 +178,12 @@ class MainActivity : Activity(), UiListener {
         val l = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         l.topMargin = dp(top)
         return l
+    }
+
+    private fun replayClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val txt = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+        send("replay") { it.putExtra("log", txt) }
     }
 
     private fun send(action: String, extra: (Intent) -> Unit = {}) {
@@ -1907,6 +1914,7 @@ class MainActivity : Activity(), UiListener {
             showCompare()
             navStats[3].text = Trip.altText()
             simRow.visibility = if (NavSim.on) View.VISIBLE else View.GONE
+            simReplay.visibility = simRow.visibility
             mapTripBtn.visibility = if (NavSim.on) View.GONE else View.VISIBLE
             if (NavSim.on) {
                 planBtn.text = "Ukončit simulaci"
@@ -1914,6 +1922,8 @@ class MainActivity : Activity(), UiListener {
                 for ((i, b) in simChips.withIndex()) b.background = bg(if (NavSim.kmh == listOf(15.0, 25.0, 50.0, 100.0)[i]) P.pc else P.sc, 20)
                 simAway.text = if (NavSim.away) "Zpět na trasu" else "Sjet z trasy"
                 simAway.background = bg(P.sc, 20)
+                simReplay.text = if (RadarService.replaying) "Zastavit přehrávání radaru" else "Přehrát radar ze schránky"
+                simReplay.background = bg(P.sc, 20)
             }
             navIv.scaleX = 1f
             if (Nav.rerouting) {
@@ -1993,12 +2003,15 @@ class MainActivity : Activity(), UiListener {
             w.evaluateJavascript(sb.toString(), null)
             mapSent = t.size
         }
-        if (alertOn && n == 1 && RadarService.carDist >= 0 && pos && Trip.bearing >= 0f) {
+        val cars = RadarService.carDists
+        if (alertOn && cars.isNotEmpty() && pos && Trip.bearing >= 0f) {
             val br = Math.toRadians(Trip.bearing + 180.0)
-            val d = RadarService.carDist.toDouble()
-            val la = Trip.lat + d * Math.cos(br) / 111320.0
-            val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
-            w.evaluateJavascript("C($la,$lo)", null)
+            val all = cars.joinToString(",") { d ->
+                val la = Trip.lat + d * Math.cos(br) / 111320.0
+                val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
+                "$la,$lo"
+            }
+            w.evaluateJavascript("C([$all])", null)
         } else w.evaluateJavascript("C()", null)
     }
 
@@ -2433,6 +2446,8 @@ class MainActivity : Activity(), UiListener {
         simAway = chip("Sjet z trasy") { NavSim.leave() }
         simRow.addView(simAway, LinearLayout.LayoutParams(0, WC, 2f))
         navBox.addView(simRow, lp(8))
+        simReplay = chip("Přehrát radar ze schránky") { if (RadarService.replaying) send("replayStop") else replayClipboard() }
+        navBox.addView(simReplay, lp(8))
         inn.addView(navBox, lp())
         val br = LinearLayout(this)
         mapTripBtn = MBtn(this)
@@ -2484,9 +2499,9 @@ class MainActivity : Activity(), UiListener {
         return pickRow(ic, label, names, cur, { prefs.edit().putInt(key, it).apply(); play() }, iconBtn(R.drawable.i_play, "Vyzkoušet zvuk $label", P.p) { play() })
     }
 
-    private fun switchRow(ic: Int, title: String, sub: String, key: String, after: () -> Unit = {}): Row {
+    private fun switchRow(ic: Int, title: String, sub: String, key: String, def: Boolean = true, after: () -> Unit = {}): Row {
         val s = MSwitch(this, P)
-        s.on = prefs.getBoolean(key, true)
+        s.on = prefs.getBoolean(key, def)
         val r = row(ic, title, sub, s) {}
         fun say() { r.box.contentDescription = title + ", " + if (s.on) "zapnuto" else "vypnuto" }
         say()
@@ -2511,6 +2526,7 @@ class MainActivity : Activity(), UiListener {
             pickRow(R.drawable.i_clock, "Pauza před novým zvukem", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
             toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
             toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
+            switchRow(R.drawable.i_bell, "Tón po projetí", "Když auto zmizí z radaru. Neznamená volno.", "clearTone", false),
             row(R.drawable.i_bell, "Poplach přes celou obrazovku", "Oprávnění v systému") { openFsSettings() }
         ), lp())
         c.addView(section("Jízda"))
@@ -2586,9 +2602,7 @@ class MainActivity : Activity(), UiListener {
         rp.setOnClickListener {
             if (RadarService.replaying) { send("replayStop"); rp.text = "Přehrát záznam ze schránky" }
             else {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val txt = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
-                send("replay") { it.putExtra("log", txt) }
+                replayClipboard()
                 rp.postDelayed({ if (RadarService.replaying) { setMode(0); showScreen(0) } }, 300)
             }
         }

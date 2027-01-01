@@ -31,7 +31,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
                             "Krátké pípnutí", "Stoupající tón", "Klesající tón",
                             "Mírné pípání", "Rychlá čtyři pípnutí", "Střídavé pípání",
                             "Sonar", "Klakson", "Stoupající trojtón", "Zvonek",
-                            "Pulzující bzučák", "Couvání", "Kulatý bzučák"]
+                            "Pulzující bzučák", "Couvání", "Kulatý bzučák", "Auto pryč"]
     @Published var tone: Int = RadarManager.saved("tone", 0) {
         didSet { UserDefaults.standard.set(tone, forKey: "tone") }
     }
@@ -212,6 +212,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private var c02: CBCharacteristic?
     private var c03: CBCharacteristic?
     private var lastHit = Date.distantPast
+    private var closest = 999      // nejbližší auto od posledního tónu „auto pryč“
     private var lastNotif = Date.distantPast
     private var lastBeep = Date.distantPast
     private var players: [Int: AVAudioPlayer] = [:]
@@ -262,7 +263,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     private static let durs: [Double] = [0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
                                          0.44, 0.43, 0.44, 0.7, 0.5, 0.42, 0.9,
-                                         0.6, 0.64, 0.45]
+                                         0.6, 0.64, 0.45, 0.36]
 
     private static func sn(_ x: Double) -> Double { sin(2.0 * Double.pi * x) }
 
@@ -315,6 +316,14 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         case 14: return sn(800.0 * t) * (0.55 + 0.45 * sn(12.0 * t))
         case 15: return sn((Int(t / 0.08) % 2 == 1 ? 2300.0 : 1500.0) * t)
         case 16: return triangle(t)
+        case 17:
+            // tichý klesající dvojtón: poslední auto zmizelo z radaru
+            let first = t < 0.18
+            let g = first ? t : t - 0.18
+            let on = first ? 0.14 : 0.18
+            if g >= on { return 0 }
+            let env: Double = min(1.0, min(g, on - g) / 0.012)
+            return 0.55 * env * sn((first ? 1200.0 : 800.0) * g)
         default:
             let ts = 0.22
             return t < ts ? sn(1000.0 * t) : sn(1000.0 * ts + 1500.0 * (t - ts))
@@ -870,6 +879,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if isStatus && b[4] > 0 {
             let now = Date()
             lastHit = now
+            closest = min(closest, carDists.first ?? 999)
             if h != lastHex {
                 log((alert ? "zmena    " : "DETEKCE  ") + h)
                 lastHex = h
@@ -902,6 +912,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
             let quiet = Date().timeIntervalSince(lastHit)
             if alert && quiet > 2 { alert = false }
+            if closest <= 20 && quiet > 3.5 {
+                closest = 999
+                // po výpadku spojení už tón nedává smysl
+                if quiet < 10 && UserDefaults.standard.bool(forKey: "clearTone") { play(17, vibrate: false) }
+            }
             if episode && quiet > holdSeconds {
                 episode = false
                 lastHex = ""

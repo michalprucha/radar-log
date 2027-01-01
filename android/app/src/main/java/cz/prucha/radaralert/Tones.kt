@@ -12,13 +12,13 @@ object Tones {
         "Krátké pípnutí", "Stoupající tón", "Klesající tón",
         "Mírné pípání", "Rychlá čtyři pípnutí", "Střídavé pípání",
         "Sonar", "Klakson", "Stoupající trojtón", "Zvonek",
-        "Pulzující bzučák", "Couvání", "Kulatý bzučák"
+        "Pulzující bzučák", "Couvání", "Kulatý bzučák", "Auto pryč"
     )
     const val RATE = 44100
     private val DUR = doubleArrayOf(
         0.45, 0.7, 0.44, 0.45, 0.15, 0.4, 0.4,
         0.44, 0.43, 0.44, 0.7, 0.5, 0.42, 0.9,
-        0.6, 0.64, 0.45
+        0.6, 0.64, 0.45, 0.36
     )
 
     fun duration(k: Int): Double = if (k in DUR.indices) DUR[k] else 0.45
@@ -75,6 +75,12 @@ object Tones {
         14 -> s(800.0 * t) * (0.55 + 0.45 * s(12.0 * t))
         15 -> s((if ((t / 0.08).toInt() % 2 == 1) 2300.0 else 1500.0) * t)
         16 -> triangle(t)
+        17 -> {
+            // tichý klesající dvojtón: poslední auto zmizelo z radaru
+            val g = if (t < 0.18) t else t - 0.18
+            val on = if (t < 0.18) 0.14 else 0.18
+            if (g >= on) 0.0 else 0.55 * min(1.0, min(g, on - g) / 0.012) * s((if (t < 0.18) 1200.0 else 800.0) * g)
+        }
         else -> {
             val ts = 0.22
             if (t < ts) s(1000.0 * t) else s(1000.0 * ts + 1500.0 * (t - ts))
