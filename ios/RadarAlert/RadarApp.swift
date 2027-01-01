@@ -17,6 +17,7 @@ struct RadarApp: App {
                     LiveRadar.shared.bind(radar, trip, nav)
                     nav.suppressVoice = { radar.carCount > 0 }
                     nav.toneBusy = { radar.soundPlaying }
+                    radar.speedKmh = { trip.hasFix ? trip.speed : nil }
                     trip.onFix = { c in
                         nav.speedKmh = trip.speed; nav.update(c.latitude, c.longitude)
                         let rec = trip.active && !trip.simulating

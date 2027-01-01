@@ -771,6 +771,11 @@ class RadarService : Service() {
         }
     }
 
+    /** Podle rychlosti: do 10 km/h poloviční, od 25 km/h plná; bez GPS plná. */
+    private fun alarmVolume(): Float =
+        if (!prefs.getBoolean("speedVol", false) || !Trip.hasFix()) 1f
+        else (0.5f + (Trip.speed - 10f) / 30f).coerceIn(0.5f, 1f)
+
     private fun toneDetect() = prefs.getInt("tone", 0)
     private fun toneConnect() = prefs.getInt("toneConnect", 5)
     private fun toneDisconnect() = prefs.getInt("toneDisconnect", 6)
@@ -1443,7 +1448,7 @@ class RadarService : Service() {
             val doBeep = if (rep == 2 && !first) true else isNew
             if (allow && doBeep && now - lastBeep > gap) {
                 lastBeep = now
-                playTone(toneDetect(), true)
+                playTone(toneDetect(), true, alarmVolume())
             }
             if (ui == null && isNew && now - lastNotif > 4000) {
                 lastNotif = now

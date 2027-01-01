@@ -356,8 +356,17 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         return d
     }
 
+    /// Rychlost v km/h, nil bez čerstvé GPS polohy.
+    var speedKmh: () -> Double? = { nil }
+
+    /// Podle rychlosti: do 10 km/h poloviční, od 25 km/h plná; bez GPS plná.
+    private var alarmVolume: Float {
+        guard UserDefaults.standard.bool(forKey: "speedVol"), let v = speedKmh() else { return 1 }
+        return Float(min(1, max(0.5, 0.5 + (v - 10) / 30)))
+    }
+
     private func alarm() {
-        play(tone, vibrate: true)
+        play(tone, vibrate: true, volume: alarmVolume)
         if UIApplication.shared.applicationState == .active {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }

@@ -2535,6 +2535,7 @@ class MainActivity : Activity(), UiListener {
         c.addView(section("Poplach"))
         c.addView(group(
             toneRow(R.drawable.i_bell, "Auto za tebou", "tone", 0),
+            switchRow(R.drawable.i_bell, "Hlasitost podle rychlosti", "Pomalu tišeji, od 25 km/h naplno", "speedVol", false),
             pickRow(R.drawable.i_rep, "Opakování zvuku", arrayOf("Jen první auto", "Jen nové auto", "Průběžně"), { prefs.getInt("repeatMode", 1).coerceIn(0, 2) }, { prefs.edit().putInt("repeatMode", it).apply() }),
             pickRow(R.drawable.i_clock, "Hlášení po projetí", arrayOf("0,5 s", "1 s", "2 s"), { listOf(500, 1000, 2000).indexOf(prefs.getInt("alertMs", 1000)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("alertMs", listOf(500, 1000, 2000)[it]).apply() }),
             pickRow(R.drawable.i_clock, "Pauza před novým zvukem", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
