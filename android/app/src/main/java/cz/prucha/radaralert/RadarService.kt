@@ -75,6 +75,7 @@ class RadarService : Service() {
         var modeSteps = 0
         var carCount = 0
         var carDist = -1
+        var carDists = IntArray(0)      // všechna auta, nejbližší první
         var carSpeed = -1
         var carEta = -1
         var noData = false
@@ -221,12 +222,20 @@ class RadarService : Service() {
     private fun clearCars() {
         if (carCount != 0 || carSpeed != -1) {
             carCount = 0
+            carDists = IntArray(0)
             carDist = -1
             carSpeed = -1
             carEta = -1
             lastUnits = -1
             ui?.onCars()
         }
+    }
+
+    /** b[4] má 2 bity na cíl, b[6..8] po 6 bitech vzdálenost (jednotka 3,125 m), jako ANT+ radar. */
+    private fun distances(b: ByteArray): IntArray {
+        val r = (b[6].toInt() and 0xff) or ((b[7].toInt() and 0xff) shl 8) or ((b[8].toInt() and 0xff) shl 16)
+        return (0 until 4).filter { (b[4].toInt() shr (2 * it)) and 3 != 0 }
+            .map { Math.round(((r shr (6 * it)) and 63) * 3.125).toInt() }.sorted().toIntArray()
     }
 
     private fun updateCars(b: ByteArray) {
@@ -240,9 +249,10 @@ class RadarService : Service() {
         var s = sp and 0x0f
         if (s == 0) s = (sp shr 4) and 0x0f
         if (s > 0) carSpeed = Math.round(s * 11.5).toInt()
+        carDists = distances(b)
         if (n == 1) {
             val u = b[6].toInt() and 0xff
-            carDist = Math.round(u * 3.2).toInt()
+            carDist = carDists.firstOrNull() ?: -1
             carEta = if (s > 0) Math.round(u.toDouble() / s).toInt() else carEta
         } else {
             carDist = -1

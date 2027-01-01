@@ -240,21 +240,14 @@ struct AlertScreen: View {
                 } else {
                     cell("Aut v dohledu", "\(radar.carCount)", "")
                     line
+                    cell("Nejbližší", radar.carDists.first.map { "\($0)" } ?? "–", "m")
+                    line
                     cell("Nejbližší jede", sp, "km/h")
                 }
-            }
-            if radar.carCount > 1 {
-                Text("Vzdálenost se u více aut nezobrazuje").font(.footnote)
             }
         }
         .padding(.vertical, 18)
         .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(red: 110 / 255, green: 0, blue: 10 / 255).opacity(0.55)))
-    }
-
-    /// Auto se na silnici posouvá podle vzdálenosti (0–140 m).
-    private var near: CGFloat {
-        guard radar.shownCount == 1, radar.shownDist >= 0 else { return 0.7 }
-        return min(1, max(0, CGFloat(radar.shownDist) / 140))
     }
 
     /// Dva pruhy: jezdec vpravo, auto vlevo a s přiblížením se perspektivně zmenšuje.
@@ -263,9 +256,8 @@ struct AlertScreen: View {
             let w = g.size.width, h = max(1, g.size.height)
             let far: CGFloat = 70, wide = min(170, w / 2 - 4)
             let half = { (y: CGFloat) -> CGFloat in far + (wide - far) * y / h }
-            let top = 60 + max(0, h - 152) * near
-            let hw = half(top + 38)
-            let k = min(1, hw * 0.86 / 84)
+            let dists = radar.shownDists
+            let tops = (dists.isEmpty ? [98] : dists).map { 60 + max(0, h - 152) * min(1, CGFloat($0) / 140) }
             ZStack {
                 Path { p in
                     p.move(to: CGPoint(x: w / 2 - far, y: 0))
@@ -283,11 +275,22 @@ struct AlertScreen: View {
                 Circle().fill(Color.white).frame(width: 54, height: 54)
                     .overlay(Image(systemName: "location.north.fill").font(.system(size: 25, weight: .bold)).foregroundColor(TH.alert))
                     .position(x: w / 2 + half(36) / 2, y: 36)
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
-                    .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(TH.alert))
-                    .scaleEffect(k)
-                    .position(x: w / 2 - hw / 2, y: top + 38)
-                    .animation(.easeOut(duration: 0.4), value: near)
+                // nejbližší se kreslí poslední, ať je navrchu
+                ForEach(Array(tops.indices.reversed()), id: \.self) { i in
+                    let top = tops[i]
+                    let hw = half(top + 38)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
+                        .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(TH.alert))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(TH.alert, lineWidth: 3))
+                        .scaleEffect(min(1, hw * 0.86 / 84))
+                        .position(x: w / 2 - hw / 2, y: top + 38)
+                        .animation(.easeOut(duration: 0.4), value: top)
+                    // popisky, které by se překrývaly, se vynechají
+                    if i < dists.count && (i == 0 || top - tops[i - 1] >= 24) {
+                        Text("\(dists[i]) m").font(.title3.bold()).monospacedDigit().foregroundColor(.white)
+                            .position(x: w / 2 + half(top + 38) / 2, y: max(86, top + 38))
+                    }
+                }
             }
         }
         .accessibilityHidden(true)

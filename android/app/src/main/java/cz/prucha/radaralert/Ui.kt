@@ -198,19 +198,22 @@ class HeroView(c: Context) : View(c) {
 /** Silnice s kolem a autem, auto se posouvá podle vzdálenosti (0 až 140 m). */
 class RoadView(c: Context, private val red: Int) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var shown = 0.7f
-    private var target = 0.7f
+    private var meters = IntArray(0)
+    private var shown = floatArrayOf(0.7f)
     private var anim: android.animation.ValueAnimator? = null
-    fun dist(m: Int, many: Boolean) {
-        val t = if (many || m < 0) 0.7f else (m / 140f).coerceIn(0f, 1f)
-        if (t == target) return
-        target = t
+    fun dist(m: IntArray) {
+        if (m.contentEquals(meters)) return
+        meters = m.copyOf()
+        val to = if (m.isEmpty()) floatArrayOf(0.7f) else FloatArray(m.size) { (m[it] / 140f).coerceIn(0f, 1f) }
+        val from = if (shown.size == to.size) shown.copyOf() else to
         anim?.cancel()
-        anim = android.animation.ValueAnimator.ofFloat(shown, t).also {
+        shown = from.copyOf()
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).also {
             it.duration = 400
-            it.addUpdateListener { x -> shown = x.animatedValue as Float; invalidate() }
+            it.addUpdateListener { x -> val f = x.animatedValue as Float; shown = FloatArray(to.size) { i -> from[i] + (to[i] - from[i]) * f }; invalidate() }
             it.start()
         }
+        invalidate()
     }
     override fun onDraw(cv: Canvas) {
         val h = height.toFloat()
@@ -236,10 +239,25 @@ class RoadView(c: Context, private val red: Int) : View(c) {
         cv.drawCircle(me, 38 * k, 28 * k, p)
         HeroView.drawArrow(cv, p, me, 38 * k, k, red)
         // auto jede v levém pruhu a s přiblížením se zmenšuje podle perspektivy
-        val top = 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown
-        val hw = half(top + 41 * k)
-        val c = minOf(k, hw * 0.86f / 88)
-        drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
+        val tops = FloatArray(shown.size) { 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown[it] }
+        // nejbližší se kreslí poslední, ať je navrchu
+        for (i in tops.indices.reversed()) {
+            val top = tops[i]
+            val hw = half(top + 41 * k)
+            val c = minOf(k, hw * 0.86f / 88)
+            p.style = Paint.Style.FILL
+            p.color = red
+            cv.drawRoundRect(RectF(cx - hw / 2 - 47 * c, top - 3 * c, cx - hw / 2 + 47 * c, top + 85 * c), 24 * c, 24 * c, p)
+            drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
+            // popisky, které by se překrývaly, se vynechají
+            if (i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
+                p.color = Color.WHITE
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                p.textSize = 22 * k
+                cv.drawText("${meters[i]} m", cx + half(top + 41 * k) / 2, maxOf(94 * k, top + 49 * k), p)
+            }
+        }
     }
 }
 
@@ -261,10 +279,12 @@ class LaneStrip(c: Context, private val red: Int) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var n = 1
     private var m = -1
-    fun set(count: Int, meters: Int) {
-        if (count == n && meters == m) return
+    private var all = IntArray(0)
+    fun set(count: Int, meters: Int, each: IntArray) {
+        if (count == n && meters == m && each.contentEquals(all)) return
         n = count
         m = meters
+        all = each.copyOf()
         contentDescription = if (n == 1) "Auto za tebou" + (if (m >= 0) " $m metrů" else "") else "Auta za tebou: $n"
         invalidate()
     }
@@ -292,12 +312,11 @@ class LaneStrip(c: Context, private val red: Int) : View(c) {
         val from = 58 * d
         val room = (h - from - 90 * d).coerceAtLeast(0f)
         val k = 0.5f * d
-        if (n > 1) {
-            drawCar(cv, p, cx, from + room * 0.55f, k, Color.WHITE, red)
-            drawCar(cv, p, cx, from + room * 0.55f + 48 * d, k, Color.WHITE, red)
-        } else {
-            val t = if (m < 0) 0.7f else (m / 140f).coerceIn(0f, 1f)
-            drawCar(cv, p, cx, from + room * t, k, Color.WHITE, red)
+        for (i in (if (all.isEmpty()) listOf(0.7f) else all.map { (it / 140f).coerceIn(0f, 1f) }).reversed()) {
+            val y = from + room * i
+            p.color = red
+            cv.drawRoundRect(RectF(cx - 46 * k, y - 2 * k, cx + 46 * k, y + 84 * k), 24 * k, 24 * k, p)
+            drawCar(cv, p, cx, y, k, Color.WHITE, red)
         }
     }
 }

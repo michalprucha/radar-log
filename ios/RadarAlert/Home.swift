@@ -449,16 +449,16 @@ struct LaneStrip: View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
             let room = max(0, h - 150)
-            let t = m < 0 ? 0.7 : min(1, max(0, CGFloat(m) / 140))
+            let dists = radar.shownDists
+            let ts = (dists.isEmpty ? [98] : dists).map { min(1, max(0, CGFloat($0) / 140)) }
             ZStack {
                 Capsule().fill(TH.alert)
                 Circle().fill(Color.white).frame(width: 40, height: 40)
                     .overlay(Image(systemName: "location.north.fill").font(.system(size: 18, weight: .bold)).foregroundColor(TH.alert))
                     .position(x: w / 2, y: 30)
-                if n > 1 {
-                    VStack(spacing: 8) { car; car }.position(x: w / 2, y: 58 + room * 0.55 + 44)
-                } else {
-                    car.position(x: w / 2, y: 58 + room * t + 20).animation(.easeOut(duration: 0.4), value: t)
+                ForEach(Array(ts.indices.reversed()), id: \.self) { i in
+                    car.overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(TH.alert, lineWidth: 2))
+                        .position(x: w / 2, y: 58 + room * ts[i] + 20).animation(.easeOut(duration: 0.4), value: ts[i])
                 }
                 Text(n > 4 ? "\(n) aut" : (n > 1 ? "\(n) auta" : (m >= 0 ? "\(m) m" : "")))
                     .font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundColor(.white)

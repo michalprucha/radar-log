@@ -69,7 +69,6 @@ class MainActivity : Activity(), UiListener {
     private lateinit var strip: LaneStrip
     private lateinit var road: RoadView
     private lateinit var carRow: LinearLayout
-    private lateinit var carNote: TextView
     private val carLabels = ArrayList<TextView>()
     private val carVals = ArrayList<TextView>()
     private val carBoxes = ArrayList<LinearLayout>()
@@ -2263,9 +2262,6 @@ class MainActivity : Activity(), UiListener {
             carRow.addView(b, LinearLayout.LayoutParams(0, WC, 1f).also { if (i > 0) it.leftMargin = dp(4) })
         }
         m.addView(carRow, lp())
-        carNote = tv("Vzdálenost se u více aut nezobrazuje", 14f, Color.WHITE)
-        carNote.gravity = Gravity.CENTER
-        m.addView(carNote, lp(8))
         val u = MBtn(this).style(Color.argb(56, 255, 255, 255), Color.WHITE)
         u.text = "Odemknout telefon"
         u.visibility = View.GONE
@@ -2738,7 +2734,7 @@ class MainActivity : Activity(), UiListener {
     private fun updateStrip() {
         if (!::strip.isInitialized) return
         val n = RadarService.carCount
-        if (n > 0) strip.set(n, RadarService.carDist)
+        if (n > 0) strip.set(n, RadarService.carDist, RadarService.carDists)
         val show = alertOn && (mode == 1 || mode == 3)
         strip.visibility = if (show) View.VISIBLE else View.GONE
         val left = if (show && mode == 1) dp(72) else 0
@@ -2758,11 +2754,10 @@ class MainActivity : Activity(), UiListener {
         val n = RadarService.carCount
         alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
         // po projetí auta zůstane obrazovka 2 s na poslední poloze
-        if (n > 0) road.dist(RadarService.carDist, n != 1)
+        if (n > 0) road.dist(RadarService.carDists)
         updateStrip()
         val show = alertOn && n > 0
         carRow.visibility = if (show) View.VISIBLE else View.GONE
-        carNote.visibility = if (show && n > 1) View.VISIBLE else View.GONE
         if (!show) return
         val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
         if (n == 1) {
@@ -2776,13 +2771,15 @@ class MainActivity : Activity(), UiListener {
         } else {
             carLabels[0].text = "Aut v dohledu"
             carVals[0].text = n.toString()
-            carLabels[1].text = "Nejbližší jede"
-            carVals[1].text = sp
-            carBoxes[2].visibility = View.GONE
+            carLabels[1].text = "Nejbližší"
+            carVals[1].text = RadarService.carDists.firstOrNull()?.let { "$it m" } ?: "–"
+            carLabels[2].text = "Nejbližší jede"
+            carVals[2].text = sp
+            carBoxes[2].visibility = View.VISIBLE
         }
         val w = Color.argb(44, 255, 255, 255)
         carBoxes[0].background = shape(w, 24, 6, 6, 24)
-        carBoxes[1].background = if (n == 1) shape(w, 6) else shape(w, 6, 24, 24, 6)
+        carBoxes[1].background = shape(w, 6)
         carBoxes[2].background = shape(w, 6, 24, 24, 6)
     }
 

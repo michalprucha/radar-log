@@ -87,10 +87,19 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private(set) var episodes = 0
     private(set) var shownCount = 1
     private(set) var shownDist = -1
+    private(set) var shownDists: [Int] = []
+    @Published var carDists: [Int] = []      // všechna auta, nejbližší první
+
+    /// b[4] má 2 bity na cíl, b[6...8] po 6 bitech vzdálenost (jednotka 3,125 m), jako ANT+ radar.
+    private static func distances(_ b: [UInt8]) -> [Int] {
+        let r = Int(b[6]) | Int(b[7]) << 8 | Int(b[8]) << 16
+        return (0..<4).filter { (Int(b[4]) >> (2 * $0)) & 3 != 0 }
+            .map { Int((Double((r >> (6 * $0)) & 63) * 3.125).rounded()) }.sorted()
+    }
 
     private func clearCars() {
         if carCount != 0 || carSpeed != -1 {
-            carCount = 0; carDist = -1; carSpeed = -1; carEta = -1; lastUnits = -1
+            carCount = 0; carDists = []; carDist = -1; carSpeed = -1; carEta = -1; lastUnits = -1
         }
     }
 
@@ -104,7 +113,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         if s > 0 { carSpeed = Int((Double(s) * 11.5).rounded()) }
         if n == 1 {
             let u = Int(b[6])
-            carDist = Int((Double(u) * 3.2).rounded())
+            carDist = Self.distances(b).first ?? -1
             if s > 0 { carEta = Int((Double(u) / Double(s)).rounded()) }
         } else {
             carDist = -1
@@ -112,6 +121,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         }
         shownCount = n
         shownDist = carDist
+        carDists = Self.distances(b)
+        shownDists = carDists
         carCount = n
     }
     private var lastData = Date()
