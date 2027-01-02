@@ -93,9 +93,33 @@ map.mouseEventToContainerPoint=function(e){
   if(!rot)return m2c.call(map,e);
   return spin(e.clientX-innerWidth/2,e.clientY-innerHeight/2)._add(map.getSize()._divideBy(2));
 };
+/* animovaný zoom podkladu neumí otočení, na otočené mapě se zoom dokončí rovnou */
+var mAnim=map._animateZoom;
+map._animateZoom=function(c,z,s,n){if(!rot)return mAnim.call(map,c,z,s,n);map._move(c,z)._moveEnd(true)};
+function busy(){return map._animatingZoom||(map.touchZoom&&map.touchZoom._zooming)}
+/* vyhlazený směr jízdy v h.r, drobné výkyvy mapou nehýbou */
+function head(h,brg){
+  if(brg<0)return;
+  var b=brg*Math.PI/180,k=h.x||h.y?.6:1;
+  h.x+=(Math.sin(b)-h.x)*k;h.y+=(-Math.cos(b)-h.y)*k;
+  var a=(Math.atan2(h.x,-h.y)*180/Math.PI+360)%360;
+  if(Math.abs(((a-h.r)%360+540)%360-180)>3)h.r=a;
+}
+function credit(){document.getElementById('att').innerHTML=map.attributionControl._container.innerHTML}
+/* volná jízda: zoom zůstává na uživateli */
+var fd=null;
+function free(ll,brg,z){
+  if(!fd){if(!(brg>=0))return false;fd={x:0,y:0,r:0}}
+  head(fd,brg);
+  if(!follow||ov||busy())return false;
+  navGo({la:ll[0],lo:ll[1],z:z||map.getZoom(),r:fd.r,oy:innerHeight*.2});credit();
+  return true;
+}
 /* střed mapy, při kterém je poloha o oy bodů pod středem displeje */
 function ctr(o){var a=o.r*Math.PI/180,m=map.project([o.la,o.lo],o.z);return map.unproject(L.point(m.x+o.oy*Math.sin(a),m.y-o.oy*Math.cos(a)),o.z)}
 function navGo(o){
+  /* vstoje není co překreslovat */
+  if(cur&&!anim&&cur.la==o.la&&cur.lo==o.lo&&cur.r==o.r&&cur.oy==o.oy&&Math.abs(cur.z-o.z)<.001)return;
   endGo();
   if(!rotOn){square(true);cur=null}
   if(!cur||Math.abs(cur.z-map.getZoom())>.02){cur=o;map._stop();map.setView(ctr(o),o.z,{animate:false});setRot(o.r);me.setLatLng([o.la,o.lo]);return}
@@ -118,15 +142,10 @@ function navGo(o){
 }
 /* vrací true, když polohu posouvá sama */
 function nav(ll,brg,sp,turn,top){
-  if(!nv){nv={s:sp,x:0,y:0,z:null,r:0};man=false;map.options.zoomSnap=0}
+  if(!nv){nv={s:sp,x:0,y:0,z:null,r:fd?fd.r:0};fd=null;man=false;map.options.zoomSnap=0}
   nv.s+=(sp-nv.s)*.35;
-  if(brg>=0){
-    var b=brg*Math.PI/180,k=nv.x||nv.y?.6:1;
-    nv.x+=(Math.sin(b)-nv.x)*k;nv.y+=(-Math.cos(b)-nv.y)*k;
-    var h=(Math.atan2(nv.x,-nv.y)*180/Math.PI+360)%360;
-    if(Math.abs(((h-nv.r)%360+540)%360-180)>3)nv.r=h;
-  }
-  if(!follow||ov||(map.touchZoom&&map.touchZoom._zooming))return false;
+  head(nv,brg);
+  if(!follow||ov||busy())return false;
   var SY=innerHeight,H=Math.max(150,SY-top-30);
   var ahead=lerp(nv.s,[[15,200],[25,300],[35,450]]);
   if(turn>=0)ahead=Math.max(100,Math.min(ahead,turn+60));
@@ -136,7 +155,7 @@ function nav(ll,brg,sp,turn,top){
   z=Math.max(14,Math.min(18,z));
   if(man)nv.z=map.getZoom();else if(nv.z===null||Math.abs(z-nv.z)>.25)nv.z=z;
   navGo({la:ll[0],lo:ll[1],z:nv.z,r:nv.r,oy:top+H*.78-SY/2});
-  if(rotOn)document.getElementById('att').innerHTML=map.attributionControl._container.innerHTML;
+  credit();
   return true;
 }
 /* šedá tečka na poslední známé poloze, dokud GPS nechytne */
@@ -151,15 +170,20 @@ function P(lat,lon,brg,sp,turn,top){
   if(!hasPos){hasPos=true;me.addTo(map);
     if(!last)map.setView(ll,18);
     else{map.removeLayer(last);last=null;if(follow)map.setView(ll,map.getZoom(),{animate:false})}}
-  var own=n&&nav(ll,brg,sp,turn,top);
+  var z=0;
+  if(!n&&nv){
+    if(rotOn||brg>=0){fd={x:nv.x,y:nv.y,r:nv.r};z=17}
+    nv=null;man=false;ovEnd();endGo();map.options.zoomSnap=.5;
+    if(!fd){north();if(follow)map.setView(ll,17,{animate:false})}
+  }
+  var own=n?nav(ll,brg,sp,turn,top):free(ll,brg,z);
   if(!own)me.setLatLng(ll);hLine();
   var c=me.getElement()&&me.getElement().querySelector('.cone');
   if(c){if(brg>=0){c.style.display='block';c.style.transform='rotate('+brg+'deg)'}else c.style.display='none'}
-  if(n)return;
-  if(nv){nv=null;man=false;ovEnd();endGo();north();map.options.zoomSnap=.5;if(follow)map.setView(ll,17,{animate:false})}
-  if(follow)map.panTo(ll,{animate:true,duration:.6});
+  if(n||own)return;
+  if(follow&&!busy())map.panTo(ll,{animate:true,duration:.6});
 }
-map.getContainer().addEventListener('touchstart',function(e){if(nv&&e.touches.length>1){man=true;endGo();cur=null}},{passive:true,capture:true});
+map.getContainer().addEventListener('touchstart',function(e){if((nv||rotOn)&&e.touches.length>1){man=!!nv;endGo();cur=null}},{passive:true,capture:true});
 map.on('dblclick',function(){if(nv)man=true});
 /* celá trasa na 10 s, pak se mapa vrátí k poloze */
 function ovEnd(){if(ov){clearTimeout(ov);ov=0}}
@@ -175,7 +199,7 @@ function ch(p,n){for(var k=0;k<n;k++){if(p.length<3)return p;var q=[p[0]];for(va
 function sm(p){if(p.length<=1500)return ch(p,2);return p.slice(0,p.length-1500).concat(ch(p.slice(-1500),2))}
 function T(a){for(var i=0;i+1<a.length;i+=2)raw.push([a[i],a[i+1]]);
   /* stopa nesmí předběhnout plynule posouvanou polohu */
-  if(nv)setTimeout(function(){trail.setLatLngs(sm(raw))},950);else trail.setLatLngs(sm(raw))}
+  if(nv||fd)setTimeout(function(){trail.setLatLngs(sm(raw))},950);else trail.setLatLngs(sm(raw))}
 function TC(){raw=[];trail.setLatLngs([])}
 function C(a){
   var n=a?a.length/2:0;
@@ -184,7 +208,7 @@ function C(a){
     if(!car[i])car[i]=L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
     else car[i].setLatLng(ll)}
 }
-function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;cur=null;return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
+function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;cur=null;return}if(fd&&hasPos){var q=me.getLatLng();cur=null;free([q.lat,q.lng],-1,Math.max(map.getZoom(),18));return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
 /* domov: značka, čára vzdušnou cestou bez internetu */
 var hm=null,hl=null;
 var hIc='<svg width="40" height="51" viewBox="0 0 40 51" style="transform-origin:20px 49px;transform:rotate(var(--r,0deg))"><path d="M20 49C15 41 2 34 2 20A18 18 0 1 1 38 20C38 34 25 41 20 49Z" fill="#7A3FC4" stroke="#fff" stroke-width="3"/><path d="M11 20L20 12L29 20M14 18.5V28H26V18.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
