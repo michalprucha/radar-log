@@ -196,7 +196,25 @@ class HeroView(c: Context) : View(c) {
 }
 
 /** Silnice s kolem a autem, auto se posouvá podle vzdálenosti (0 až 140 m). */
-class RoadView(c: Context, private val red: Int) : View(c) {
+class RoadView(c: Context, var red: Int) : View(c) {
+    private var gone = 0f
+    private var passed = false
+    private var leaving: android.animation.ValueAnimator? = null
+    /** Auto projelo: odjede nahoru za jezdce; jinak jen vybledne na místě. */
+    fun leave(near: Boolean) {
+        passed = near
+        leaving?.cancel()
+        leaving = android.animation.ValueAnimator.ofFloat(0f, 1f).also {
+            it.duration = 400
+            it.addUpdateListener { x -> gone = x.animatedValue as Float; invalidate() }
+            it.start()
+        }
+    }
+    fun back() {
+        leaving?.cancel()
+        leaving = null
+        if (gone != 0f) { gone = 0f; invalidate() }
+    }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var meters = IntArray(0)
     private var shown = floatArrayOf(0.7f)
@@ -241,8 +259,9 @@ class RoadView(c: Context, private val red: Int) : View(c) {
         // auto jede v levém pruhu a s přiblížením se zmenšuje podle perspektivy
         val tops = FloatArray(shown.size) { 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown[it] }
         // nejbližší se kreslí poslední, ať je navrchu
+        val layer = if (gone > 0f && !passed) cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * (1 - gone)).toInt()) else -1
         for (i in tops.indices.reversed()) {
-            val top = tops[i]
+            val top = if (passed) tops[i] - (tops[i] + 100 * k) * gone else tops[i]
             val hw = half(top + 41 * k)
             val c = minOf(k, hw * 0.86f / 88)
             p.style = Paint.Style.FILL
@@ -250,7 +269,7 @@ class RoadView(c: Context, private val red: Int) : View(c) {
             cv.drawRoundRect(RectF(cx - hw / 2 - 47 * c, top - 3 * c, cx - hw / 2 + 47 * c, top + 85 * c), 24 * c, 24 * c, p)
             drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
             // popisky, které by se překrývaly, se vynechají
-            if (i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
+            if (gone == 0f && i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
                 p.color = Color.WHITE
                 p.textAlign = Paint.Align.CENTER
                 p.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -258,6 +277,7 @@ class RoadView(c: Context, private val red: Int) : View(c) {
                 cv.drawText("${meters[i]} m", cx + half(top + 41 * k) / 2, maxOf(94 * k, top + 49 * k), p)
             }
         }
+        if (layer >= 0) cv.restoreToCount(layer)
     }
 }
 

@@ -25,6 +25,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: w)
     }
     @Published var alert = false
+    @Published private(set) var passedNear = false      // poslední auto, které zmizelo, bylo do 20 m
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
     static let toneNames = ["Dvojitý tón", "Siréna", "Ostré pípání", "Hluboký bzučák",
@@ -110,6 +111,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     private func clearCars() {
         if carCount != 0 || carSpeed != -1 {
+            passedNear = closest <= 20
             carCount = 0; carDists = []; carDist = -1; carSpeed = -1; carEta = -1; lastUnits = -1
         }
     }

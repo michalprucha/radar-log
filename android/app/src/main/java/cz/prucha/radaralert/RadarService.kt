@@ -62,6 +62,7 @@ class RadarService : Service() {
         var status = "Nepřipojeno"
         const val OUT_OF_RANGE = "Radar není v dosahu. Po zapnutí se připojí sám."
         var alert = false
+        var passedNear = false      // poslední auto, které zmizelo, bylo do 20 m
         var found: List<Pair<String, String>> = emptyList()
         var packets = 0
         var lastPacket = ""
@@ -223,6 +224,7 @@ class RadarService : Service() {
 
     private fun clearCars() {
         if (carCount != 0 || carSpeed != -1) {
+            passedNear = closest <= 20
             carCount = 0
             carDists = IntArray(0)
             carDist = -1

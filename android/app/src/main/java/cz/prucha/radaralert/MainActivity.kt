@@ -66,6 +66,15 @@ class MainActivity : Activity(), UiListener {
     // Auto za tebou
     private lateinit var alertPage: LinearLayout
     private lateinit var alertSub: TextView
+    private lateinit var alertTitle: TextView
+    private var ended = false        // auta zmizela, běží závěrečná obrazovka
+    private var endWaiting = false
+    private val endAlert = Runnable {
+        endWaiting = false
+        ended = true
+        paintAlert()
+        road.leave(RadarService.passedNear)
+    }
     private lateinit var strip: LaneStrip
     private lateinit var road: RoadView
     private lateinit var carRow: LinearLayout
@@ -1716,6 +1725,7 @@ class MainActivity : Activity(), UiListener {
         fadeAlert(red)
         if (mode == 3) { ensureMapWeb(); mapWeb?.onResume() } else mapWeb?.onPause()
         navBar.setBackgroundColor(if (red) P.alertNav else P.c)
+        if (red) paintAlert()
         for (t in tabs) {
             val on = t.m == mode
             val c = if (red) Color.WHITE else if (on) P.osc else P.s
@@ -2266,7 +2276,9 @@ class MainActivity : Activity(), UiListener {
         t.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
         t.gravity = Gravity.CENTER
         t.includeFontPadding = false
-        a.addView(t, lp())
+        alertTitle = t
+        // pevná výška, aby se silnice při změně nadpisu neposunula
+        a.addView(t, LinearLayout.LayoutParams(MW, dp(92)))
         alertSub = med("Vzadu se blíží vozidlo", 20f, Color.WHITE)
         alertSub.gravity = Gravity.CENTER
         a.addView(alertSub, lp(6))
@@ -2810,14 +2822,40 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
+    private fun paintAlert() {
+        val near = RadarService.passedNear
+        val color = if (!ended) P.alert else if (near) 0xFF1B5E20.toInt() else 0xFF37474F.toInt()
+        alertPage.setBackgroundColor(color)
+        road.red = color
+        alertTitle.text = if (!ended) "AUTO!" else if (near) "✓ Projelo" else "Zmizelo"
+        alertTitle.textSize = if (ended) 56f else 76f
+        if (ended) alertSub.text = if (near) " " else "z radaru"
+        if (alertOn && (mode == 0 || mode == 2)) {
+            val nav = if (!ended) P.alertNav else if (near) 0xFF123F15.toInt() else 0xFF25313A.toInt()
+            window.navigationBarColor = nav
+            navBar.setBackgroundColor(nav)
+        }
+    }
+
     private fun updateCars() {
         val n = RadarService.carCount
-        alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-        // po projetí auta zůstane obrazovka chvíli na poslední poloze
-        if (n > 0) road.dist(RadarService.carDists)
+        if (n > 0) {
+            alertPage.removeCallbacks(endAlert)
+            endWaiting = false
+            ended = false
+            alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
+            paintAlert()
+            road.back()
+            road.dist(RadarService.carDists)
+        } else if (alertOn && !ended && !endWaiting) {
+            // krátká prodleva, ať výpadek jednoho rámce neblikne zeleně
+            endWaiting = true
+            alertPage.postDelayed(endAlert, 250)
+        }
         updateStrip()
         val show = alertOn && n > 0
-        carRow.visibility = if (show) View.VISIBLE else View.GONE
+        // místo po tabulce zůstává, ať obrazovka neposkočí
+        if (alertOn) carRow.visibility = if (n > 0) View.VISIBLE else View.INVISIBLE
         if (!show) return
         val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
         if (n == 1) {
