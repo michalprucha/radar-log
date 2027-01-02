@@ -1550,6 +1550,7 @@ class MainActivity : Activity(), UiListener {
     private val tick = object : Runnable {
         override fun run() {
             updateSpeed()
+            navTick()
             if (started) tickHandler.postDelayed(this, 1000)
         }
     }
@@ -2579,6 +2580,7 @@ class MainActivity : Activity(), UiListener {
         c.addView(group(
             switchRow(R.drawable.i_loc, "Trasa na pozadí", "Počítá i při zhasnutém displeji", "tripBg") { RadarService.instance?.updateGps() },
             switchRow(R.drawable.i_pause, "Automatická pauza", "Zastaví čas, když stojíš", "autoPause"),
+            switchRow(R.drawable.i_sun, "Rozsvítit mapu před odbočkou", "Navigace na zamčené obrazovce", "navWake", false),
             switchRow(R.drawable.i_clock, "Porovnání s plánem", "Zkušební, čísla nemusí sedět", "planCmp"),
             pickRow(R.drawable.i_home, "Po spuštění zobrazit", arrayOf("Radar", "Tacho"), { prefs.getInt("startView", 0).coerceIn(0, 1) }, { prefs.edit().putInt("startView", it).apply() })
         ), lp())
@@ -2710,6 +2712,7 @@ class MainActivity : Activity(), UiListener {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         sbar = if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
         mode = savedInstanceState?.getInt("mode") ?: prefs.getInt("startView", 0)
+        if (navOpen) mode = 3
         if ((mode == 1 || mode == 3) && !hasLocPerm()) mode = 0
 
         radarSv = buildRadar()
@@ -3054,11 +3057,15 @@ class MainActivity : Activity(), UiListener {
 
 
 
-    private var shownFromAlert = false
+    private var shownFromAlert = false       // otevřeno nad zámkem kvůli autu nebo odbočce
+    private var navOpen = false              // nad zámkem svítí mapa
+    private var navOpenAt = 0L
+    private var shield: View? = null
 
     private fun applyLockMode(i: Intent?) {
         val fromAlert = i?.getBooleanExtra("from_alert", false) ?: false
         if (fromAlert) shownFromAlert = true
+        if (i?.getBooleanExtra("from_nav", false) == true) navOpen = true
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(fromAlert)
             setTurnScreenOn(fromAlert)
@@ -3069,7 +3076,8 @@ class MainActivity : Activity(), UiListener {
         super.onNewIntent(intent)
         setIntent(intent)
         applyLockMode(intent)
-        if (shownFromAlert && started) { alertOn = RadarService.alert; refresh() }
+        if (navOpen) showNavMap()
+        else if (shownFromAlert && started) { alertOn = RadarService.alert; refresh() }
     }
 
     private fun unlock() {
@@ -3124,6 +3132,7 @@ class MainActivity : Activity(), UiListener {
         fsBtn.visibility = if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) View.VISIBLE else View.GONE
         val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         for (b in unlockBtns) b.visibility = if (km.isKeyguardLocked) View.VISIBLE else View.GONE
+        if (navOpen) showNavMap()
     }
 
     override fun onStop() {
@@ -3135,8 +3144,9 @@ class MainActivity : Activity(), UiListener {
             windows.none { it.get()?.isShowing == true }) Updater.schedule(this, up.build)
         if (RadarService.ui === this) RadarService.ui = null
         started = false
-        // displej zhasl, po rozsvícení má být vidět zámek
-        if (black != null) closeFromAlert()
+        // displej zhasl, po rozsvícení má být vidět zámek; krátké zastavení hned po otevření dělá samo rozsvícení
+        if (black != null || (navOpen && android.os.SystemClock.elapsedRealtime() - navOpenAt > 3000 &&
+            !(getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)) closeFromAlert()
         tickHandler.removeCallbacks(tick)
         RadarService.displayWanted = false
         RadarService.instance?.updateGps()
@@ -3177,11 +3187,58 @@ class MainActivity : Activity(), UiListener {
 
     override fun onAlert(a: Boolean) {
         val locked = (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
-        if (!a && shownFromAlert && locked && started) { darken(); return }
+        if (!a && shownFromAlert && locked && started) {
+            if (RadarService.mapLit) showNavMap() else darken()
+            return
+        }
         if (a && black != null) lighten()
         alertOn = a
         refresh()
         if (!a && shownFromAlert) closeFromAlert()
+    }
+
+    private fun locked() = (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+
+    override fun onNavGlance() {
+        if (shownFromAlert && started && locked()) showNavMap()
+    }
+
+    /** Mapa s pokynem nad zámkem. Auto za zády má přednost, mapa pak zůstane pod výstrahou. */
+    private fun showNavMap() {
+        if (!navOpen || navOpenAt == 0L) navOpenAt = android.os.SystemClock.elapsedRealtime()
+        navOpen = true
+        alertOn = RadarService.alert
+        if (black != null && !alertOn) {
+            // zelené „Projelo“ pod černou už nemá probliknout
+            alertPage.animate().cancel()
+            alertPage.visibility = View.GONE
+            alertShown = false
+        }
+        lighten()
+        mode = 3
+        if (screen != 0) showScreen(0)
+        refresh()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(15)
+        if (shield == null) {
+            // přes zámek se aplikace nesmí ovládat, dotyk nabídne odemčení
+            val v = View(this)
+            v.setOnClickListener { unlock() }
+            (window.decorView as android.view.ViewGroup).addView(v, android.widget.FrameLayout.LayoutParams(MW, MW))
+            shield = v
+        }
+    }
+
+    private fun endNavMap() {
+        navOpen = false
+        navOpenAt = 0L
+        shield?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        shield = null
+    }
+
+    private fun navTick() {
+        if (!navOpen || black != null) return
+        if (!locked()) { endNavMap(); closeFromAlert(); refresh() }
+        else if (!alertOn && !RadarService.mapLit) darken()
     }
 
     private var black: View? = null
@@ -3202,6 +3259,7 @@ class MainActivity : Activity(), UiListener {
     @Suppress("DEPRECATION")
     private fun darken() {
         if (black != null) return
+        endNavMap()
         val v = View(this)
         v.setBackgroundColor(Color.BLACK)
         v.alpha = 0f

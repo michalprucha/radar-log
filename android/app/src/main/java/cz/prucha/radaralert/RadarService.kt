@@ -49,6 +49,7 @@ interface UiListener {
     fun onDiffRadar() {}
     fun onLink(noData: Boolean)
     fun onCars()
+    fun onNavGlance()
     fun onGps() {}
 }
 
@@ -62,6 +63,8 @@ class RadarService : Service() {
         var status = "Nepřipojeno"
         const val OUT_OF_RANGE = "Radar není v dosahu. Po zapnutí se připojí sám."
         var alert = false
+        var mapUntil = 0L           // do kdy má nad zámkem svítit mapa (elapsedRealtime)
+        val mapLit get() = android.os.SystemClock.elapsedRealtime() < mapUntil
         var ending = false          // auta už zmizela, výstraha jen dobíhá
         var passedNear = false      // poslední auto, které zmizelo, bylo do 20 m
         var found: List<Pair<String, String>> = emptyList()
@@ -347,6 +350,31 @@ class RadarService : Service() {
 
     private var toneUntil = 0L
 
+    private var litWas = false
+    private var offAt = 0L
+    private var movedAt = 0L
+
+    /** Před odbočkou a při sjetí z trasy rozsvítí nad zámkem mapu. Volá se po každé poloze. */
+    fun navGlance() {
+        if (!prefs.getBoolean("navWake", false)) { mapUntil = 0L; litWas = false; return }
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (Trip.speed !in 0f..2f) movedAt = t
+        if (!Nav.off) offAt = 0L else if (offAt == 0L) offAt = t
+        // „rovně“ displej nebudí; při stání se po chvíli přestane svítit
+        val near = if (Nav.off) t - offAt < 12000
+            else !Nav.finished && Nav.nextTurnType != 4 && (Nav.onRing || Nav.nextTurnM <= (if (Nav.nextTurnType == 0) 200.0 else 320.0))
+        if (Nav.active && near && t - movedAt < 20000) mapUntil = t + 5000
+        val lit = mapLit
+        if (lit && !litWas) {
+            val u = ui
+            if (u != null) u.onNavGlance()
+            else if ((getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked)
+                notice(15, if (Nav.off) "Mimo trasu" else Nav.turnText(Nav.nextTurnType), if (Nav.off) "Ukazuju mapu" else "Za " + Nav.distText(Nav.nextTurnM), true, true)
+        }
+        if (!lit && litWas) nm.cancel(15)
+        litWas = lit
+    }
+
     /** Pokyn navigace; s autem za zády jen číslo výjezdu, a to když nezní varování. */
     fun navSpeech(now: Long) {
         val idle = android.os.SystemClock.elapsedRealtime() >= toneUntil
@@ -563,6 +591,7 @@ class RadarService : Service() {
                 Nav.update(l.latitude, l.longitude)
                 Compare.tick(prefs)
                 if (prefs.getBoolean("navVoice", true)) navSpeech(now)
+                navGlance()
             }
             if (l.hasBearing() && v >= 3f) Trip.bearing = l.bearing
             if (Trip.active && acc <= 25f) {
@@ -671,12 +700,13 @@ class RadarService : Service() {
         ui?.onAlert(a)
     }
 
-    private fun openIntent(fromAlert: Boolean = false): PendingIntent {
+    private fun openIntent(fromAlert: Boolean = false, nav: Boolean = false): PendingIntent {
         val i = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         i.putExtra("from_alert", fromAlert)
+        i.putExtra("from_nav", nav)
         return PendingIntent.getActivity(
-            this, if (fromAlert) 1 else 0, i,
+            this, if (nav) 2 else if (fromAlert) 1 else 0, i,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
     }
@@ -715,7 +745,7 @@ class RadarService : Service() {
         }
     }
 
-    private fun notice(id: Int, title: String, body: String, fullScreen: Boolean) {
+    private fun notice(id: Int, title: String, body: String, fullScreen: Boolean, nav: Boolean = false) {
         try {
             val b = Notification.Builder(this, CH_ALERT)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -723,7 +753,7 @@ class RadarService : Service() {
                 .setContentText(body)
                 .setAutoCancel(true)
                 .setContentIntent(openIntent())
-            if (fullScreen) b.setFullScreenIntent(openIntent(true), true)
+            if (fullScreen) b.setFullScreenIntent(openIntent(true, nav), true)
             nm.notify(id, b.build())
         } catch (e: Exception) {
             log("oznámení: " + e.message)
@@ -733,7 +763,9 @@ class RadarService : Service() {
     // ---------- sound ----------
     private fun playTone(k: Int, vib: Boolean, vol: Float = 1f) {
         try {
-            val pcm = pcmCache.getOrPut(k) { Tones.pcm(k) }
+            val body = pcmCache.getOrPut(k) { Tones.pcm(k) }
+            // výstup se po pauze probouzí a spolkl by začátek tónu; 17 má ticho už v sobě
+            val pcm = if (k != 17 && android.os.SystemClock.elapsedRealtime() - toneUntil > 1000) Tones.lead + body else body
             track?.release()
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)

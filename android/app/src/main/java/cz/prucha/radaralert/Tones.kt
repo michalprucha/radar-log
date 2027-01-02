@@ -29,7 +29,7 @@ object Tones {
         val k = (t / (on + off)).toInt()
         val g = t - k * (on + off)
         if (k >= count || g >= on) return 0.0
-        val e = min(1.0, min(g / fade, (on - g) / fade))
+        val e = smooth(min(g, on - g) / (fade * 2))
         return e * s(f(k) * t)
     }
 
@@ -69,7 +69,7 @@ object Tones {
             val on = 0.11
             val f = 0.012
             if (g >= on) 0.0
-            else min(1.0, min(g / f, (on - g) / f)) * s(doubleArrayOf(1200.0, 1600.0, 2000.0)[i] * g)
+            else smooth(min(g, on - g) / f) * s(doubleArrayOf(1200.0, 1600.0, 2000.0)[i] * g)
         }
         13 -> exp(-t * 5.0) * (s(2400.0 * t) + 0.6 * s(3620.0 * t)) / 1.6
         14 -> s(800.0 * t) * (0.55 + 0.45 * s(12.0 * t))
@@ -81,7 +81,7 @@ object Tones {
             val x = t - 0.25
             val g = if (x < 0.18) x else x - 0.18
             val on = if (x < 0.18) 0.14 else 0.18
-            if (x < 0 || g >= on) 0.0 else min(1.0, min(g, on - g) / 0.012) * s((if (x < 0.18) 1200.0 else 800.0) * g)
+            if (x < 0 || g >= on) 0.0 else smooth(min(g, on - g) / 0.015) * s((if (x < 0.18) 1200.0 else 800.0) * g)
         }
         else -> {
             val ts = 0.22
@@ -89,13 +89,19 @@ object Tones {
         }
     }
 
+    /** 0,2 s neslyšitelného šumu; úplné ticho by některé výstupy nechalo uspané. */
+    val lead: ShortArray by lazy { val r = java.util.Random(1); ShortArray(RATE / 5) { (r.nextInt(7) - 3).toShort() } }
+
+    /** Oblý náběh a doběh, lineární hrana lupne. */
+    private fun smooth(x: Double): Double { val e = max(0.0, min(1.0, x)); return e * e * (3 - 2 * e) }
+
     fun pcm(k: Int): ShortArray {
         val dur = duration(k)
         val n = (RATE * dur).toInt()
         val out = ShortArray(n)
         for (i in 0 until n) {
             val t = i.toDouble() / RATE
-            val env = min(1.0, min(t, dur - t) / 0.006)
+            val env = smooth(min(t, dur - t) / 0.015)
             val v = max(-1.0, min(1.0, 0.95 * env * sample(k, t, dur)))
             out[i] = (v * 32767.0).toInt().toShort()
         }
