@@ -438,6 +438,18 @@ struct HomePreviewView: View {
 /// Svislý pruh na mapě a tachu: nahoře jezdec, zdola se blíží auto (0–140 m).
 struct LaneStrip: View {
     @EnvironmentObject var radar: RadarManager
+    @State private var motion = CarMotion()
+
+    private func carLayer(_ t: Double, _ w: CGFloat, _ room: CGFloat) -> some View {
+        let cars = motion.frame(radar.shownDists, t, live: radar.carCount > 0)
+        return ZStack {
+            ForEach(Array(cars.reversed())) { c in
+                car.overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(TH.alert, lineWidth: 2))
+                    .position(x: w / 2, y: 78 + room * CGFloat(max(0, min(1, c.m / 140))))
+                    .opacity(CarMotion.ramp(c.age, 0, 0.25) * (1 - CarMotion.ramp(c.gone, 0, 0.35)))
+            }
+        }
+    }
 
     private var car: some View {
         RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white).frame(width: 44, height: 40)
@@ -449,16 +461,13 @@ struct LaneStrip: View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
             let room = max(0, h - 150)
-            let dists = radar.shownDists
-            let ts = (dists.isEmpty ? [98] : dists).map { min(1, max(0, CGFloat($0) / 140)) }
             ZStack {
                 Capsule().fill(TH.alert)
                 Circle().fill(Color.white).frame(width: 40, height: 40)
                     .overlay(Image(systemName: "location.north.fill").font(.system(size: 18, weight: .bold)).foregroundColor(TH.alert))
                     .position(x: w / 2, y: 30)
-                ForEach(Array(ts.indices.reversed()), id: \.self) { i in
-                    car.overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(TH.alert, lineWidth: 2))
-                        .position(x: w / 2, y: 58 + room * ts[i] + 20).animation(.easeOut(duration: 0.4), value: ts[i])
+                TimelineView(.animation) { ctx in
+                    carLayer(ctx.date.timeIntervalSinceReferenceDate, w, room)
                 }
                 Text(n > 4 ? "\(n) aut" : (n > 1 ? "\(n) auta" : (m >= 0 ? "\(m) m" : "")))
                     .font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundColor(.white)

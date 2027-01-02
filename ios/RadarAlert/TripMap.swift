@@ -86,9 +86,20 @@ struct TripMap: UIViewRepresentable {
             }
             c.drawn = trail.count
         }
-        while c.carPins.count > cars.count { m.removeAnnotation(c.carPins.removeLast()) }
+        while c.carPins.count > cars.count {
+            // obvykle projelo nejbližší, zbylé značky si mají nechat svoje auta
+            var at = c.carPins.count - 1
+            if let f = cars.first, c.carPins.count > 1 {
+                let p = MKMapPoint(f)
+                if p.distance(to: MKMapPoint(c.carPins[1].coordinate)) < p.distance(to: MKMapPoint(c.carPins[0].coordinate)) { at = 0 }
+            }
+            m.removeAnnotation(c.carPins.remove(at: at))
+        }
         for (i, cc) in cars.enumerated() {
-            if i < c.carPins.count { c.carPins[i].coordinate = cc }
+            if i < c.carPins.count {
+                let pin = c.carPins[i]
+                UIView.animate(withDuration: 0.35, delay: 0, options: [.curveLinear, .beginFromCurrentState, .allowUserInteraction]) { pin.coordinate = cc }
+            }
             else {
                 let a = MKPointAnnotation()
                 a.coordinate = cc

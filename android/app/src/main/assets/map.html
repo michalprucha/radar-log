@@ -45,7 +45,7 @@ var follow=true,hasPos=false;
 var cone='<svg class="cone" viewBox="0 0 64 64"><path d="M32 32 L14 3 A38 38 0 0 1 50 3 Z" fill="#0B5FB0" fill-opacity=".28"/></svg>';
 var me=L.marker([0,0],{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[64,64],iconAnchor:[32,32],html:'<div class="me">'+cone+'<div class="dot"></div></div>'})});
 var trail=L.polyline([],{color:'#3DDC97',weight:5,opacity:.9,lineCap:'round',lineJoin:'round'}).addTo(map);
-var car=[];
+var car={};
 function setF(v){follow=v;if(window.Host)Host.follow(v)}
 map.on('dragstart',function(){endGo();cur=null;ovEnd();setF(false)});
 /* Navigace: zoom podle rychlosti a odbočky, poloha posunutá proti směru jízdy. Ruční zoom má přednost. */
@@ -149,6 +149,7 @@ function draw(c,zooming){
   me._latlng=L.latLng(c.la,c.lo);
   if(me._icon)L.DomUtil.setPosition(me._icon,map.project(me._latlng,c.z).subtract(po));
   turn(c.r);
+  if(mo.c.length)carDraw();
   if(base)glSync(ce,c.z);else map.fire('move');
   if(!zooming&&(!lastPane||lastPane.distanceTo(pane)>40)){lastPane=pane;map.fire('moveend')}
 }
@@ -245,12 +246,48 @@ function sm(p){if(p.length<=1500)return ch(p,2);return p.slice(0,p.length-1500).
 function T(a){for(var i=0;i+1<a.length;i+=2)raw.push([a[i],a[i+1]]);
 trail.setLatLngs(sm(raw))}
 function TC(){raw=[];trail.setLatLngs([])}
-function C(a){
-  var n=a?a.length/2:0;
-  while(car.length>n)map.removeLayer(car.pop());
-  for(var i=0;i<n;i++){var ll=[a[2*i],a[2*i+1]];
-    if(!car[i])car[i]=L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
-    else car[i].setLatLng(ll)}
+/* Plynulý pohyb aut: každé se sleduje zvlášť, mezi skoky radaru (3 m) pokračuje svou rychlostí. */
+function Motion(){this.c=[];this.id=0;this.last=-1e9}
+Motion.prototype.at=function(c,t){
+  var d=(t-c.t)/1000,k=c.ev+3*c.e,x=Math.exp(-3*d),s=c.v*d,l=Math.abs(s)>5;
+  return {m:c.m+(l?(s<0?-5:5):s)+(c.e+k*d)*x,v:(l?0:c.v)+(c.ev-3*k*d)*x};
+};
+Motion.prototype.set=function(a,t){
+  var o=this;if(t-o.last>1500)o.c=[];o.last=t;
+  var pr=[],uc={},ua={};
+  o.c.forEach(function(c,i){if(c.out)return;var m=o.at(c,t).m;a.forEach(function(x,j){var d=Math.abs(x-m);if(d<=15)pr.push([d,i,j])})});
+  pr.sort(function(x,y){return x[0]-y[0]});
+  pr.forEach(function(p){
+    if(uc[p[1]]||ua[p[2]])return;uc[p[1]]=ua[p[2]]=1;
+    var c=o.c[p[1]],x=a[p[2]];c.seen=t;if(x==c.m)return;
+    /* rychlost z posledních 7 skoků, jeden skok je moc hrubý */
+    var q=o.at(c,t),h=c.h;h.push([t,x]);if(h.length>7)h.shift();
+    c.v=Math.max(-45,Math.min(15,(x-h[0][1])/Math.max(.1,(t-h[0][0])/1000)));c.e=q.m-x;c.ev=q.v-c.v;c.m=x;c.t=t;
+  });
+  /* auto u kola projelo hned, vzdálenému se odpustí krátký výpadek */
+  o.c.forEach(function(c,i){if(!c.out&&!uc[i]&&(c.m<=10||t-c.seen>300)){c.out=t;c.near=c.m<=20}});
+  a.forEach(function(x,j){if(!ua[j])o.c.push({id:o.id++,m:x,t:t,v:0,e:0,ev:0,h:[[t,x]],born:t,seen:t,out:0,near:false})});
+  o.c=o.c.filter(function(c){return !c.out||t-c.out<600});
+};
+var mo=new Motion(),cb=0,carRaf=0;
+function C(a,brg){
+  if(!a){mo.c=[];carDraw();return}
+  cb=brg;mo.set(a,performance.now());carDraw();
+  if(!carRaf)carRaf=requestAnimationFrame(carLoop);
+}
+function carLoop(){carRaf=0;if(!mo.c.length)return;if(!anim)carDraw();carRaf=requestAnimationFrame(carLoop)}
+/* auta jsou rovně za jezdcem, car = značky podle id */
+function carDraw(){
+  var t=performance.now(),o=me._latlng,h=(rotOn&&cur?cur.r:cb)*Math.PI/180,live={};
+  mo.c.forEach(function(c){
+    live[c.id]=1;
+    var m=Math.max(0,mo.at(c,t).m),ll=L.latLng(o.lat-m*Math.cos(h)/111320,o.lng-m*Math.sin(h)/(111320*Math.cos(o.lat*Math.PI/180))),k=car[c.id];
+    if(!k)k=car[c.id]=L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[22,22],iconAnchor:[11,11],html:'<div class="car"></div>'})}).addTo(map);
+    k._latlng=ll;
+    if(!map._animatingZoom)L.DomUtil.setPosition(k._icon,map.project(ll,map.getZoom()).subtract(map.getPixelOrigin()));
+    k._icon.style.opacity=c.out?Math.max(0,1-(t-c.out)/350):Math.min(1,(t-c.born)/250);
+  });
+  for(var i in car)if(!live[i]){map.removeLayer(car[i]);delete car[i]}
 }
 function F(){setF(true);ovEnd();endGo();man=false;if(nv){nv.z=null;cur=null;return}if(fd&&hasPos){var q=me.getLatLng();cur=null;free([q.lat,q.lng],-1,Math.max(map.getZoom(),18));return}if(hasPos)map.setView(me.getLatLng(),Math.max(map.getZoom(),18),{animate:true})}
 /* domov: značka, čára vzdušnou cestou bez internetu */

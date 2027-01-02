@@ -204,23 +204,8 @@ class RoadView(c: Context, var red: Int) : View(c) {
     private var passed = false
     fun end(t: Float, near: Boolean) { end = t; passed = near; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var meters = IntArray(0)
-    private var shown = floatArrayOf(0.7f)
-    private var anim: android.animation.ValueAnimator? = null
-    fun dist(m: IntArray) {
-        if (m.contentEquals(meters)) return
-        meters = m.copyOf()
-        val to = if (m.isEmpty()) floatArrayOf(0.7f) else FloatArray(m.size) { (m[it] / 140f).coerceIn(0f, 1f) }
-        val from = if (shown.size == to.size) shown.copyOf() else to
-        anim?.cancel()
-        shown = from.copyOf()
-        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).also {
-            it.duration = 400
-            it.addUpdateListener { x -> val f = x.animatedValue as Float; shown = FloatArray(to.size) { i -> from[i] + (to[i] - from[i]) * f }; invalidate() }
-            it.start()
-        }
-        invalidate()
-    }
+    private val cars = CarMotion()
+    fun dist(m: IntArray) { cars.set(m, android.os.SystemClock.uptimeMillis()); invalidate() }
     override fun onDraw(cv: Canvas) {
         val h = height.toFloat()
         // na velkém tabletu roste silnice i auta s obrazovkou
@@ -247,11 +232,18 @@ class RoadView(c: Context, var red: Int) : View(c) {
         cv.drawCircle(me, 38 * k, 28 * k, p)
         HeroView.drawArrow(cv, p, me, 38 * k, k, red)
         // auto jede v levém pruhu a s přiblížením se zmenšuje podle perspektivy
-        val tops = FloatArray(shown.size) { 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown[it] }
+        val seen = cars.shown(android.os.SystemClock.uptimeMillis())
+        val room = (h - 152 * k).coerceAtLeast(0f)
         // nejbližší se kreslí poslední, ať je navrchu
         val layer = if (end > 0f && !passed) cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * (1 - ramp(end, 0f, 0.5f))).toInt()) else -1
-        for (i in tops.indices.reversed()) {
-            val top = if (passed) tops[i] - (tops[i] + 100 * k) * ramp(end, 0f, 0.6f) else tops[i]
+        for (i in seen.indices.reversed()) {
+            val s = seen[i]
+            val at = 60 * k + room * (s.m / 140f).coerceIn(0f, 1f)
+            // projeté auto odjede nahoru za jezdce, ztracené v dálce vybledne
+            val away = if (passed) ramp(end, 0f, 0.6f) else if (s.near) ramp(s.gone, 0f, 0.6f) else 0f
+            val top = at - (at + 100 * k) * away
+            val a = ramp(s.age, 0f, 0.25f) * (if (s.near) 1f else 1 - ramp(s.gone, 0f, 0.5f))
+            val own = if (a < 1f) cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * a).toInt()) else -1
             val hw = half(top + 41 * k)
             val c = minOf(k, hw * 0.86f / 88)
             p.style = Paint.Style.FILL
@@ -259,17 +251,21 @@ class RoadView(c: Context, var red: Int) : View(c) {
             cv.drawRoundRect(RectF(cx - hw / 2 - 47 * c, top - 3 * c, cx - hw / 2 + 47 * c, top + 85 * c), 24 * c, 24 * c, p)
             drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
             // popisky, které by se překrývaly, se vynechají
-            if (i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
+            val next = seen.subList(0, i).lastOrNull { it.gone == 0f }
+            if (s.gone == 0f && (next == null || room * (s.m - next.m) / 140f >= 24 * k)) {
                 p.color = Color.argb((255 * (1 - ramp(end, 0f, 0.35f))).toInt(), 255, 255, 255)
                 p.textAlign = Paint.Align.CENTER
                 p.typeface = android.graphics.Typeface.DEFAULT_BOLD
                 p.textSize = 22 * k
-                cv.drawText("${meters[i]} m", cx + half(top + 41 * k) / 2, maxOf(94 * k, top + 49 * k), p)
+                cv.drawText("${s.label} m", cx + half(top + 41 * k) / 2, maxOf(94 * k, top + 49 * k), p)
             }
+            if (own >= 0) cv.restoreToCount(own)
         }
         if (layer >= 0) cv.restoreToCount(layer)
         cv.restoreToCount(all)
         if (passed) drawPassed(cv, h)
+        // závěr překresluje end()
+        if (end == 0f && seen.isNotEmpty()) postInvalidateOnAnimation()
     }
 
     private fun drawPassed(cv: Canvas, h: Float) {
@@ -330,12 +326,11 @@ class LaneStrip(c: Context, private val red: Int) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var n = 1
     private var m = -1
-    private var all = IntArray(0)
+    private val cars = CarMotion()
     fun set(count: Int, meters: Int, each: IntArray) {
-        if (count == n && meters == m && each.contentEquals(all)) return
+        cars.set(each, android.os.SystemClock.uptimeMillis())
         n = count
         m = meters
-        all = each.copyOf()
         contentDescription = if (n == 1) "Auto za tebou" + (if (m >= 0) " $m metrů" else "") else "Auta za tebou: $n"
         invalidate()
     }
@@ -363,12 +358,16 @@ class LaneStrip(c: Context, private val red: Int) : View(c) {
         val from = 58 * d
         val room = (h - from - 90 * d).coerceAtLeast(0f)
         val k = 0.5f * d
-        for (i in (if (all.isEmpty()) listOf(0.7f) else all.map { (it / 140f).coerceIn(0f, 1f) }).reversed()) {
-            val y = from + room * i
+        val seen = cars.shown(android.os.SystemClock.uptimeMillis())
+        for (s in seen.reversed()) {
+            val y = from + room * (s.m / 140f).coerceIn(0f, 1f)
+            val own = cv.saveLayerAlpha(0f, 0f, w, h, (255 * ramp(s.age, 0f, 0.25f) * (1 - ramp(s.gone, 0f, 0.35f))).toInt())
             p.color = red
             cv.drawRoundRect(RectF(cx - 46 * k, y - 2 * k, cx + 46 * k, y + 84 * k), 24 * k, 24 * k, p)
             drawCar(cv, p, cx, y, k, Color.WHITE, red)
+            cv.restoreToCount(own)
         }
+        if (seen.isNotEmpty()) postInvalidateOnAnimation()
     }
 }
 

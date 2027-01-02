@@ -2038,13 +2038,7 @@ class MainActivity : Activity(), UiListener {
         }
         val cars = RadarService.carDists
         if (alertOn && cars.isNotEmpty() && pos && Trip.bearing >= 0f) {
-            val br = Math.toRadians(Trip.bearing + 180.0)
-            val all = cars.joinToString(",") { d ->
-                val la = Trip.lat + d * Math.cos(br) / 111320.0
-                val lo = Trip.lon + d * Math.sin(br) / (111320.0 * Math.cos(Math.toRadians(Trip.lat)))
-                "$la,$lo"
-            }
-            w.evaluateJavascript("C([$all])", null)
+            w.evaluateJavascript("C([${cars.joinToString(",")}],${Trip.bearing})", null)
         } else w.evaluateJavascript("C()", null)
     }
 

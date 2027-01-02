@@ -212,6 +212,8 @@ struct TripBanner: View {
 struct AlertScreen: View {
     @EnvironmentObject var radar: RadarManager
 
+    @State private var motion = CarMotion()
+
     /// Poslední auto projelo kolem; vzdálené, které se jen ztratilo, zůstává červené a vybledne.
     private var gone: Bool { radar.carCount == 0 }
     private var passing: Bool { gone && radar.passedNear }
@@ -260,14 +262,50 @@ struct AlertScreen: View {
         .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(red: 110 / 255, green: 0, blue: 10 / 255).opacity(0.55)))
     }
 
+    private func carLayer(_ t: Double, _ w: CGFloat, _ h: CGFloat) -> some View {
+        let cars = motion.frame(radar.shownDists, t, live: !gone)
+        // nejbližší se kreslí poslední, ať je navrchu
+        return ZStack {
+            ForEach(Array(cars.reversed())) { c in carTile(c, w, h) }
+        }
+    }
+
+    private func carTile(_ c: CarMotion.Shown, _ w: CGFloat, _ h: CGFloat) -> some View {
+        let far: CGFloat = 70
+        let wide: CGFloat = min(170, w / 2 - 4)
+        let room: CGFloat = max(0, h - 152)
+        let base: CGFloat = 60 + room * CGFloat(max(0, min(1, c.m / 140)))
+        // projeté auto odjede nahoru za jezdce, ztracené v dálce vybledne
+        let away: CGFloat = c.near ? CGFloat(CarMotion.ramp(c.gone, 0, 0.6)) : 0
+        let top: CGFloat = base - (base + 100) * away
+        let hw: CGFloat = far + (wide - far) * (top + 38) / h
+        let fade: Double = CarMotion.ramp(c.age, 0, 0.25) * (c.near ? 1 : 1 - CarMotion.ramp(c.gone, 0, 0.5))
+        let y: CGFloat = passing ? -60 : top + 38
+        let label: Bool = c.gone == 0 && room * CGFloat(min(c.gap, 1000) / 140) >= 24
+        return ZStack {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
+                .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(color))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(color, lineWidth: 3))
+                .scaleEffect(max(0.1, min(1, hw * 0.86 / 84)))
+                .position(x: w / 2 - hw / 2, y: y)
+                .opacity(gone && !passing ? 0 : fade)
+                .animation(step(0.6, 0), value: gone)
+            // popisky, které by se překrývaly, se vynechají
+            if label {
+                Text("\(c.label) m").font(.title3.bold()).monospacedDigit().foregroundColor(.white)
+                    .position(x: w / 2 + hw / 2, y: max(86, top + 38))
+                    .opacity(gone ? 0 : fade)
+                    .animation(step(0.35, 0), value: gone)
+            }
+        }
+    }
+
     /// Dva pruhy: jezdec vpravo, auto vlevo a s přiblížením se perspektivně zmenšuje.
     private var road: some View {
         GeometryReader { g in
             let w = g.size.width, h = max(1, g.size.height)
             let far: CGFloat = 70, wide = min(170, w / 2 - 4)
             let half = { (y: CGFloat) -> CGFloat in far + (wide - far) * y / h }
-            let dists = radar.shownDists
-            let tops = (dists.isEmpty ? [98] : dists).map { 60 + max(0, h - 152) * min(1, CGFloat($0) / 140) }
             ZStack {
                 Path { p in
                     p.move(to: CGPoint(x: w / 2 - far, y: 0))
@@ -285,26 +323,8 @@ struct AlertScreen: View {
                 Circle().fill(Color.white).frame(width: 54, height: 54)
                     .overlay(Image(systemName: "location.north.fill").font(.system(size: 25, weight: .bold)).foregroundColor(color))
                     .position(x: w / 2 + half(36) / 2, y: 36)
-                // nejbližší se kreslí poslední, ať je navrchu
-                ForEach(Array(tops.indices.reversed()), id: \.self) { i in
-                    let top = tops[i]
-                    let hw = half(top + 38)
-                    RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white).frame(width: 84, height: 76)
-                        .overlay(Image(systemName: "car.fill").font(.system(size: 40, weight: .bold)).foregroundColor(color))
-                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(color, lineWidth: 3))
-                        .scaleEffect(min(1, hw * 0.86 / 84))
-                        // projeté auto odjede nahoru za jezdce, vzdálené jen vybledne
-                        .position(x: w / 2 - hw / 2, y: passing ? -60 : top + 38)
-                        .opacity(gone && !passing ? 0 : 1)
-                        .animation(.easeOut(duration: 0.4), value: top)
-                        .animation(step(0.6, 0), value: gone)
-                    // popisky, které by se překrývaly, se vynechají
-                    if i < dists.count && (i == 0 || top - tops[i - 1] >= 24) {
-                        Text("\(dists[i]) m").font(.title3.bold()).monospacedDigit().foregroundColor(.white)
-                            .position(x: w / 2 + half(top + 38) / 2, y: max(86, top + 38))
-                            .opacity(gone ? 0 : 1)
-                            .animation(step(0.35, 0), value: gone)
-                    }
+                TimelineView(.animation(minimumInterval: nil, paused: gone)) { ctx in
+                    carLayer(ctx.date.timeIntervalSinceReferenceDate, w, h)
                 }
             }
         }
