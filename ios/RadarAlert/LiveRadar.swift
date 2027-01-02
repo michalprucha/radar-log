@@ -22,6 +22,8 @@ final class LiveRadar: ObservableObject {
     private var lastTry = Date.distantPast
     private var lastKey = ""
     private var pending = false
+    private var wasEnding = false
+    private var passedAt = Date.distantPast
     private var seenEpisode = 0
     private var seenCount = 0
     private var alertedTurn = -1000.0
@@ -79,7 +81,11 @@ final class LiveRadar: ObservableObject {
             return
         }
         let car = r.alert && r.carCount > 0
-        let mode = !r.isConnected ? 0 : (r.noData ? 3 : (r.alert && !r.ending ? 2 : 1))
+        if r.ending && !wasEnding && r.passedNear { passedAt = Date() }
+        wasEnding = r.ending
+        // na displej se hledí jen krátce, proto 3 s místo nastaveného klidu v aplikaci
+        let passed = Date().timeIntervalSince(passedAt) < 3
+        let mode = !r.isConnected ? 0 : (r.noData ? 3 : (r.alert && !r.ending ? 2 : (passed ? 4 : 1)))
         var st = RadarAttributes.ContentState(mode: mode, count: car ? r.carCount : (r.alert && !r.ending ? 1 : 0),
                                               dist: car && r.carCount == 1 ? r.carDist : -1, speed: car ? r.carSpeed : -1)
         if n.active {
@@ -96,7 +102,7 @@ final class LiveRadar: ObservableObject {
             st.climb = "\(Int(t.ascent.rounded()))"
         }
         let now = Date()
-        let content = ActivityContent(state: st, staleDate: now.addingTimeInterval(60), relevanceScore: mode == 2 ? 100 : 50)
+        let content = ActivityContent(state: st, staleDate: now.addingTimeInterval(60), relevanceScore: st.hot ? 100 : 50)
         guard let a = live else {
             guard UIApplication.shared.applicationState == .active, now.timeIntervalSince(lastTry) > 5 else { return }
             lastTry = now

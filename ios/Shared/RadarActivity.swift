@@ -5,7 +5,7 @@ import ActivityKit
 @available(iOS 16.2, *)
 struct RadarAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var mode: Int       // 0 nehlídá, 1 OK, 2 auto, 3 bez dat
+        var mode: Int       // 0 nehlídá, 1 OK, 2 auto, 3 bez dat, 4 auto právě projelo
         var count: Int
         var dist: Int       // m, -1 neznámá
         var speed: Int      // km/h, -1 neznámá
@@ -28,11 +28,14 @@ extension RadarAttributes.ContentState {
     func shown(_ stale: Bool) -> RadarAttributes.ContentState {
         stale ? RadarAttributes.ContentState(mode: 3, count: 0, dist: -1, speed: -1) : self
     }
+    /// Auto nebo jeho projetí má přednost před navigací a jízdou.
+    var hot: Bool { mode == 2 || mode == 4 }
     var title: String {
         switch mode {
         case 1: return "OK"
         case 2: return count > 1 ? "Auta za tebou (\(count))" : "Auto za tebou"
         case 3: return "Bez spojení"
+        case 4: return "Projelo"
         default: return "Nehlídá"
         }
     }
@@ -41,6 +44,7 @@ extension RadarAttributes.ContentState {
         case 1: return "Za tebou nic nejede"
         case 2: return speed > 0 ? "Blíží se \(speed) km/h" : "Blíží se zezadu"
         case 3: return "Radar teď nehlídá"
+        case 4: return "Auto tě minulo"
         default: return "Radar není připojen"
         }
     }
@@ -48,11 +52,12 @@ extension RadarAttributes.ContentState {
         switch mode {
         case 1: return "OK"
         case 2: return dist >= 0 ? "\(dist) m" : "\(count)×"
+        case 4: return ""
         default: return "–"
         }
     }
-    var symbol: String { mode == 2 ? "car.fill" : (mode == 1 ? "checkmark.circle.fill" : "wifi.slash") }
-    var color: Color { mode == 2 ? .red : (mode == 1 ? .green : .orange) }
+    var symbol: String { mode == 2 ? "car.fill" : (mode == 1 || mode == 4 ? "checkmark.circle.fill" : "wifi.slash") }
+    var color: Color { mode == 2 ? .red : (mode == 1 || mode == 4 ? .green : .orange) }
 
     var turnSymbol: String {
         if nav == 2 { return "exclamationmark.triangle.fill" }
@@ -71,10 +76,10 @@ extension RadarAttributes.ContentState {
         }
     }
     /// Dynamic Island: auto má přednost před odbočkou, ta před ujetými kilometry.
-    var islandSymbol: String { mode == 2 ? symbol : (nav > 0 ? turnSymbol : symbol) }
-    var islandColor: Color { mode == 2 ? color : (nav == 2 ? .orange : (nav > 0 ? .white : color)) }
+    var islandSymbol: String { hot ? symbol : (nav > 0 ? turnSymbol : symbol) }
+    var islandColor: Color { hot ? color : (nav == 2 ? .orange : (nav > 0 ? .white : color)) }
     var islandShort: String {
-        if mode == 2 { return short }
+        if hot { return short }
         if nav == 1 { return turnDist }
         if nav == 0 && trip { return km + " km" }
         return nav > 0 ? "" : short
@@ -103,8 +108,8 @@ struct RadarLiveCard: View {
 
     private var head: some View {
         HStack(spacing: 14) {
-            Image(systemName: s.mode == 2 || s.nav == 0 ? s.symbol : s.turnSymbol).font(.system(size: 32, weight: .bold))
-                .foregroundColor(s.mode == 2 ? .white : (s.nav == 0 ? s.color : (s.nav == 2 ? .orange : .white))).frame(width: 44)
+            Image(systemName: s.hot || s.nav == 0 ? s.symbol : s.turnSymbol).font(.system(size: 32, weight: .bold))
+                .foregroundColor(s.hot ? .white : (s.nav == 0 ? s.color : (s.nav == 2 ? .orange : .white))).frame(width: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 Text(sub).font(.subheadline).opacity(0.85).lineLimit(1)
@@ -112,14 +117,14 @@ struct RadarLiveCard: View {
             Spacer(minLength: 4)
             if s.mode == 2 && s.dist >= 0 {
                 Text("\(s.dist) m").font(.system(size: 34, weight: .heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            } else if s.mode != 2 && (s.nav > 0 || s.trip) {
+            } else if !s.hot && (s.nav > 0 || s.trip) {
                 radarDot
             }
         }
     }
 
     private var title: String {
-        if s.mode == 2 { return s.title }
+        if s.hot { return s.title }
         switch s.nav {
         case 1: return s.turnDist.isEmpty ? s.turnText : s.turnDist
         case 2: return "Mimo trasu"
@@ -128,7 +133,7 @@ struct RadarLiveCard: View {
         }
     }
     private var sub: String {
-        if s.mode == 2 { return s.nav > 0 ? s.navLine : s.sub }
+        if s.hot { return s.nav > 0 ? s.navLine : s.sub }
         switch s.nav {
         case 1: return s.turnDist.isEmpty ? "Kruhový objezd" : s.turnText
         case 2: return "Vrať se na trasu nebo ji přepočítej"
@@ -140,7 +145,7 @@ struct RadarLiveCard: View {
     var body: some View {
         VStack(spacing: 10) {
             head
-            if s.mode != 2 && (s.nav > 0 || s.trip) {
+            if !s.hot && (s.nav > 0 || s.trip) {
                 HStack(spacing: 4) {
                     if s.trip { stat(s.km, "ujeto km") }
                     if s.nav > 0 { stat(s.toGo, "do cíle km") }

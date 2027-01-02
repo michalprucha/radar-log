@@ -8,11 +8,19 @@ struct RadarWidgetBundle: WidgetBundle {
 }
 
 struct RadarLiveActivity: Widget {
+    private func tint(_ mode: Int) -> Color {
+        switch mode {
+        case 2: return Color(red: 0.77, green: 0, blue: 0.06)
+        case 4: return Color(red: 0.106, green: 0.369, blue: 0.125)
+        default: return Color.black.opacity(0.75)
+        }
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RadarAttributes.self) { ctx in
             let s = ctx.state.shown(ctx.isStale)
             RadarLiveCard(s: s)
-                .activityBackgroundTint(s.mode == 2 ? Color(red: 0.77, green: 0, blue: 0.06) : Color.black.opacity(0.75))
+                .activityBackgroundTint(tint(s.mode))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { ctx in
             let s = ctx.state.shown(ctx.isStale)
@@ -22,8 +30,8 @@ struct RadarLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: 2) {
-                        Text(s.mode == 2 || s.nav == 0 ? s.title : (s.nav == 1 ? s.turnText : s.navLine)).font(.headline).lineLimit(1)
-                        Text(s.mode == 2 ? (s.nav > 0 ? s.navLine : s.sub) : (s.nav > 0 ? "do cíle \(s.toGo) km" : (s.trip ? "Jízda · \(s.time)" : s.sub)))
+                        Text(s.hot || s.nav == 0 ? s.title : (s.nav == 1 ? s.turnText : s.navLine)).font(.headline).lineLimit(1)
+                        Text(s.hot ? (s.nav > 0 ? s.navLine : s.sub) : (s.nav > 0 ? "do cíle \(s.toGo) km" : (s.trip ? "Jízda · \(s.time)" : s.sub)))
                             .font(.caption).foregroundColor(.secondary).lineLimit(1)
                     }
                 }
