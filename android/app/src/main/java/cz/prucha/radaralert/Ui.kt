@@ -223,7 +223,8 @@ class RoadView(c: Context, var red: Int) : View(c) {
     }
     override fun onDraw(cv: Canvas) {
         val h = height.toFloat()
-        val k = (h / 300f).coerceIn(0.5f, 2f)
+        // na velkém tabletu roste silnice i auta s obrazovkou
+        val k = (h / 300f).coerceIn(0.5f, maxOf(2f, minOf(h / 480f, width / 400f)))
         val cx = width / 2f
         val far = 70 * k
         val near = minOf(170 * k, cx - 4 * k)
@@ -296,17 +297,32 @@ class RoadView(c: Context, var red: Int) : View(c) {
     }
 }
 
-/** Autíčko zepředu, široké 88 a vysoké 82 jednotek k. */
+/** Dlaždice s autem zepředu, široká 88 a vysoká 82 jednotek k. */
 fun drawCar(cv: Canvas, p: Paint, x: Float, top: Float, k: Float, body: Int, glass: Int) {
     p.style = Paint.Style.FILL
     p.color = body
-    cv.drawRoundRect(RectF(x - 44 * k, top, x + 44 * k, top + 82 * k), 22 * k, 22 * k, p)
+    cv.drawRoundRect(RectF(x - 44 * k, top, x + 44 * k, top + 82 * k), 24 * k, 24 * k, p)
+    val u = 1.9f * k
+    val y = top + 41 * k
+    fun Path.m(a: Float, b: Float) = moveTo(x + a * u, y + b * u)
+    fun Path.l(a: Float, b: Float) = lineTo(x + a * u, y + b * u)
+    fun Path.q(a: Float, b: Float, c: Float, d: Float) = quadTo(x + a * u, y + b * u, x + c * u, y + d * u)
+    fun box(l: Float, t: Float, r: Float, b: Float, c: Float) = cv.drawRoundRect(RectF(x + l * u, y + t * u, x + r * u, y + b * u), c * u, c * u, p)
     p.color = glass
+    // střecha se sloupky, karoserie a kola
     val w = Path()
-    w.moveTo(x - 30 * k, top + 26 * k); w.lineTo(x - 23 * k, top + 12 * k); w.lineTo(x + 23 * k, top + 12 * k); w.lineTo(x + 30 * k, top + 26 * k); w.close()
+    w.m(-15f, 0f); w.l(-11f, -11f); w.q(-10f, -14f, -7f, -14f); w.l(7f, -14f); w.q(10f, -14f, 11f, -11f); w.l(15f, 0f); w.close()
     cv.drawPath(w, p)
-    cv.drawRoundRect(RectF(x - 34 * k, top + 44 * k, x - 17 * k, top + 55 * k), 5 * k, 5 * k, p)
-    cv.drawRoundRect(RectF(x + 17 * k, top + 44 * k, x + 34 * k, top + 55 * k), 5 * k, 5 * k, p)
+    box(-18f, -2f, 18f, 11f, 4f)
+    box(-18f, 5f, -11f, 15f, 2f)
+    box(11f, 5f, 18f, 15f, 2f)
+    // okno a světla
+    p.color = body
+    val g = Path()
+    g.m(-11f, -2f); g.l(-8f, -10f); g.l(8f, -10f); g.l(11f, -2f); g.close()
+    cv.drawPath(g, p)
+    cv.drawCircle(x - 12 * u, y + 4.5f * u, 2.5f * u, p)
+    cv.drawCircle(x + 12 * u, y + 4.5f * u, 2.5f * u, p)
 }
 
 /** Svislý pruh na mapě a tachu: nahoře jezdec, zdola se blíží auto (0 až 140 m). */
