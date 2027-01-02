@@ -1689,7 +1689,7 @@ class MainActivity : Activity(), UiListener {
     @Suppress("DEPRECATION")
     private fun applyBars() {
         if (black != null) return
-        val red = alertOn && (mode == 0 || mode == 2) && screen == 0
+        val red = alertOn && fullAlert() && screen == 0
         val tabsOn = screen == 0 && navBar.visibility == View.VISIBLE
         val light = !P.dark && !red
         var f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -1703,6 +1703,9 @@ class MainActivity : Activity(), UiListener {
 
     private var alertShown = false
 
+    /** Tacho a mapa mají jen boční pruh, nad zámkem je ale vždy celá červená obrazovka. */
+    private fun fullAlert() = mode == 0 || mode == 2 || shownFromAlert
+
     /** Červená obrazovka se postupně rozsvítí a postupně ztmavne. */
     private fun fadeAlert(show: Boolean) {
         if (show == alertShown) return
@@ -1710,7 +1713,9 @@ class MainActivity : Activity(), UiListener {
         alertPage.animate().cancel()
         if (show) {
             if (alertPage.visibility != View.VISIBLE) { alertPage.alpha = 0f; alertPage.visibility = View.VISIBLE }
-            alertPage.animate().alpha(1f).setDuration(350).start()
+            // nad zámkem nesmí pod náběhem prosvítat záložka, ze které se telefon zamkl
+            if (shownFromAlert) alertPage.alpha = 1f
+            else alertPage.animate().alpha(1f).setDuration(350).start()
         } else alertPage.animate().alpha(0f).setDuration(600).withEndAction { alertPage.visibility = View.GONE }.start()
     }
 
@@ -1718,7 +1723,7 @@ class MainActivity : Activity(), UiListener {
         RadarService.displayWanted = started && (mode == 1 || mode == 3 || homeOpen)
         RadarService.instance?.updateGps()
         lastNavActive = Nav.active
-        val red = alertOn && (mode == 0 || mode == 2)
+        val red = alertOn && fullAlert()
         radarSv.visibility = if (mode == 0 && !red) View.VISIBLE else View.GONE
         tachoSv.visibility = if (mode == 1 && !red) View.VISIBLE else View.GONE
         tripsSv.visibility = if (mode == 2 && !red) View.VISIBLE else View.GONE
@@ -2815,7 +2820,7 @@ class MainActivity : Activity(), UiListener {
         if (!::strip.isInitialized) return
         val n = RadarService.carCount
         if (n > 0) strip.set(n, RadarService.carDist, RadarService.carDists)
-        val show = alertOn && !RadarService.ending && (mode == 1 || mode == 3)
+        val show = alertOn && !RadarService.ending && !fullAlert()
         strip.visibility = if (show) View.VISIBLE else View.GONE
         val left = if (show && mode == 1) dp(72) else 0
         if (tachoSv.paddingLeft != left) tachoSv.setPadding(left, sbar, 0, 0)
@@ -2854,7 +2859,7 @@ class MainActivity : Activity(), UiListener {
         alertTitle.alpha = if (endNear) text else 1f
         alertSub.alpha = alertTitle.alpha
         carRow.alpha = text
-        if (black == null && alertOn && screen == 0 && (mode == 0 || mode == 2)) {
+        if (black == null && alertOn && screen == 0 && fullAlert()) {
             val nav = ev.evaluate(g, P.alertNav, 0xFF123F15.toInt()) as Int
             window.navigationBarColor = nav
             navBar.setBackgroundColor(nav)
@@ -3064,6 +3069,7 @@ class MainActivity : Activity(), UiListener {
         super.onNewIntent(intent)
         setIntent(intent)
         applyLockMode(intent)
+        if (shownFromAlert && started) { alertOn = RadarService.alert; refresh() }
     }
 
     private fun unlock() {
