@@ -127,6 +127,7 @@ class MainActivity : Activity(), UiListener {
     private val navStats = ArrayList<TextView>()
     private lateinit var simRow: LinearLayout
     private lateinit var simReplay: TextView
+    private lateinit var simTest: TextView
     private lateinit var simAway: TextView
     private val simChips = ArrayList<TextView>()
     private lateinit var mapTripBtn: MBtn
@@ -1928,6 +1929,7 @@ class MainActivity : Activity(), UiListener {
             navStats[3].text = Trip.altText()
             simRow.visibility = if (NavSim.on) View.VISIBLE else View.GONE
             simReplay.visibility = simRow.visibility
+            simTest.visibility = if (NavSim.on && !RadarService.replaying) View.VISIBLE else View.GONE
             mapTripBtn.visibility = if (NavSim.on) View.GONE else View.VISIBLE
             if (NavSim.on) {
                 planBtn.text = "Ukončit simulaci"
@@ -1937,6 +1939,7 @@ class MainActivity : Activity(), UiListener {
                 simAway.background = bg(P.sc, 20)
                 simReplay.text = if (RadarService.replaying) "Zastavit přehrávání radaru" else "Přehrát radar ze schránky"
                 simReplay.background = bg(P.sc, 20)
+                simTest.background = bg(P.sc, 20)
             }
             navIv.scaleX = 1f
             if (Nav.rerouting) {
@@ -2459,6 +2462,11 @@ class MainActivity : Activity(), UiListener {
         simAway = chip("Sjet z trasy") { NavSim.leave() }
         simRow.addView(simAway, LinearLayout.LayoutParams(0, WC, 2f))
         navBox.addView(simRow, lp(8))
+        simTest = chip("Přehrát testovací záznam") {
+            if (RadarService.replaying) send("replayStop")
+            else send("replay") { it.putExtra("log", assets.open("test-radar.txt").bufferedReader().use { r -> r.readText() }) }
+        }
+        navBox.addView(simTest, lp(8))
         simReplay = chip("Přehrát radar ze schránky") { if (RadarService.replaying) send("replayStop") else replayClipboard() }
         navBox.addView(simReplay, lp(8))
         inn.addView(navBox, lp())

@@ -333,6 +333,13 @@ struct MapTab: View {
                         Button("\(Int(k))") { sim.kmh = k }.buttonStyle(sim.kmh == k ? PillStyle.primary : PillStyle.gray)
                     }
                 }
+                if !radar.replaying {
+                    Button("Přehrát testovací záznam") {
+                        let u = Bundle.main.url(forResource: "test-radar", withExtension: "txt")
+                        navMsg = radar.replay(u.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+                    }
+                    .buttonStyle(PillStyle.gray)
+                }
                 Button(radar.replaying ? "Zastavit přehrávání radaru" : "Přehrát radar ze schránky") {
                     if radar.replaying { radar.stopReplay() }
                     else { navMsg = radar.replay(UIPasteboard.general.string ?? "") }
