@@ -360,9 +360,9 @@ class RadarService : Service() {
         val t = android.os.SystemClock.elapsedRealtime()
         if (Trip.speed !in 0f..2f) movedAt = t
         if (!Nav.off) offAt = 0L else if (offAt == 0L) offAt = t
-        // „rovně“ displej nebudí; při stání se po chvíli přestane svítit
+        // 50 m, v rychlosti aspoň 5 s předem; „rovně“ displej nebudí; při stání se po chvíli přestane svítit
         val near = if (Nav.off) t - offAt < 12000
-            else !Nav.finished && Nav.nextTurnType != 4 && (Nav.onRing || Nav.nextTurnM <= (if (Nav.nextTurnType == 0) 200.0 else 320.0))
+            else !Nav.finished && Nav.nextTurnType != 4 && (Nav.onRing || Nav.nextTurnM <= maxOf(50.0, Trip.speed / 3.6 * 5))
         if (Nav.active && near && t - movedAt < 20000) mapUntil = t + 5000
         val lit = mapLit
         if (lit && !litWas) {
