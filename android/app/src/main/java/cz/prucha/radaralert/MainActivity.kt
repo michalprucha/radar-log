@@ -2025,7 +2025,7 @@ class MainActivity : Activity(), UiListener {
             if (nv) {
                 val turn = if (Nav.off) -1 else Math.round(Nav.nextTurnM).toInt()
                 w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing},${if (has) Trip.speed else 0f},$turn,${navTopDp()})", null)
-            } else w.evaluateJavascript("P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
+            } else w.evaluateJavascript("V=${if (has) Trip.speed else 0f};P(${Trip.lat},${Trip.lon},${Trip.bearing})", null)
         }
         val t = Trip.trail
         if (t.size < mapSent) { w.evaluateJavascript("TC()", null); mapSent = 0 }
