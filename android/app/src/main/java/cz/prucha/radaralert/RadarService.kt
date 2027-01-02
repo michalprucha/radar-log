@@ -62,6 +62,7 @@ class RadarService : Service() {
         var status = "Nepřipojeno"
         const val OUT_OF_RANGE = "Radar není v dosahu. Po zapnutí se připojí sám."
         var alert = false
+        var ending = false          // auta už zmizela, výstraha jen dobíhá
         var passedNear = false      // poslední auto, které zmizelo, bylo do 20 m
         var found: List<Pair<String, String>> = emptyList()
         var packets = 0
@@ -1368,7 +1369,9 @@ class RadarService : Service() {
                 val t = ev[0].first + android.os.SystemClock.elapsedRealtime() - began
                 while (i + 1 < ev.size && ev[i + 1].first <= t) i++
                 val f = ev[i].second
-                handle(if (f == null || t - ev[i].first > 1000) idle else f)
+                // za posledním rámcem před tichem auto nezůstává stát
+                val keep = if (i + 1 < ev.size && ev[i + 1].first - ev[i].first <= 1000) 1000 else 300
+                handle(if (f == null || t - ev[i].first > keep) idle else f)
                 if (t > ev.last().first + hold + 2000) stopReplay() else main.postDelayed(this, 125)
             }
         }
@@ -1428,6 +1431,7 @@ class RadarService : Service() {
             bytes[1].toInt() == 0x09 && bytes[3].toInt() == 0x30
         val prevN = carCount
         val prevU = lastUnits
+        if (isStatus && bytes[4].toInt() != 0) ending = false
         if (isStatus) updateCars(bytes)
         if (isStatus && bytes[4].toInt() != 0) {
             val now = System.currentTimeMillis()
@@ -1462,8 +1466,10 @@ class RadarService : Service() {
             idleCount += 1
             if (idleCount % 80 == 1) log("klid (celkem $idleCount)")
             val quiet = System.currentTimeMillis() - lastHit
-            if (alert && quiet > prefs.getInt("alertMs", 1000)) setAlert(false)
-            if (closest <= 20 && quiet > prefs.getInt("alertMs", 1000)) {
+            if (alert && !ending && quiet > 600) { ending = true; ui?.onCars() }
+            // 950 ms trvá animace odjezdu, klid se počítá až po ní
+            if (alert && quiet > (if (passedNear) 950 + prefs.getInt("calmMs", 1500) else 800)) setAlert(false)
+            if (closest <= 20 && quiet > 600) {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
                 if (quiet < 10000L && prefs.getBoolean("clearTone", false)) playTone(prefs.getInt("clearToneKind", 17), false, prefs.getInt("clearVol", 50) / 100f)

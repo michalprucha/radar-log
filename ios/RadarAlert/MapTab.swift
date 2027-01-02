@@ -120,7 +120,7 @@ struct MapTab: View {
             VStack(spacing: 10) {
                 if nav.active { navCard } else if home.guide { guideCard }
                 HStack(alignment: .top) {
-                    if radar.alert { LaneStrip() }
+                    if radar.alert && !radar.ending { LaneStrip() }
                     Spacer()
                     buttons
                 }
@@ -335,8 +335,7 @@ struct MapTab: View {
                 }
                 if !radar.replaying {
                     Button("Přehrát testovací záznam") {
-                        let u = Bundle.main.url(forResource: "test-radar", withExtension: "txt")
-                        navMsg = radar.replay(u.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+                        navMsg = radar.replayTest()
                     }
                     .buttonStyle(PillStyle.gray)
                 }

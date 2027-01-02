@@ -100,7 +100,7 @@ struct ContentView: View {
             if radar.alert {
                 AlertScreen()
                     .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.35)),
-                                            removal: .opacity.animation(.easeOut(duration: 0.4))))
+                                            removal: .opacity.animation(.easeInOut(duration: 0.6))))
                     .zIndex(1)
             }
         }
@@ -112,7 +112,7 @@ struct ContentView: View {
             guarded(RadarTab(openSettings: { showSettings = true }, openTacho: { setMode(1) }))
                 .tabItem { Label("Radar", systemImage: "dot.radiowaves.up.forward") }.tag(0)
             HStack(spacing: 0) {
-                if radar.alert { LaneStrip().padding(.leading, 8).padding(.vertical, 8) }
+                if radar.alert && !radar.ending { LaneStrip().padding(.leading, 8).padding(.vertical, 8) }
                 TachoTab(openSettings: { showSettings = true }, tripTapped: tripTapped)
             }
             .background(Color(.systemGroupedBackground))

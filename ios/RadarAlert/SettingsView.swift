@@ -76,7 +76,7 @@ struct SettingsView: View {
     @AppStorage("clearTone") private var clearTone = false
     @AppStorage("clearToneKind") private var clearKind = 17
     @AppStorage("clearVol") private var clearVol = 50
-    @AppStorage("alertMs") private var alertMs = 1000
+    @AppStorage("calmMs") private var calmMs = 1500
     @AppStorage("speedVol") private var speedVol = false
     var body: some View {
         NavigationStack {
@@ -87,11 +87,11 @@ struct SettingsView: View {
                         ForEach(0..<3, id: \.self) { Text(repeatNames[$0]).tag($0) }
                     } label: { RowLabel(title: "Opakování", symbol: "repeat", color: Tile.orange) }
                     Toggle(isOn: $speedVol) { RowLabel(title: "Hlasitost podle rychlosti", symbol: "speedometer", color: Tile.orange) }
-                    Picker(selection: $alertMs) {
-                        Text("0,5 s").tag(500)
+                    Picker(selection: $calmMs) {
                         Text("1 s").tag(1000)
+                        Text("1,5 s").tag(1500)
                         Text("2 s").tag(2000)
-                    } label: { RowLabel(title: "Hlášení po projetí", symbol: "eye.slash.fill", color: Tile.blue) }
+                    } label: { RowLabel(title: "Obrazovka Projelo", symbol: "eye.slash.fill", color: Tile.blue) }
                     Picker(selection: $radar.holdSec) {
                         ForEach(holdVals, id: \.self) { Text("\($0) s").tag($0) }
                     } label: { RowLabel(title: "Pauza před novým zvukem", symbol: "timer", color: Tile.blue) }
@@ -173,6 +173,10 @@ struct LogView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }
                     .buttonStyle(PillStyle.primary)
+                if !radar.replaying {
+                    Button("Přehrát testovací záznam") { replayError = radar.replayTest() }
+                        .buttonStyle(PillStyle.gray)
+                }
                 Button(radar.replaying ? "Zastavit přehrávání" : "Přehrát záznam ze schránky") {
                     if radar.replaying { radar.stopReplay() }
                     else { replayError = radar.replay(UIPasteboard.general.string ?? "") }

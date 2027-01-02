@@ -79,8 +79,8 @@ final class LiveRadar: ObservableObject {
             return
         }
         let car = r.alert && r.carCount > 0
-        let mode = !r.isConnected ? 0 : (r.noData ? 3 : (r.alert ? 2 : 1))
-        var st = RadarAttributes.ContentState(mode: mode, count: car ? r.carCount : (r.alert ? 1 : 0),
+        let mode = !r.isConnected ? 0 : (r.noData ? 3 : (r.alert && !r.ending ? 2 : 1))
+        var st = RadarAttributes.ContentState(mode: mode, count: car ? r.carCount : (r.alert && !r.ending ? 1 : 0),
                                               dist: car && r.carCount == 1 ? r.carDist : -1, speed: car ? r.carSpeed : -1)
         if n.active {
             st.nav = n.finished ? 3 : (n.off ? 2 : 1)

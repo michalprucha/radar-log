@@ -67,14 +67,10 @@ class MainActivity : Activity(), UiListener {
     private lateinit var alertPage: LinearLayout
     private lateinit var alertSub: TextView
     private lateinit var alertTitle: TextView
-    private var ended = false        // auta zmizela, běží závěrečná obrazovka
-    private var endWaiting = false
-    private val endAlert = Runnable {
-        endWaiting = false
-        ended = true
-        paintAlert()
-        road.leave(RadarService.passedNear)
-    }
+    private var endT = 0f            // čas závěru v sekundách, 0 = auto je vidět
+    private var endNear = false
+    private var leaving = false
+    private var endAnim: android.animation.ValueAnimator? = null
     private lateinit var strip: LaneStrip
     private lateinit var road: RoadView
     private lateinit var carRow: LinearLayout
@@ -188,6 +184,10 @@ class MainActivity : Activity(), UiListener {
         val l = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         l.topMargin = dp(top)
         return l
+    }
+
+    private fun replayTest() {
+        send("replay") { it.putExtra("log", assets.open("test-radar.txt").bufferedReader().use { r -> r.readText() }) }
     }
 
     private fun replayClipboard() {
@@ -1710,7 +1710,7 @@ class MainActivity : Activity(), UiListener {
         if (show) {
             if (alertPage.visibility != View.VISIBLE) { alertPage.alpha = 0f; alertPage.visibility = View.VISIBLE }
             alertPage.animate().alpha(1f).setDuration(350).start()
-        } else alertPage.animate().alpha(0f).setDuration(400).withEndAction { alertPage.visibility = View.GONE }.start()
+        } else alertPage.animate().alpha(0f).setDuration(600).withEndAction { alertPage.visibility = View.GONE }.start()
     }
 
     private fun applyMode() {
@@ -2476,7 +2476,7 @@ class MainActivity : Activity(), UiListener {
         navBox.addView(simRow, lp(8))
         simTest = chip("Přehrát testovací záznam") {
             if (RadarService.replaying) send("replayStop")
-            else send("replay") { it.putExtra("log", assets.open("test-radar.txt").bufferedReader().use { r -> r.readText() }) }
+            else replayTest()
         }
         navBox.addView(simTest, lp(8))
         simReplay = chip("Přehrát radar ze schránky") { if (RadarService.replaying) send("replayStop") else replayClipboard() }
@@ -2557,7 +2557,7 @@ class MainActivity : Activity(), UiListener {
             toneRow(R.drawable.i_bell, "Auto za tebou", "tone", 0),
             switchRow(R.drawable.i_bell, "Hlasitost podle rychlosti", "Pomalu tišeji, od 25 km/h naplno", "speedVol", false),
             pickRow(R.drawable.i_rep, "Opakování zvuku", arrayOf("Jen první auto", "Jen nové auto", "Průběžně"), { prefs.getInt("repeatMode", 1).coerceIn(0, 2) }, { prefs.edit().putInt("repeatMode", it).apply() }),
-            pickRow(R.drawable.i_clock, "Hlášení po projetí", arrayOf("0,5 s", "1 s", "2 s"), { listOf(500, 1000, 2000).indexOf(prefs.getInt("alertMs", 1000)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("alertMs", listOf(500, 1000, 2000)[it]).apply() }),
+            pickRow(R.drawable.i_clock, "Obrazovka Projelo", arrayOf("1 s", "1,5 s", "2 s"), { listOf(1000, 1500, 2000).indexOf(prefs.getInt("calmMs", 1500)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("calmMs", listOf(1000, 1500, 2000)[it]).apply() }),
             pickRow(R.drawable.i_clock, "Pauza před novým zvukem", Array(4) { "${holdVals[it]} s" }, { holdVals.indexOf(prefs.getInt("holdSec", 10)).let { if (it < 0) 1 else it } }, { prefs.edit().putInt("holdSec", holdVals[it]).apply() }),
             toneRow(R.drawable.i_link, "Připojení radaru", "toneConnect", 5),
             toneRow(R.drawable.i_x, "Odpojení radaru", "toneDisconnect", 6),
@@ -2650,6 +2650,13 @@ class MainActivity : Activity(), UiListener {
             override fun onViewAttachedToWindow(v: View) { rp.text = if (RadarService.replaying) "Zastavit přehrávání" else "Přehrát záznam ze schránky" }
             override fun onViewDetachedFromWindow(v: View) {}
         })
+        val rt = MBtn(this).style(P.sc, P.osc, R.drawable.i_rep)
+        rt.text = "Přehrát testovací záznam"
+        rt.setOnClickListener {
+            replayTest()
+            rt.postDelayed({ if (RadarService.replaying) { setMode(0); showScreen(0) } }, 300)
+        }
+        c.addView(rt, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(8) })
         c.addView(rp, LinearLayout.LayoutParams(MW, dp(56)).also { it.topMargin = dp(8) })
         logTv = tv("", 11f, MUTED)
         logTv.typeface = Typeface.MONOSPACE
@@ -2807,7 +2814,7 @@ class MainActivity : Activity(), UiListener {
         if (!::strip.isInitialized) return
         val n = RadarService.carCount
         if (n > 0) strip.set(n, RadarService.carDist, RadarService.carDists)
-        val show = alertOn && (mode == 1 || mode == 3)
+        val show = alertOn && !RadarService.ending && (mode == 1 || mode == 3)
         strip.visibility = if (show) View.VISIBLE else View.GONE
         val left = if (show && mode == 1) dp(72) else 0
         if (tachoSv.paddingLeft != left) tachoSv.setPadding(left, sbar, 0, 0)
@@ -2822,16 +2829,32 @@ class MainActivity : Activity(), UiListener {
         }
     }
 
+    /** Posune závěr výstrahy do času t; zpátky do červené rychle. */
+    private fun endTo(t: Float) {
+        endAnim?.cancel()
+        if (!alertShown && t == 0f) { endT = 0f; paintAlert(); return }
+        if (endT == t) return
+        endAnim = android.animation.ValueAnimator.ofFloat(endT, t).also {
+            it.duration = if (t > endT) ((t - endT) * 1000).toLong() else 250L
+            it.interpolator = android.view.animation.LinearInterpolator()
+            it.addUpdateListener { x -> endT = x.animatedValue as Float; paintAlert() }
+            it.start()
+        }
+    }
+
     private fun paintAlert() {
-        val near = RadarService.passedNear
-        val color = if (!ended) P.alert else if (near) 0xFF1B5E20.toInt() else 0xFF37474F.toInt()
+        val g = if (endNear) ramp(endT, 0.15f, 0.75f) else 0f
+        val ev = android.animation.ArgbEvaluator()
+        val color = ev.evaluate(g, P.alert, 0xFF1B5E20.toInt()) as Int
         alertPage.setBackgroundColor(color)
         road.red = color
-        alertTitle.text = if (!ended) "AUTO!" else if (near) "✓ Projelo" else "Zmizelo"
-        alertTitle.textSize = if (ended) 56f else 76f
-        if (ended) alertSub.text = if (near) " " else "z radaru"
-        if (alertOn && (mode == 0 || mode == 2)) {
-            val nav = if (!ended) P.alertNav else if (near) 0xFF123F15.toInt() else 0xFF25313A.toInt()
+        road.end(endT, endNear)
+        val text = 1 - ramp(endT, 0f, 0.35f)
+        alertTitle.alpha = if (endNear) text else 1f
+        alertSub.alpha = alertTitle.alpha
+        carRow.alpha = text
+        if (alertOn && screen == 0 && (mode == 0 || mode == 2)) {
+            val nav = ev.evaluate(g, P.alertNav, 0xFF123F15.toInt()) as Int
             window.navigationBarColor = nav
             navBar.setBackgroundColor(nav)
         }
@@ -2840,22 +2863,17 @@ class MainActivity : Activity(), UiListener {
     private fun updateCars() {
         val n = RadarService.carCount
         if (n > 0) {
-            alertPage.removeCallbacks(endAlert)
-            endWaiting = false
-            ended = false
+            leaving = false
             alertSub.text = if (n > 1) "Vzadu se blíží vozidla" else "Vzadu se blíží vozidlo"
-            paintAlert()
-            road.back()
+            endTo(0f)
             road.dist(RadarService.carDists)
-        } else if (alertOn && !ended && !endWaiting) {
-            // krátká prodleva, ať výpadek jednoho rámce neblikne zeleně
-            endWaiting = true
-            alertPage.postDelayed(endAlert, 250)
+        } else if (alertOn && !leaving) {
+            leaving = true
+            endNear = RadarService.passedNear
+            endTo(0.95f)
         }
         updateStrip()
         val show = alertOn && n > 0
-        // místo po tabulce zůstává, ať obrazovka neposkočí
-        if (alertOn) carRow.visibility = if (n > 0) View.VISIBLE else View.INVISIBLE
         if (!show) return
         val sp = if (RadarService.carSpeed < 0) "–" else RadarService.carSpeed.toString() + " km/h"
         if (n == 1) {
@@ -3149,7 +3167,7 @@ class MainActivity : Activity(), UiListener {
         alertOn = a
         refresh()
         // nad zamčenou obrazovkou se zavře až po ztmavení
-        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 500)
+        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 700)
     }
 
     private fun closeFromAlert() {

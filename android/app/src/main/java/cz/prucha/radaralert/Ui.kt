@@ -195,26 +195,14 @@ class HeroView(c: Context) : View(c) {
     }
 }
 
+/** Plynulý náběh 0 až 1 mezi časy a a b. */
+fun ramp(t: Float, a: Float, b: Float): Float { val x = ((t - a) / (b - a)).coerceIn(0f, 1f); return x * x * (3 - 2 * x) }
+
 /** Silnice s kolem a autem, auto se posouvá podle vzdálenosti (0 až 140 m). */
 class RoadView(c: Context, var red: Int) : View(c) {
-    private var gone = 0f
+    private var end = 0f            // čas závěru v sekundách, 0 = auto je vidět
     private var passed = false
-    private var leaving: android.animation.ValueAnimator? = null
-    /** Auto projelo: odjede nahoru za jezdce; jinak jen vybledne na místě. */
-    fun leave(near: Boolean) {
-        passed = near
-        leaving?.cancel()
-        leaving = android.animation.ValueAnimator.ofFloat(0f, 1f).also {
-            it.duration = 400
-            it.addUpdateListener { x -> gone = x.animatedValue as Float; invalidate() }
-            it.start()
-        }
-    }
-    fun back() {
-        leaving?.cancel()
-        leaving = null
-        if (gone != 0f) { gone = 0f; invalidate() }
-    }
+    fun end(t: Float, near: Boolean) { end = t; passed = near; invalidate() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var meters = IntArray(0)
     private var shown = floatArrayOf(0.7f)
@@ -240,6 +228,7 @@ class RoadView(c: Context, var red: Int) : View(c) {
         val far = 70 * k
         val near = minOf(170 * k, cx - 4 * k)
         fun half(y: Float) = far + (near - far) * y / h
+        val all = cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * (if (passed) 1 - ramp(end, 0.45f, 0.8f) else 1f)).toInt())
         p.style = Paint.Style.FILL
         p.color = Color.argb(36, 255, 255, 255)
         val r = Path()
@@ -259,9 +248,9 @@ class RoadView(c: Context, var red: Int) : View(c) {
         // auto jede v levém pruhu a s přiblížením se zmenšuje podle perspektivy
         val tops = FloatArray(shown.size) { 60 * k + (h - 152 * k).coerceAtLeast(0f) * shown[it] }
         // nejbližší se kreslí poslední, ať je navrchu
-        val layer = if (gone > 0f && !passed) cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * (1 - gone)).toInt()) else -1
+        val layer = if (end > 0f && !passed) cv.saveLayerAlpha(0f, 0f, width.toFloat(), h, (255 * (1 - ramp(end, 0f, 0.5f))).toInt()) else -1
         for (i in tops.indices.reversed()) {
-            val top = if (passed) tops[i] - (tops[i] + 100 * k) * gone else tops[i]
+            val top = if (passed) tops[i] - (tops[i] + 100 * k) * ramp(end, 0f, 0.6f) else tops[i]
             val hw = half(top + 41 * k)
             val c = minOf(k, hw * 0.86f / 88)
             p.style = Paint.Style.FILL
@@ -269,8 +258,8 @@ class RoadView(c: Context, var red: Int) : View(c) {
             cv.drawRoundRect(RectF(cx - hw / 2 - 47 * c, top - 3 * c, cx - hw / 2 + 47 * c, top + 85 * c), 24 * c, 24 * c, p)
             drawCar(cv, p, cx - hw / 2, top, c, Color.WHITE, red)
             // popisky, které by se překrývaly, se vynechají
-            if (gone == 0f && i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
-                p.color = Color.WHITE
+            if (i < meters.size && (i == 0 || top - tops[i - 1] >= 24 * k)) {
+                p.color = Color.argb((255 * (1 - ramp(end, 0f, 0.35f))).toInt(), 255, 255, 255)
                 p.textAlign = Paint.Align.CENTER
                 p.typeface = android.graphics.Typeface.DEFAULT_BOLD
                 p.textSize = 22 * k
@@ -278,6 +267,32 @@ class RoadView(c: Context, var red: Int) : View(c) {
             }
         }
         if (layer >= 0) cv.restoreToCount(layer)
+        cv.restoreToCount(all)
+        if (passed) drawPassed(cv, h)
+    }
+
+    private fun drawPassed(cv: Canvas, h: Float) {
+        val a = ramp(end, 0.6f, 0.95f)
+        if (a <= 0f) return
+        val u = minOf(h / 200f, width / 220f, 2.2f * resources.displayMetrics.density) * (0.85f + 0.15f * a)
+        val cx = width / 2f
+        val cy = h / 2f
+        val al = (255 * a).toInt()
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(al, 255, 255, 255)
+        cv.drawCircle(cx, cy - 26 * u, 50 * u, p)
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        p.textSize = 34 * u
+        cv.drawText("Projelo", cx, cy + 66 * u, p)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        p.strokeWidth = 10 * u
+        p.color = Color.argb(al, Color.red(red), Color.green(red), Color.blue(red))
+        val c = Path()
+        c.moveTo(cx - 23 * u, cy - 25 * u); c.lineTo(cx - 7 * u, cy - 9 * u); c.lineTo(cx + 24 * u, cy - 42 * u)
+        cv.drawPath(c, p)
     }
 }
 

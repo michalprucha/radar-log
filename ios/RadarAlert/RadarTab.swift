@@ -211,16 +211,15 @@ struct TripBanner: View {
 /// Celá červená obrazovka, když se blíží auto.
 struct AlertScreen: View {
     @EnvironmentObject var radar: RadarManager
-    @State private var ended = false        // auta zmizela, běží závěrečná obrazovka
 
-    private var color: Color {
-        if !ended { return TH.alert }
-        return radar.passedNear ? Color(red: 27 / 255, green: 94 / 255, blue: 32 / 255) : Color(red: 55 / 255, green: 71 / 255, blue: 79 / 255)
-    }
-    private var title: String { !ended ? "AUTO!" : radar.passedNear ? "✓ Projelo" : "Zmizelo" }
-    private var subtitle: String {
-        if ended { return radar.passedNear ? " " : "z radaru" }
-        return radar.carCount > 1 ? "Vzadu se blíží vozidla" : "Vzadu se blíží vozidlo"
+    /// Poslední auto projelo kolem; vzdálené, které se jen ztratilo, zůstává červené a vybledne.
+    private var gone: Bool { radar.carCount == 0 }
+    private var passing: Bool { gone && radar.passedNear }
+    private var color: Color { passing ? Color(red: 27 / 255, green: 94 / 255, blue: 32 / 255) : TH.alert }
+
+    /// Závěr má odstupňované časy, návrat do červené je rychlý.
+    private func step(_ d: Double, _ delay: Double) -> Animation {
+        gone ? Animation.easeInOut(duration: d).delay(delay) : Animation.easeOut(duration: 0.25)
     }
 
     private func cell(_ t: String, _ v: String, _ u: String) -> some View {
@@ -239,19 +238,19 @@ struct AlertScreen: View {
     private var line: some View { Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 50) }
 
     @ViewBuilder private var cells: some View {
-        let sp = radar.carSpeed < 0 ? "–" : "\(radar.carSpeed)"
+        let sp = radar.shownSpeed < 0 ? "–" : "\(radar.shownSpeed)"
         VStack(spacing: 8) {
             HStack(spacing: 0) {
-                if radar.carCount == 1 {
-                    cell("Vzdálenost", radar.carDist < 0 ? "–" : "\(radar.carDist)", "m")
+                if radar.shownCount == 1 {
+                    cell("Vzdálenost", radar.shownDist < 0 ? "–" : "\(radar.shownDist)", "m")
                     line
                     cell("Rychlost", sp, "km/h")
                     line
-                    cell("Dorazí za", radar.carEta < 0 ? "–" : "\(radar.carEta)", "s")
+                    cell("Dorazí za", radar.shownEta < 0 ? "–" : "\(radar.shownEta)", "s")
                 } else {
-                    cell("Aut v dohledu", "\(radar.carCount)", "")
+                    cell("Aut v dohledu", "\(radar.shownCount)", "")
                     line
-                    cell("Nejbližší", radar.carDists.first.map { "\($0)" } ?? "–", "m")
+                    cell("Nejbližší", radar.shownDists.first.map { "\($0)" } ?? "–", "m")
                     line
                     cell("Nejbližší jede", sp, "km/h")
                 }
@@ -295,13 +294,16 @@ struct AlertScreen: View {
                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(color, lineWidth: 3))
                         .scaleEffect(min(1, hw * 0.86 / 84))
                         // projeté auto odjede nahoru za jezdce, vzdálené jen vybledne
-                        .position(x: w / 2 - hw / 2, y: ended && radar.passedNear ? -60 : top + 38)
-                        .opacity(ended && !radar.passedNear ? 0 : 1)
+                        .position(x: w / 2 - hw / 2, y: passing ? -60 : top + 38)
+                        .opacity(gone && !passing ? 0 : 1)
                         .animation(.easeOut(duration: 0.4), value: top)
+                        .animation(step(0.6, 0), value: gone)
                     // popisky, které by se překrývaly, se vynechají
-                    if !ended && i < dists.count && (i == 0 || top - tops[i - 1] >= 24) {
+                    if i < dists.count && (i == 0 || top - tops[i - 1] >= 24) {
                         Text("\(dists[i]) m").font(.title3.bold()).monospacedDigit().foregroundColor(.white)
                             .position(x: w / 2 + half(top + 38) / 2, y: max(86, top + 38))
+                            .opacity(gone ? 0 : 1)
+                            .animation(step(0.35, 0), value: gone)
                     }
                 }
             }
@@ -310,31 +312,41 @@ struct AlertScreen: View {
         .accessibilityHidden(true)
     }
 
+    private var passedSign: some View {
+        VStack(spacing: 22) {
+            Circle().fill(Color.white).frame(width: 150, height: 150)
+                .overlay(Image(systemName: "checkmark").font(.system(size: 76, weight: .bold)).foregroundColor(color))
+            Text("Projelo").font(.system(size: 52, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .scaleEffect(passing ? 1 : 0.85)
+        .opacity(passing ? 1 : 0)
+        .animation(step(0.35, 0.6), value: gone)
+    }
+
     var body: some View {
         ZStack {
             color.ignoresSafeArea()
+                .animation(step(0.6, 0.15), value: gone)
             VStack(spacing: 14) {
                 VStack(spacing: 2) {
-                    Text(title).font(.system(size: 64, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(height: 78)
-                    Text(subtitle).font(.title3.weight(.medium))
+                    Text("AUTO!").font(.system(size: 64, weight: .heavy))
+                    Text(radar.shownCount > 1 ? "Vzadu se blíží vozidla" : "Vzadu se blíží vozidlo").font(.title3.weight(.medium))
                 }
+                .opacity(passing ? 0 : 1)
+                .animation(step(0.35, 0), value: gone)
                 road
-                // místo po tabulce zůstává, ať obrazovka neposkočí
-                cells.opacity(radar.carCount > 0 ? 1 : 0)
+                    .opacity(passing ? 0 : 1)
+                    .animation(step(0.35, 0.45), value: gone)
+                cells
+                    .opacity(gone ? 0 : 1)
+                    .animation(step(0.35, 0), value: gone)
             }
-            .foregroundColor(.white)
             .padding(.horizontal, 16)
             .padding(.top, 20)
             .padding(.bottom, 18)
+            passedSign
         }
+        .foregroundColor(.white)
         .toolbarColorScheme(.dark, for: .tabBar)
-        .animation(.easeOut(duration: 0.4), value: ended)
-        .task(id: radar.carCount == 0) {
-            guard radar.carCount == 0 else { ended = false; return }
-            // krátká prodleva, ať výpadek jednoho rámce neblikne zeleně
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            if !Task.isCancelled { ended = true }
-        }
     }
 }

@@ -25,6 +25,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: w)
     }
     @Published var alert = false
+    @Published private(set) var ending = false          // auta už zmizela, výstraha jen dobíhá
     @Published private(set) var passedNear = false      // poslední auto, které zmizelo, bylo do 20 m
     @Published var found: [CBPeripheral] = []
     @Published var logLines: [String] = []
@@ -91,6 +92,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
     private(set) var shownCount = 1
     private(set) var shownDist = -1
     private(set) var shownDists: [Int] = []
+    private(set) var shownSpeed = -1
+    private(set) var shownEta = -1
     @Published var carDists: [Int] = []      // všechna auta, nejbližší první
 
     /// b[4] má 2 bity na cíl, b[6...8] po 6 bitech vzdálenost (jednotka 3,125 m), jako ANT+ radar.
@@ -136,6 +139,8 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         shownDist = carDist
         carDists = Self.distances(b)
         shownDists = carDists
+        shownSpeed = carSpeed
+        shownEta = carEta
         carCount = n
     }
     private var lastData = Date()
@@ -813,6 +818,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
 
     // MARK: přehrání záznamu
     /// Pošle rámce ze záznamu do stejného zpracování jako z radaru, se stejným časováním. Vrací chybu.
+    func replayTest() -> String? {
+        let u = Bundle.main.url(forResource: "test-radar", withExtension: "txt")
+        return replay(u.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+    }
+
     func replay(_ text: String) -> String? {
         if linked { return "Nejdřív odpoj radar, pak záznam přehraju." }
         stopReplay()
@@ -842,7 +852,9 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             guard let self = self else { return }
             let t = first + Date().timeIntervalSince(began)
             while i + 1 < ev.count && ev[i + 1].t <= t { i += 1 }
-            let f = t - ev[i].t > 1 ? nil : ev[i].f
+            // za posledním rámcem před tichem auto nezůstává stát
+            let keep = i + 1 < ev.count && ev[i + 1].t - ev[i].t <= 1 ? 1.0 : 0.3
+            let f = t - ev[i].t > keep ? nil : ev[i].f
             self.handle(f ?? idle)
             if t > end + self.holdSeconds + 2 { self.stopReplay() }
         }
@@ -889,6 +901,7 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
         let isStatus = b.count == 11 && b[0] == 0x57 && b[1] == 0x09 && b[3] == 0x30
         let prevN = carCount
         let prevU = lastUnits
+        if isStatus && b[4] > 0 && ending { ending = false }
         if isStatus { updateCars(b) }
         if isStatus && b[4] > 0 {
             let now = Date()
@@ -925,8 +938,11 @@ final class RadarManager: NSObject, ObservableObject, CBCentralManagerDelegate, 
             idleCount += 1
             if idleCount % 80 == 1 { log("klid (celkem \(idleCount))") }
             let quiet = Date().timeIntervalSince(lastHit)
-            if alert && quiet > Double(UserDefaults.standard.object(forKey: "alertMs") as? Int ?? 1000) / 1000 { alert = false }
-            if closest <= 20 && quiet > Double(UserDefaults.standard.object(forKey: "alertMs") as? Int ?? 1000) / 1000 {
+            if alert && !ending && quiet > 0.6 { ending = true }
+            // 0,95 s trvá animace odjezdu, klid se počítá až po ní
+            let calm = Double(UserDefaults.standard.object(forKey: "calmMs") as? Int ?? 1500) / 1000
+            if alert && quiet > (passedNear ? 0.95 + calm : 0.8) { alert = false }
+            if closest <= 20 && quiet > 0.6 {
                 closest = 999
                 // po výpadku spojení už tón nedává smysl
                 if quiet < 10 && UserDefaults.standard.bool(forKey: "clearTone") { let d = UserDefaults.standard

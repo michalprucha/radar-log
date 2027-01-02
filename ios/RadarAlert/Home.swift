@@ -391,7 +391,7 @@ struct HomePreviewView: View {
                 if let h = home.pos { HomeRouteMap(me: me, home: h, route: route, version: version).ignoresSafeArea(edges: .top) }
                 VStack(alignment: .leading, spacing: 10) {
                     RoundButton(symbol: "xmark", label: "Zavřít") { dismiss() }
-                    if radar.alert { CarStrip() }
+                    if radar.alert && !radar.ending { CarStrip() }
                     if busy { CalcCard().id(home.prof) }
                 }
                 .padding(.horizontal, 12).padding(.top, 8)
