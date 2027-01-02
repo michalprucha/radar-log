@@ -1688,6 +1688,7 @@ class MainActivity : Activity(), UiListener {
     /** Barvy systémových lišt. */
     @Suppress("DEPRECATION")
     private fun applyBars() {
+        if (black != null) return
         val red = alertOn && (mode == 0 || mode == 2) && screen == 0
         val tabsOn = screen == 0 && navBar.visibility == View.VISIBLE
         val light = !P.dark && !red
@@ -2853,7 +2854,7 @@ class MainActivity : Activity(), UiListener {
         alertTitle.alpha = if (endNear) text else 1f
         alertSub.alpha = alertTitle.alpha
         carRow.alpha = text
-        if (alertOn && screen == 0 && (mode == 0 || mode == 2)) {
+        if (black == null && alertOn && screen == 0 && (mode == 0 || mode == 2)) {
             val nav = ev.evaluate(g, P.alertNav, 0xFF123F15.toInt()) as Int
             window.navigationBarColor = nav
             navBar.setBackgroundColor(nav)
@@ -3128,6 +3129,8 @@ class MainActivity : Activity(), UiListener {
             windows.none { it.get()?.isShowing == true }) Updater.schedule(this, up.build)
         if (RadarService.ui === this) RadarService.ui = null
         started = false
+        // displej zhasl, po rozsvícení má být vidět zámek
+        if (black != null) closeFromAlert()
         tickHandler.removeCallbacks(tick)
         RadarService.displayWanted = false
         RadarService.instance?.updateGps()
@@ -3140,6 +3143,7 @@ class MainActivity : Activity(), UiListener {
     }
 
     override fun onDestroy() {
+        tickHandler.removeCallbacks(blackTick)
         modeDlg?.dismiss()
         mapWeb?.destroy()
         mapWeb = null
@@ -3158,16 +3162,69 @@ class MainActivity : Activity(), UiListener {
     }
 
     override fun onStatus(s: String) {
+        // výpadek radaru nesmí zůstat schovaný pod černou
+        if (black != null && !s.startsWith("Radar běží")) closeFromAlert()
         statusStr = s
         statusTv.text = s
         refresh()
     }
 
     override fun onAlert(a: Boolean) {
+        val locked = (getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        if (!a && shownFromAlert && locked && started) { darken(); return }
+        if (a && black != null) lighten()
         alertOn = a
         refresh()
-        // nad zamčenou obrazovkou se zavře až po ztmavení
-        if (!a && shownFromAlert) alertPage.postDelayed({ if (!alertOn) closeFromAlert() }, 700)
+        if (!a && shownFromAlert) closeFromAlert()
+    }
+
+    private var black: View? = null
+    private val blackTick = object : Runnable {
+        override fun run() {
+            if (black == null) return
+            // odemčení otiskem: pod černou už má být normální aplikace
+            if (!(getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked) {
+                lighten()
+                alertOn = RadarService.alert
+                closeFromAlert()
+                refresh()
+            } else tickHandler.postDelayed(this, 300)
+        }
+    }
+
+    /** Nad zámkem se po výstraze setmí do černé a displej vypne systém; dotyk ukáže zámek. */
+    @Suppress("DEPRECATION")
+    private fun darken() {
+        if (black != null) return
+        val v = View(this)
+        v.setBackgroundColor(Color.BLACK)
+        v.alpha = 0f
+        v.isClickable = true
+        v.setOnTouchListener { _, e -> if (e.action == android.view.MotionEvent.ACTION_DOWN) closeFromAlert(); true }
+        black = v
+        (window.decorView as android.view.ViewGroup).addView(v, android.widget.FrameLayout.LayoutParams(MW, MW))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(false)
+        v.animate().alpha(1f).setDuration(600).withEndAction {
+            if (black === v) {
+                window.navigationBarColor = Color.BLACK
+                window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_FULLSCREEN
+                window.attributes = window.attributes.also { it.screenBrightness = 0f }
+            }
+        }.start()
+        tickHandler.postDelayed(blackTick, 300)
+    }
+
+    /** Přijelo další auto nebo se telefon odemkl: černá pryč, jas zpátky. */
+    private fun lighten() {
+        val v = black ?: return
+        black = null
+        tickHandler.removeCallbacks(blackTick)
+        window.attributes = window.attributes.also { it.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(250).withEndAction { (v.parent as? android.view.ViewGroup)?.removeView(v) }.start()
+        applyBars()
     }
 
     private fun closeFromAlert() {
@@ -3178,7 +3235,6 @@ class MainActivity : Activity(), UiListener {
                 setShowWhenLocked(false)
                 setTurnScreenOn(false)
             }
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (km.isKeyguardLocked) finish()
         }
     }
